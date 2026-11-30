@@ -285,8 +285,9 @@ externalSecrets:
     kind: SecretStore
     name: ""
   refreshInterval: 1h
-  # -- Store key holding every key of <fullname>-dsp-secrets (the keys
-  #    templates/orce-secret.yaml renders). Needs dsp.renderSecret=false.
+  # -- Store key holding the secrets of <fullname>-dsp-secrets (listed in the
+  #    README). Needs dsp.renderSecret=false; the plain settings then come from
+  #    the ConfigMap <fullname>-dsp-settings.
   dspSecrets:
     remoteKey: ""
   # -- Store key holding the ORCE admin token (property token), for

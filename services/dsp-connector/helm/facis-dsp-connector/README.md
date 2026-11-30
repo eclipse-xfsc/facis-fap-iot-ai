@@ -184,10 +184,15 @@ externalSecrets:
     remoteKey: <store key>
 ```
 
-The store key must hold every key `templates/orce-secret.yaml` renders (`DSP_HMAC_SECRET`,
-`DSP_IAM_ENFORCE`, ..., and `DSP_PG_PASSWORD` / `DSP_PG_URI` when `dsp.pg.enabled`): the
-ExternalSecret copies all of its properties into the Secret. The chart refuses
+The store key holds the secrets only: `DSP_HMAC_SECRET`, `DSP_OID4VCI_SHARED_SECRET`,
+`DSP_TRINO_PASSWORD`, and `DSP_PG_PASSWORD` / `DSP_PG_URI` when `dsp.pg.enabled`. The ExternalSecret
+copies all of its properties into the Secret. The plain settings (`dsp.iam.*`, URLs, topics) stay in
+the values: the chart renders them in the ConfigMap `<fullname>-dsp-settings`, which the ORCE loads
+after the Secret, so it wins over a setting left in the store. The chart refuses
 `externalSecrets.enabled` while `dsp.renderSecret` is true.
+
+In shared-pod mode (`dedicatedOrce.enabled: false`), add the ConfigMap to the ORCE pod's `envFrom`,
+after the Secret.
 
 The dedicated ORCE's admin token has its own Secret, `<fullname>-orce-admin` (key `token`). With
 `dedicatedOrce.renderAdminSecret: false` the chart doesn't render it: create it before installing, or

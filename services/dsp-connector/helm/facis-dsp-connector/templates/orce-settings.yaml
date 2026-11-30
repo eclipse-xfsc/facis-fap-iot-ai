@@ -1,0 +1,14 @@
+{{- if not .Values.dsp.renderSecret }}
+# The Secret comes from elsewhere and holds the real secrets only: the settings
+# stay in the values. Loaded after the Secret by the ORCE Deployment, so they
+# also win over a setting the Secret may carry.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "facis-dsp-connector.fullname" . }}-dsp-settings
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "facis-dsp-connector.labels" . | nindent 4 }}
+data:
+  {{- include "facis-dsp-connector.settings" . | nindent 2 }}
+{{- end }}
