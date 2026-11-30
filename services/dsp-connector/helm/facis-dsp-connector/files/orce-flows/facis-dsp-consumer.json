@@ -11,7 +11,7 @@
         "type": "function",
         "z": "tab-dsp-consumer",
         "name": "validate request, prep POST /dsp/transfers",
-        "func": "function dspError(statusCode, code, reasons) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': code, 'dspace:reason': reasons };\n    return msg;\n}\n\nconst body = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nif (!body.providerBaseUrl || !body.assetId || !body.agreementId) {\n    return [dspError(422, 'invalid_request', ['providerBaseUrl, assetId, and agreementId are required']), null];\n}\n\nconst providerBaseUrl = body.providerBaseUrl.replace(/\\/$/, '');\nconst vp = msg.vpToken;\nmsg._dspConsumer = {\n    providerBaseUrl: providerBaseUrl,\n    assetId: body.assetId,\n    agreementId: body.agreementId,\n    windowFrom: body.windowFrom || '',\n    windowTo: body.windowTo || '',\n    vp: vp || ''\n};\nmsg.url = providerBaseUrl + '/dsp/transfers';\nmsg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/json' };\nif (vp) { msg.headers['Authorization'] = 'Bearer ' + vp; }\nmsg.payload = {\n    agreementId: body.agreementId,\n    assetId: body.assetId,\n    format: 'http-pull',\n    parameters: { windowFrom: msg._dspConsumer.windowFrom, windowTo: msg._dspConsumer.windowTo }\n};\nreturn [null, msg];\n",
+        "func": "function dspError(statusCode, code, reasons) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': code, 'dspace:reason': reasons };\n    return msg;\n}\n\n// iam.issue refused: its own error, not a misleading one\nif (msg.iamIssueRejected) return [msg, null];\n\nconst body = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nif (!body.providerBaseUrl || !body.assetId || !body.agreementId) {\n    return [dspError(422, 'invalid_request', ['providerBaseUrl, assetId, and agreementId are required']), null];\n}\n\nconst providerBaseUrl = body.providerBaseUrl.replace(/\\/$/, '');\nconst vp = msg.vpToken;\nmsg._dspConsumer = {\n    providerBaseUrl: providerBaseUrl,\n    assetId: body.assetId,\n    agreementId: body.agreementId,\n    windowFrom: body.windowFrom || '',\n    windowTo: body.windowTo || '',\n    vp: vp || ''\n};\nmsg.url = providerBaseUrl + '/dsp/transfers';\nmsg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/json' };\nif (vp) { msg.headers['Authorization'] = 'Bearer ' + vp; }\nmsg.payload = {\n    agreementId: body.agreementId,\n    assetId: body.assetId,\n    format: 'http-pull',\n    parameters: { windowFrom: msg._dspConsumer.windowFrom, windowTo: msg._dspConsumer.windowTo }\n};\nreturn [null, msg];\n",
         "outputs": 2,
         "timeout": "",
         "noerr": 0,
@@ -134,53 +134,58 @@
         "y": 80,
         "wires": [
             [
-                "dsp-consumer-iam-call"
+                "dsp-consumer-admin"
             ]
         ]
     },
     {
-        "id": "dsp-consumer-iam-call",
-        "type": "link call",
+        "id": "dsp-consumer-admin",
+        "type": "function",
         "z": "tab-dsp-consumer",
-        "name": "iam.verify",
-        "links": [
-            "dsp-iam-verify-in"
-        ],
-        "timeout": "5",
-        "x": 170,
-        "y": 80,
-        "wires": [
-            [
-                "dsp-consumer-iam-branch"
-            ]
-        ]
-    },
-    {
-        "id": "dsp-consumer-iam-branch",
-        "type": "switch",
-        "z": "tab-dsp-consumer",
-        "name": "iamRejected?",
-        "property": "iamRejected",
-        "propertyType": "msg",
-        "rules": [
+        "name": "operator only (admin token)",
+        "func": "// POST /dsp/ingest is an operator action on this connector: it makes it present\n// its credential to a provider and pull data. Admin only, as the credential\n// offers: Authorization: Bearer <DSP_ADMIN_TOKEN>; no token configured refuses\n// every call. DSP_IAM_ENFORCE=off (the evidence mode) skips the check.\n// Outputs: 1 = refused, 2 = go on.\nif ((env.get('DSP_IAM_ENFORCE') || 'enforce').toLowerCase() === 'off') return [null, msg];\nconst admin = env.get('DSP_ADMIN_TOKEN') || '';\nconst auth = ((msg.req && msg.req.headers) || {}).authorization || '';\nconst m = /^Bearer\\s+(\\S+)$/i.exec(auth.trim());\nconst given = m ? Buffer.from(m[1]) : Buffer.alloc(0);\nif (admin && given.length === Buffer.byteLength(admin) && crypto.timingSafeEqual(given, Buffer.from(admin))) return [null, msg];\nmsg.statusCode = 401;\nmsg.headers = { 'Content-Type': 'application/json', 'WWW-Authenticate': 'Bearer' };\nmsg.payload = { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': 'unauthorized', 'dspace:reason': ['POST /dsp/ingest is an operator action: the admin token is required'] };\nreturn [msg, null];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [
             {
-                "t": "true"
-            },
-            {
-                "t": "false"
+                "var": "crypto",
+                "module": "crypto"
             }
         ],
-        "checkall": "true",
-        "repair": false,
-        "outputs": 2,
-        "x": 210,
+        "x": 170,
         "y": 80,
         "wires": [
             [
                 "dsp-consumer-response"
             ],
             [
+                "dsp-consumer-mode"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-consumer-mode",
+        "type": "function",
+        "z": "tab-dsp-consumer",
+        "name": "present, unless IAM is off",
+        "func": "// With DSP_IAM_ENFORCE=off (the evidence mode) nothing is presented, as nothing\n// is verified. Outputs: 1 = iam.issue, 2 = straight to the transfer.\nif ((env.get('DSP_IAM_ENFORCE') || 'enforce').toLowerCase() === 'off') return [null, msg];\nreturn [msg, null];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 210,
+        "y": 80,
+        "wires": [
+            [
                 "dsp-consumer-issue-call"
+            ],
+            [
+                "dsp-consumer-prep-transfer-fn"
             ]
         ]
     },

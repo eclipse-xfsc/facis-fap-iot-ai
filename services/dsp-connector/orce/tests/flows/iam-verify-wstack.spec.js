@@ -53,7 +53,7 @@ async function chain(token, opts = {}) {
         r = await step('dsp-iam-resolve-dids', r.msg, F.ENV, g);
     }
     if (r.port !== 1) return r;
-    return step('dsp-iam-check-status-list', r.msg, F.ENV, g);
+    return step('dsp-iam-check-status-list', r.msg, opts.env || F.ENV, g);
 }
 
 test('a valid presentation passes the whole chain: identity is the participant DID with its roles, the nonce is spent', async () => {
@@ -205,4 +205,87 @@ test('DID resolution: did:web URLs, cached documents are not fetched again, a do
     const prep2 = await step('dsp-iam-prep', F.bearer(F.presentation()), F.ENV, g);
     const cached = await step('dsp-iam-resolve-dids', Object.assign(prep2.msg, { statusCode: 200, payload: F.statusListToken() }), F.ENV, g);
     assert.equal(cached.port, 1);
+});
+
+// --- what an unsigned token can cost --------------------------------------------
+
+const sha = F.sha256;
+// n disclosures, each referencing the next one `refs` times, under a self-signed binding
+function chainToken(n, refs) {
+    const discs = [];
+    let inner = 'x';
+    for (let i = 0; i < n; i++) { const d = F.b64u(['s' + i, inner]); discs.push(d); inner = Array(refs).fill({ '...': sha(d) }); }
+    const ijwt = F.b64u({ alg: 'ES256' }) + '.' + F.b64u({ a: inner, cnf: { jwk: F.pub(F.keys.other) } }) + '.c2ln';
+    const body = ijwt + '~' + discs.map((d) => d + '~').join('');
+    return body + F.signJwt({ alg: 'ES256', typ: 'kb+jwt' }, { sd_hash: sha(body), nonce: 'nonce-chain-0000000001', aud: F.CONNECTOR_AUD, iat: Math.floor(Date.now() / 1000) }, F.keys.other);
+}
+for (const [name, n, refs, reason] of [['a digest referenced twice', 30, 2, /not acceptable/], ['deep nesting', 60, 1, /not acceptable/], ['too many disclosures', 65, 1, /too many/]]) {
+    test('a token with ' + name + ' is refused at once, before any signature check', async () => {
+        const t0 = Date.now();
+        const r = await step('dsp-iam-prep', F.bearer(chainToken(n, refs)));
+        assert.equal(code(r.msg), 'invalid_presentation');
+        assert.match(r.msg.payload['dspace:reason'][0], reason);
+        assert.ok(Date.now() - t0 < 1000);
+    });
+}
+test('a deeply nested JSON token is refused, not thrown', async () => {
+    const deep = '{"a":' + '['.repeat(20000) + ']'.repeat(20000) + '}';
+    const ijwt = F.b64u({ alg: 'ES256' }) + '.' + F.b64u(deep) + '.c2ln';
+    const r = await step('dsp-iam-prep', F.bearer(ijwt + '~' + F.signJwt({ alg: 'ES256', typ: 'kb+jwt' }, { sd_hash: sha(ijwt + '~') }, F.keys.other)));
+    assert.equal(r.port, 1);
+    const big = await step('dsp-iam-prep', F.bearer('a'.repeat(70000)));
+    assert.match(big.msg.payload['dspace:reason'][0], /too large/);
+});
+
+// --- the nonce is reserved while a presentation is being verified ----------------
+
+test('two concurrent copies of one presentation: the second is refused', async () => {
+    const g = new Map();
+    const token = F.presentation({ nonce: 'nonce-race-00000000001' });
+    const first = await step('dsp-iam-prep', F.bearer(token), F.ENV, g);
+    const second = await step('dsp-iam-prep', F.bearer(token), F.ENV, g);
+    assert.equal(first.port, 0);
+    assert.equal(code(second.msg), 'replay_detected');
+    // the refusal of the copy must not release the first one's reservation
+    await step('dsp-iam-emit-event', second.msg, F.ENV, g);
+    assert.equal(code((await step('dsp-iam-prep', F.bearer(token), F.ENV, g)).msg), 'replay_detected');
+});
+
+test('a rejected presentation releases its nonce, an accepted one spends it, and no event log grows', async () => {
+    const g = new Map();
+    const token = F.presentation({ nonce: 'nonce-release-00000001' });
+    const refused = await chain(token, { globalCtx: g, cpAnswer: { valid: false } });
+    await step('dsp-iam-emit-event', refused.msg, F.ENV, g);
+    assert.equal(g.get('iamNonceInFlight').size, 0);
+    const ok = await chain(token, { globalCtx: g });
+    assert.equal(ok.port, 0, 'the holder can present it again');
+    await step('dsp-iam-emit-event', ok.msg, F.ENV, g);
+    assert.equal(g.get('iamNonceInFlight').size, 0);
+    assert.equal(code((await step('dsp-iam-prep', F.bearer(token), F.ENV, g)).msg), 'replay_detected');
+    assert.equal(g.get('iamVerifyEvents'), undefined);
+});
+
+test('a token signed with another key cannot hold a real nonce', async () => {
+    const g = new Map();
+    const nonce = 'nonce-squat-0000000001';
+    const squat = F.presentation({ nonce, holderKey: F.keys.other, kbKey: F.keys.other });
+    assert.equal((await step('dsp-iam-prep', F.bearer(squat), F.ENV, g)).port, 0);
+    assert.equal((await step('dsp-iam-prep', F.bearer(F.presentation({ nonce })), F.ENV, g)).port, 0);
+});
+
+// --- bit order of the status list -------------------------------------------------
+
+test('status list bit order: msb (W-Stack, default) and lsb (the format); anything else fails closed', async () => {
+    const at = async (order, idx, token) => {
+        const g = new Map();
+        const env = Object.assign({}, F.ENV, order ? { DSP_STATUS_LIST_BIT_ORDER: order } : {});
+        return code((await chain(F.presentation({ idx }), { globalCtx: g, statusToken: token, env })).msg);
+    };
+    const msb = F.statusListToken({ revoked: [3] });
+    const lsb = F.statusListToken({ revoked: [3], order: 'lsb' });
+    assert.equal(await at(undefined, 3, msb), 'credential_revoked');
+    assert.equal(await at(undefined, 4, msb), undefined, 'the mirrored entry is not revoked');
+    assert.equal(await at('lsb', 3, lsb), 'credential_revoked');
+    assert.equal(await at('lsb', 4, lsb), undefined);
+    assert.equal(await at('both', 3, msb), 'config_missing');
 });

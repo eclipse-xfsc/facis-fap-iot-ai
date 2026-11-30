@@ -68,7 +68,7 @@
         "type": "function",
         "z": "tab-dsp-negotiations",
         "name": "create REQUESTED — no auto-finalize",
-        "func": "function dspNegotiationError(statusCode, code, reasons, providerPid, consumerPid) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = {\n        '@context': ['https://w3id.org/dspace/2025/1/context.jsonld'],\n        '@type': 'ContractNegotiationError',\n        providerPid: providerPid || 'urn:facis:dsp:unknown',\n        consumerPid: consumerPid || 'urn:facis:dsp:unknown',\n        code: code,\n        reason: reasons\n    };\n    return msg;\n}\n\n// NO auto-finalize. The negotiation is created REQUESTED; the\n// negotiation.permit policy gate (dsp-neg-check-permit) is the ONLY place that\n// can move it to FINALIZED or TERMINATED.\nconst body = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nif (!body.counterparty || !body.offerId) {\n    return [null, dspNegotiationError(422, 'invalid_request', ['counterparty and offerId are required'], null, body.consumerPid)];\n}\nconst now = new Date().toISOString();\nconst negId = 'neg-' + crypto.randomBytes(6).toString('hex');\nconst counterparty = (msg.identity && msg.identity.did) ? msg.identity.did : body.counterparty;\nconst negotiation = {\n    id: negId,\n    providerPid: negId,\n    consumerPid: body.consumerPid || negId,\n    state: 'REQUESTED',\n    offerId: body.offerId,\n    dataset: body.dataset || null,\n    purpose: body.purpose || null,\n    constraints: Array.isArray(body.constraints) ? body.constraints : [],\n    counterparty: counterparty,\n    createdAt: now,\n    updatedAt: now\n};\nconst negs = global.get('negotiations') || {};\nnegs[negId] = negotiation;\nglobal.set('negotiations', negs);\n\nmsg._negId = negId;\nmsg.payload = { negotiationId: negId, state: 'REQUESTED' };\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.statusCode = 202;\nreturn [msg, null];\n",
+        "func": "function dspNegotiationError(statusCode, code, reasons, providerPid, consumerPid) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = {\n        '@context': ['https://w3id.org/dspace/2025/1/context.jsonld'],\n        '@type': 'ContractNegotiationError',\n        providerPid: providerPid || 'urn:facis:dsp:unknown',\n        consumerPid: consumerPid || 'urn:facis:dsp:unknown',\n        code: code,\n        reason: reasons\n    };\n    return msg;\n}\n\n// NO auto-finalize. The negotiation is created REQUESTED; the\n// negotiation.permit policy gate (dsp-neg-check-permit) is the ONLY place that\n// can move it to FINALIZED or TERMINATED.\nconst body = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nif (!body.counterparty || !body.offerId) {\n    return [null, dspNegotiationError(422, 'invalid_request', ['counterparty and offerId are required'], null, body.consumerPid)];\n}\n// the dataset is the one the catalogue publishes the offer for, never the\n// requester's word: the agreement is tied to it, and a transfer must name it\nconst entry = (global.get('dspCatalogue') || []).find((d) => d && Array.isArray(d.offers) && d.offers.some((o) => o && o.id === body.offerId));\nif (!entry) return [null, dspNegotiationError(422, 'invalid_request', ['offer ' + body.offerId + ' is not in the catalogue'], null, body.consumerPid)];\nif (body.dataset && body.dataset !== entry.id) {\n    return [null, dspNegotiationError(422, 'invalid_request', ['offer ' + body.offerId + ' is not an offer of ' + body.dataset], null, body.consumerPid)];\n}\nconst now = new Date().toISOString();\nconst negId = 'neg-' + crypto.randomBytes(6).toString('hex');\nconst counterparty = (msg.identity && msg.identity.did) ? msg.identity.did : body.counterparty;\nconst negotiation = {\n    id: negId,\n    providerPid: negId,\n    consumerPid: body.consumerPid || negId,\n    state: 'REQUESTED',\n    offerId: body.offerId,\n    dataset: entry.id,\n    purpose: body.purpose || null,\n    constraints: Array.isArray(body.constraints) ? body.constraints : [],\n    counterparty: counterparty,\n    createdAt: now,\n    updatedAt: now\n};\nconst negs = global.get('negotiations') || {};\nnegs[negId] = negotiation;\nglobal.set('negotiations', negs);\n\nmsg._negId = negId;\nmsg.payload = { negotiationId: negId, state: 'REQUESTED' };\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.statusCode = 202;\nreturn [msg, null];\n",
         "outputs": 2,
         "x": 660,
         "y": 160,
@@ -162,6 +162,48 @@
         "y": 380,
         "wires": [
             [
+                "dsp-neg-read-iam-call"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-neg-read-iam-call",
+        "type": "link call",
+        "z": "tab-dsp-negotiations",
+        "name": "iam.verify",
+        "links": [
+            "dsp-iam-verify-in"
+        ],
+        "x": 320,
+        "y": 380,
+        "wires": [
+            [
+                "dsp-neg-read-iam-branch"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-neg-read-iam-branch",
+        "type": "switch",
+        "z": "tab-dsp-negotiations",
+        "name": "iamRejected?",
+        "property": "iamRejected",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "x": 500,
+        "y": 380,
+        "wires": [
+            [
+                "dsp-neg-response"
+            ],
+            [
                 "dsp-neg-get"
             ]
         ]
@@ -171,7 +213,7 @@
         "type": "function",
         "z": "tab-dsp-negotiations",
         "name": "read by id",
-        "func": "function dspNegotiationError(statusCode, code, reasons, providerPid, consumerPid) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = {\n        '@context': ['https://w3id.org/dspace/2025/1/context.jsonld'],\n        '@type': 'ContractNegotiationError',\n        providerPid: providerPid || 'urn:facis:dsp:unknown',\n        consumerPid: consumerPid || 'urn:facis:dsp:unknown',\n        code: code,\n        reason: reasons\n    };\n    return msg;\n}\n\nconst negs = global.get('negotiations') || {};\nconst id = msg.req.params.id;\nconst found = negs[id];\nif (!found) {\n    dspNegotiationError(404, 'not_found', ['Negotiation ' + id + ' not found'], id, id);\n} else {\n    msg.statusCode = 200;\n    msg.payload = found;\n}\nmsg.headers = { 'Content-Type': 'application/json' };\nreturn msg;\n",
+        "func": "function dspNegotiationError(statusCode, code, reasons, providerPid, consumerPid) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = {\n        '@context': ['https://w3id.org/dspace/2025/1/context.jsonld'],\n        '@type': 'ContractNegotiationError',\n        providerPid: providerPid || 'urn:facis:dsp:unknown',\n        consumerPid: consumerPid || 'urn:facis:dsp:unknown',\n        code: code,\n        reason: reasons\n    };\n    return msg;\n}\n\nconst negs = global.get('negotiations') || {};\nconst id = msg.req.params.id;\n// only the counterparty reads a negotiation; to anyone else it does not exist\nconst own = (n) => msg._iamMode === 'off' || (msg.identity && msg.identity.did && n.counterparty === msg.identity.did);\nconst found = Object.prototype.hasOwnProperty.call(negs, id) ? negs[id] : null;\nif (!found || !own(found)) {\n    dspNegotiationError(404, 'not_found', ['Negotiation ' + id + ' not found'], id, id);\n} else {\n    msg.statusCode = 200;\n    msg.payload = found;\n}\nmsg.headers = { 'Content-Type': 'application/json' };\nreturn msg;\n",
         "outputs": 1,
         "x": 320,
         "y": 380,
@@ -192,6 +234,48 @@
         "y": 460,
         "wires": [
             [
+                "dsp-neg-term-iam-call"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-neg-term-iam-call",
+        "type": "link call",
+        "z": "tab-dsp-negotiations",
+        "name": "iam.verify",
+        "links": [
+            "dsp-iam-verify-in"
+        ],
+        "x": 320,
+        "y": 460,
+        "wires": [
+            [
+                "dsp-neg-term-iam-branch"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-neg-term-iam-branch",
+        "type": "switch",
+        "z": "tab-dsp-negotiations",
+        "name": "iamRejected?",
+        "property": "iamRejected",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "x": 500,
+        "y": 460,
+        "wires": [
+            [
+                "dsp-neg-response"
+            ],
+            [
                 "dsp-neg-terminate"
             ]
         ]
@@ -201,7 +285,7 @@
         "type": "function",
         "z": "tab-dsp-negotiations",
         "name": "terminate",
-        "func": "function dspNegotiationError(statusCode, code, reasons, providerPid, consumerPid) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = {\n        '@context': ['https://w3id.org/dspace/2025/1/context.jsonld'],\n        '@type': 'ContractNegotiationError',\n        providerPid: providerPid || 'urn:facis:dsp:unknown',\n        consumerPid: consumerPid || 'urn:facis:dsp:unknown',\n        code: code,\n        reason: reasons\n    };\n    return msg;\n}\n\nconst negs = global.get('negotiations') || {};\nconst id = msg.req.params.id;\nconst neg = negs[id];\nif (!neg) {\n    dspNegotiationError(404, 'not_found', ['Negotiation ' + id + ' not found'], id, id);\n    msg.headers = { 'Content-Type': 'application/json' };\n    return [msg, null];\n}\nconst now = new Date().toISOString();\nconst terminated = Object.assign({}, neg, { state: 'TERMINATED', updatedAt: now });\nnegs[id] = terminated;\nglobal.set('negotiations', negs);\nmsg.payload = terminated;\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.statusCode = 200;\n// the termination is persisted (output 1 -> dsp.persist.negotiations)\nreturn [msg, msg];\n",
+        "func": "function dspNegotiationError(statusCode, code, reasons, providerPid, consumerPid) {\n    msg.statusCode = statusCode;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = {\n        '@context': ['https://w3id.org/dspace/2025/1/context.jsonld'],\n        '@type': 'ContractNegotiationError',\n        providerPid: providerPid || 'urn:facis:dsp:unknown',\n        consumerPid: consumerPid || 'urn:facis:dsp:unknown',\n        code: code,\n        reason: reasons\n    };\n    return msg;\n}\n\nconst negs = global.get('negotiations') || {};\nconst id = msg.req.params.id;\n// only the counterparty terminates a negotiation; to anyone else it does not exist\nconst own = (n) => msg._iamMode === 'off' || (msg.identity && msg.identity.did && n.counterparty === msg.identity.did);\nconst neg = Object.prototype.hasOwnProperty.call(negs, id) ? negs[id] : null;\nif (!neg || !own(neg)) {\n    dspNegotiationError(404, 'not_found', ['Negotiation ' + id + ' not found'], id, id);\n    msg.headers = { 'Content-Type': 'application/json' };\n    return [msg, null];\n}\n// FINALIZED and TERMINATED are final (Dataspace Protocol)\nif (neg.state === 'FINALIZED' || neg.state === 'TERMINATED') {\n    dspNegotiationError(400, 'invalid_state_transition', ['a ' + neg.state + ' negotiation cannot be terminated'], neg.providerPid, neg.consumerPid);\n    return [msg, null];\n}\nconst now = new Date().toISOString();\nconst terminated = Object.assign({}, neg, { state: 'TERMINATED', updatedAt: now });\nnegs[id] = terminated;\nglobal.set('negotiations', negs);\nmsg.payload = terminated;\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.statusCode = 200;\n// the termination is persisted (output 1 -> dsp.persist.negotiations)\nreturn [msg, msg];\n",
         "outputs": 2,
         "x": 340,
         "y": 460,

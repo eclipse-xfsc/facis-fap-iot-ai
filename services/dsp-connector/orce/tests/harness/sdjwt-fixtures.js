@@ -68,10 +68,11 @@ function presentation(opts = {}) {
     return presented + signJwt({ alg: 'ES256', typ: 'kb+jwt' }, kb, opts.kbKey || keys.participant);
 }
 
-// IETF Token Status List token; revoked = indexes set to 1.
+// Token Status List; revoked = indexes set to 1. Bits as the W-Stack fills them
+// (most significant first), or as the format reads them (order: 'lsb').
 function statusListToken(opts = {}) {
     const bytes = Buffer.alloc(16, 0);
-    for (const i of opts.revoked || []) bytes[Math.floor(i / 8)] |= 1 << (i % 8);
+    for (const i of opts.revoked || []) bytes[Math.floor(i / 8)] |= 1 << (opts.order === 'lsb' ? i % 8 : 7 - (i % 8));
     const now = Math.floor(Date.now() / 1000);
     return signJwt({ alg: 'ES256', typ: 'statuslist+jwt', kid: opts.kid || ISSUER_DID + '#key-1' }, {
         iss: 'https://issuer.spec.local/api/status',

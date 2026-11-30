@@ -60,7 +60,7 @@ const reason = (m) => JSON.stringify((m && m.payload) || null).slice(0, 300);
     check(ref && ref.statusCode === 403 && ref.payload.deleted === true, 'refused (403) and the offer deleted', ref && ref.statusCode + ' ' + reason(ref));
 
     console.log('== 3. present it to a counterparty');
-    const out = await run('facis-dsp-iam-issue.json', 'dsp-iam-issue-prep', { payload: { counterparty: AUD }, req: { headers: {} } }, env);
+    const out = await run('facis-dsp-iam-issue.json', 'dsp-iam-issue-prep', { payload: { providerBaseUrl: AUD }, req: { headers: {} } }, env);
     const token = out && out.vpToken;
     check(typeof token === 'string' && token.includes('~'), 'presentation from the tenant storage, key binding by the crypto provider', reason(out));
     if (!token) { console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(1); }

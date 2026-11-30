@@ -133,6 +133,11 @@ dsp:
     vpTtlSeconds: 300
     # -- Cache of resolved did:web documents (seconds).
     didCacheTtlSeconds: 300
+    # -- Bit order of token status lists: msb for the W-Stack's status service, which
+    #    fills them from the most significant bit; lsb for an issuer that follows
+    #    the format (IETF Token Status List). The wrong order reads another
+    #    credential's status: check it with a revoked credential.
+    statusListBitOrder: msb
     # -- Claims presented when the credential holds them as disclosures.
     disclose: "legalName,participantRoles"
     # -- open | verified (default). Catalogues are commonly public; "verified"

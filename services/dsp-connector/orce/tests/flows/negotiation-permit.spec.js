@@ -12,6 +12,10 @@ const path = require('path');
 const { runNode } = require('../harness/run-node.js');
 
 const HOLDER_DID = 'did:web:participant.spec.local';
+const OFFER = 'offer:facis:net-grid-hourly:read';
+const DATASET = 'dataset:facis:net-grid-hourly';
+// the catalogue tab publishes the catalogue to the global context
+const published = () => new Map([['dspCatalogue', require('../../config/datasets.json')]]);
 const ENV = { OCM_POLICY_URL: 'http://policy.spec.local:8080' };
 
 // run a function node; out is the output that fired (or the single result)
@@ -26,7 +30,7 @@ function baseMsg(headers = {}, payload = {}) {
 const FLOW_NEG = path.join(__dirname, '..', '..', 'flows', 'facis-dsp-negotiations.json');
 
 test('create: missing counterparty/offerId -> 422 on the RESPONSE output, nothing created', async () => {
-    const globalCtx = new Map();
+    const globalCtx = published();
     const { out } = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, { counterparty: HOLDER_DID }), ENV, globalCtx);
     assert.equal(out[0], null, '422 must not go to prep-permit (output 0)');
     assert.equal(out[1].statusCode, 422);
@@ -35,8 +39,8 @@ test('create: missing counterparty/offerId -> 422 on the RESPONSE output, nothin
 });
 
 test('create: REQUESTED, never FINALIZED directly', async () => {
-    const globalCtx = new Map();
-    const { out } = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, { counterparty: HOLDER_DID, offerId: 'offer-1' }), ENV, globalCtx);
+    const globalCtx = published();
+    const { out } = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, { counterparty: HOLDER_DID, offerId: OFFER }), ENV, globalCtx);
     assert.ok(out[0]);
     const negs = globalCtx.get('negotiations');
     const neg = negs[out[0]._negId];
@@ -45,20 +49,20 @@ test('create: REQUESTED, never FINALIZED directly', async () => {
 });
 
 test('prep-permit: OPA input shape (action negotiation.permit, subject from identity)', async () => {
-    const globalCtx = new Map();
-    const c = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, { counterparty: HOLDER_DID, offerId: 'offer-1', purpose: 'analytics' }), ENV, globalCtx);
+    const globalCtx = published();
+    const c = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, { counterparty: HOLDER_DID, offerId: OFFER, purpose: 'analytics' }), ENV, globalCtx);
     const msg = Object.assign(c.out[0], { identity: { did: HOLDER_DID, roles: ['data_consumer'] } });
     const { out } = await run(FLOW_NEG, 'dsp-neg-prep-permit', msg, ENV, globalCtx);
     assert.match(out[0].url, /\/v1\/data\/facis\/negotiation\/permit$/);
     assert.equal(out[0].payload.input.action, 'negotiation.permit');
     assert.equal(out[0].payload.input.subject.did, HOLDER_DID);
-    assert.equal(out[0].payload.input.resource.offerId, 'offer-1');
+    assert.equal(out[0].payload.input.resource.offerId, OFFER);
 });
 
 test('check-permit: allow -> FINALIZED+agreement; deny -> TERMINATED with reason; no verdict -> 502 REQUESTED', async () => {
     const mk = async (decision) => {
-        const globalCtx = new Map();
-        const c = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, { counterparty: HOLDER_DID, offerId: 'offer-1' }), ENV, globalCtx);
+        const globalCtx = published();
+        const c = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, { counterparty: HOLDER_DID, offerId: OFFER }), ENV, globalCtx);
         const msg = Object.assign(c.out[0], {});
         msg.payload = decision === null ? {} : { result: decision };
         const r = await run(FLOW_NEG, 'dsp-neg-check-permit', msg, ENV, globalCtx);
@@ -78,18 +82,64 @@ test('check-permit: allow -> FINALIZED+agreement; deny -> TERMINATED with reason
     assert.equal(u.globalCtx.get('negotiations')[u.negId].state, 'REQUESTED');
 });
 
-test('get/terminate unchanged: read by id (200/404), terminate -> TERMINATED', async () => {
-    const globalCtx = new Map();
-    const c = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, { counterparty: HOLDER_DID, offerId: 'offer-1' }), ENV, globalCtx);
-    const negId = c.out[0]._negId;
-    const g = await run(FLOW_NEG, 'dsp-neg-get', { req: { params: { id: negId } } }, ENV, globalCtx);
-    assert.equal(g.out.statusCode, 200);
-    assert.equal(g.out.payload.id, negId);
-    const g404 = await run(FLOW_NEG, 'dsp-neg-get', { req: { params: { id: 'neg-nope' } } }, ENV, globalCtx);
-    assert.equal(g404.out.statusCode, 404);
-    const t = await run(FLOW_NEG, 'dsp-neg-terminate', { req: { params: { id: negId } } }, ENV, globalCtx);
+test('create: the dataset is the catalogue entry of the offer, never the requester\'s word', async () => {
+    const globalCtx = published();
+    const { out } = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, { counterparty: HOLDER_DID, offerId: OFFER }), ENV, globalCtx);
+    assert.equal(globalCtx.get('negotiations')[out[0]._negId].dataset, DATASET);
+    const same = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, { counterparty: HOLDER_DID, offerId: OFFER, dataset: DATASET }), ENV, published());
+    assert.ok(same.out[0]);
+    for (const body of [{ offerId: OFFER, dataset: 'dataset:facis:weather-hourly' }, { offerId: 'offer:facis:none:read' }]) {
+        const g = published();
+        const bad = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, Object.assign({ counterparty: HOLDER_DID }, body)), ENV, g);
+        assert.equal(bad.out[0], null);
+        assert.equal(bad.out[1].statusCode, 422);
+        assert.equal(g.get('negotiations'), undefined);
+    }
+    const empty = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, { counterparty: HOLDER_DID, offerId: OFFER }), ENV, new Map());
+    assert.equal(empty.out[1].statusCode, 422, 'no catalogue yet: refused');
+});
+
+test('the policy data lists exactly the published offers and their datasets', () => {
+    const vocabulary = require('../../../../../infrastructure/opa/bundle/facis/vocabulary/data.json');
+    const offers = {};
+    for (const d of require('../../config/datasets.json')) for (const o of d.offers) offers[o.id] = d.id;
+    assert.deepEqual(vocabulary.catalogue.offers, offers);
+});
+
+test('read and terminate: iam.verify first, the counterparty only, never from a final state', async () => {
+    const nodes = JSON.parse(require('fs').readFileSync(FLOW_NEG, 'utf8'));
+    const node = (id) => nodes.find((n) => n.id === id);
+    const verifyLinks = JSON.parse(require('fs').readFileSync(path.join(__dirname, '../../flows/facis-dsp-iam-verify.json'), 'utf8')).find((n) => n.id === 'dsp-iam-verify-in').links;
+    for (const [route, pre, handler] of [['dsp-neg-in-get', 'read', 'dsp-neg-get'], ['dsp-neg-in-terminate', 'term', 'dsp-neg-terminate']]) {
+        assert.deepEqual(node(route).wires, [['dsp-neg-' + pre + '-iam-call']]);
+        assert.deepEqual(node('dsp-neg-' + pre + '-iam-call').links, ['dsp-iam-verify-in']);
+        assert.ok(verifyLinks.includes('dsp-neg-' + pre + '-iam-call'));
+        assert.deepEqual(node('dsp-neg-' + pre + '-iam-branch').wires, [['dsp-neg-response'], [handler]]);
+    }
+    const store = (state) => new Map([['negotiations', { n1: { id: 'n1', providerPid: 'n1', consumerPid: 'c1', state, counterparty: HOLDER_DID } }]]);
+    const req = (did, id) => ({ req: { params: { id: id || 'n1' } }, identity: did ? { did } : null, _iamMode: 'enforce' });
+    const get = async (m) => (await run(FLOW_NEG, 'dsp-neg-get', m, ENV, store('REQUESTED'))).out;
+    assert.equal((await get(req(HOLDER_DID))).statusCode, 200);
+    assert.equal((await get(req('did:web:someone.else'))).statusCode, 404);
+    assert.equal((await get(req(null))).statusCode, 404);
+    assert.equal((await get(req(HOLDER_DID, 'nope'))).statusCode, 404);
+    assert.equal((await get(req(HOLDER_DID, '__proto__'))).statusCode, 404);
+    assert.equal((await get({ req: { params: { id: 'n1' } }, _iamMode: 'off' })).statusCode, 200, 'evidence mode');
+
+    let g = store('REQUESTED');
+    let t = await run(FLOW_NEG, 'dsp-neg-terminate', req('did:web:someone.else'), ENV, g);
+    assert.equal(t.out[0].statusCode, 404);
+    assert.equal(t.out[1], null);
+    assert.equal(g.get('negotiations').n1.state, 'REQUESTED');
+    t = await run(FLOW_NEG, 'dsp-neg-terminate', req(HOLDER_DID), ENV, g);
     assert.equal(t.out[0].statusCode, 200);
-    assert.equal(t.out[0].payload.state, 'TERMINATED');
     assert.ok(t.out[1], 'terminate must feed the persist output');
-    assert.equal(globalCtx.get('negotiations')[negId].state, 'TERMINATED');
+    assert.equal(g.get('negotiations').n1.state, 'TERMINATED');
+    for (const state of ['FINALIZED', 'TERMINATED']) {
+        g = store(state);
+        t = await run(FLOW_NEG, 'dsp-neg-terminate', req(HOLDER_DID), ENV, g);
+        assert.equal(t.out[0].statusCode, 400);
+        assert.equal(t.out[1], null);
+        assert.equal(g.get('negotiations').n1.state, state);
+    }
 });

@@ -31,8 +31,10 @@ sandbox as the flow tests, with real HTTP calls.
 
 The other settings have defaults that fit the local W-Stack (header of `wstack-identity-check.sh`):
 namespace `ocm-wstack`, tenant `connector`, key group `default` and key `eckey`, region `EU` and
-country `DE` (where the retrieval service files credentials), and the issuer configuration
-`SDJWTCredential` (an SD-JWT VC).
+country `DE` (where the retrieval service files credentials), and the test issuer's
+`FacisParticipantCredential` ("FACIS participant credential"; deploy it with
+`infrastructure/wstack/local/issuer/deploy.sh`). `ISSUE_CONFIGURATION` and `ISSUE_SUBJECT` name
+another issuing plugin.
 
 ## Run it
 

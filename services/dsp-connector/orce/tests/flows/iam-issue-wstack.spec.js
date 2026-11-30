@@ -41,20 +41,25 @@ const stored = (sdjwt) => ({ groups: [{ description: { id: 'participant', format
 const issued = (c) => c.ijwt + '~' + c.discs.map((d) => d + '~').join('');
 
 async function toStorage(counterparty = F.CONNECTOR_AUD) {
-    const prep = await step('dsp-iam-issue-prep', { payload: { counterparty }, req: { headers: {} } });
+    const prep = await step('dsp-iam-issue-prep', { payload: { providerBaseUrl: counterparty }, req: { headers: {} } });
     assert.equal(prep.port, 0);
     return step('dsp-iam-issue-prep-storage', prep.msg);
 }
 
-test('prep: no counterparty and no DSP_PEER_ENDPOINT -> 500 config_missing; a fresh random nonce otherwise', async () => {
-    const none = await step('dsp-iam-issue-prep', { payload: {}, req: { headers: {} } });
-    assert.equal(code(none.msg), 'config_missing');
-    const a = await step('dsp-iam-issue-prep', { payload: { counterparty: F.CONNECTOR_AUD }, req: { headers: {} } });
-    const b = await step('dsp-iam-issue-prep', { payload: { counterparty: F.CONNECTOR_AUD }, req: { headers: {} } });
+test('prep: the audience is the URL the presentation is sent to, the nonce is fresh; a caller chooses neither', async () => {
+    const prep = (payload, env) => step('dsp-iam-issue-prep', { payload, req: { headers: {} } }, env);
+    for (const p of [{}, { counterparty: F.CONNECTOR_AUD, nonce: 'n' }, { providerBaseUrl: 'ftp://x' }, { providerBaseUrl: ['https://x'] }, null]) {
+        assert.equal(code((await prep(p)).msg), 'invalid_request');
+    }
+    const a = await prep({ providerBaseUrl: F.CONNECTOR_AUD + '/', counterparty: 'https://c.example/dsp', nonce: 'chosen-by-the-caller' });
+    const b = await prep({ providerBaseUrl: F.CONNECTOR_AUD });
     assert.equal(a.msg._iamIssue.audience, F.CONNECTOR_AUD);
-    const consumer = await step('dsp-iam-issue-prep', { payload: { providerBaseUrl: F.CONNECTOR_AUD + '/', assetId: 'a', agreementId: 'g' }, req: { headers: {} } });
-    assert.equal(consumer.msg._iamIssue.audience, F.CONNECTOR_AUD, 'the consumer flow passes the provider base URL');
     assert.ok(a.msg._iamIssue.nonce.length >= 16 && a.msg._iamIssue.nonce !== b.msg._iamIssue.nonce);
+    assert.notEqual(a.msg._iamIssue.nonce, 'chosen-by-the-caller');
+    // the same URL the consumer flow then calls
+    const c = await runNode(path.join(__dirname, '../../flows/facis-dsp-consumer.json'), 'dsp-consumer-prep-transfer-fn',
+        { msg: { vpToken: 'x', payload: { providerBaseUrl: F.CONNECTOR_AUD + '/', assetId: 'a', agreementId: 'g' } } });
+    assert.equal(c.result[1].url, a.msg._iamIssue.audience + '/dsp/transfers');
 });
 
 test('storage query: tenant, region, country and account in the path; DCQL for the participant SD-JWT VC', async () => {
@@ -63,7 +68,7 @@ test('storage query: tenant, region, country and account in the path; DCQL for t
     assert.equal(r.msg.method, 'POST');
     assert.deepEqual(plain(r.msg.payload), { credentials: [{ id: 'participant', format: 'dc+sd-jwt', meta: { vct_values: [F.VCT] } }] });
     for (const k of ['OCM_STORAGE_URL', 'OCM_TENANT', 'OCM_REGION', 'OCM_COUNTRY', 'OCM_ACCOUNT', 'DSP_PARTICIPANT_VCT']) {
-        const prep = await step('dsp-iam-issue-prep', { payload: { counterparty: F.CONNECTOR_AUD }, req: { headers: {} } });
+        const prep = await step('dsp-iam-issue-prep', { payload: { providerBaseUrl: F.CONNECTOR_AUD }, req: { headers: {} } });
         const env = Object.assign({}, ENV, { [k]: '' });
         assert.equal(code((await step('dsp-iam-issue-prep-storage', prep.msg, env)).msg), 'config_missing', k);
     }
@@ -82,7 +87,7 @@ test('storage answer: nothing stored -> 500 no_credential; an error -> 502; expi
     const r = await step('dsp-iam-issue-check-storage', Object.assign(plain(q.msg), { statusCode: 200, payload: both }));
     assert.equal(r.port, 0);
     assert.equal(r.msg._iamIssue.vcToken, later);
-    assert.deepEqual(plain(r.msg.payload), { counterparty: F.CONNECTOR_AUD }, 'the caller payload is restored');
+    assert.deepEqual(plain(r.msg.payload), { providerBaseUrl: F.CONNECTOR_AUD }, 'the caller payload is restored');
 });
 
 test('proof request: the tenant key, dc+sd-jwt, the counterparty audience, the nonce and the disclosures the credential holds', async () => {
@@ -117,7 +122,7 @@ test('proof answer: an error, no key binding or another credential -> 502 proof_
     const ok = await answer(200, token);
     assert.equal(ok.port, 0);
     assert.equal(ok.msg.vpToken, token);
-    assert.deepEqual(plain(ok.msg.payload), { counterparty: F.CONNECTOR_AUD }, 'the presentation never lands in the payload');
+    assert.deepEqual(plain(ok.msg.payload), { providerBaseUrl: F.CONNECTOR_AUD }, 'the presentation never lands in the payload');
 });
 
 test('round trip: what iam.issue presents for a counterparty passes that counterparty\'s iam.verify checks', async () => {

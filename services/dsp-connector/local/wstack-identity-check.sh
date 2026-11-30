@@ -17,9 +17,9 @@
 #        CA_FILE (the local CA of the tenant host's certificate),
 #        NS (ocm-wstack), TENANT (connector), GROUP (default), KEY (eckey),
 #        REGION/COUNTRY (as the retrieval service files credentials: EU/DE),
-#        ISSUE_CONFIGURATION (SDJWTCredential: an SD-JWT VC configuration of
-#        the issuer), ISSUE_SUBJECT (the NATS subject of the issuing plugin),
-#        NATS_URL. With infrastructure/wstack/local, the defaults fit.
+#        ISSUE_CONFIGURATION (default: FacisParticipantCredential of the local
+#        W-Stack's test issuer; another plugin's SD-JWT VC configuration needs
+#        ISSUE_SUBJECT, its NATS subject), NATS_URL. With infrastructure/wstack/local, the defaults fit.
 # Needs: kubectl, node 20+ (fetch), curl, jq.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -47,9 +47,22 @@ for port in 18180 18181 18182; do
     for _ in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:${port}/" && break; sleep 1; done
 done
 
-# a credential offer from the issuer (the issuing plugin over NATS), from a
-# short-lived pod in the W-Stack namespace
+conf="${ISSUE_CONFIGURATION:-FacisParticipantCredential}"
+if [ -z "${ISSUE_CONFIGURATION:-}" ]; then
+    "${K[@]}" get svc local-issuer >/dev/null 2>&1 || {
+        echo "no test issuer in ${ns}: deploy it with infrastructure/wstack/local/issuer/deploy.sh (or set ISSUE_CONFIGURATION)" >&2; exit 2; }
+    forward local-issuer 18183
+    for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:18183/healthz && break; sleep 1; done
+fi
+
+# a credential offer from the issuer: the test issuer, or another issuing plugin
+# over NATS, from a short-lived pod in the W-Stack namespace
 offer() { # claims-json
+    if [ -z "${ISSUE_CONFIGURATION:-}" ]; then
+        jq -n --arg t "${conf}" --argjson c "$1" '{configuration: $t, claims: $c}' \
+            | curl -s --max-time 45 -X POST --data @- http://127.0.0.1:18183/offers | jq -r '.offer // empty'
+        return
+    fi
     local script='const nats = require("nats");
 const ce = (type, data) => JSON.stringify({ specversion: "1.0", id: "i-" + Date.now(), source: "dsp-identity-check", type, datacontenttype: "application/json", time: new Date().toISOString(), data });
 (async () => {
@@ -65,7 +78,7 @@ const ce = (type, data) => JSON.stringify({ specversion: "1.0", id: "i-" + Date.
     "${K[@]}" run "dsp-identity-offer-$(date +%s%N | cut -c1-13)" --rm -i --quiet --restart=Never \
         --image=node:22.22.0-alpine3.23@sha256:e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34 \
         --env="NATS_URL=${NATS_URL:-nats://nats.infrastructure.svc.cluster.local:4222}" --env="TENANT=${tenant}" \
-        --env="GROUP=${group}" --env="CONF=${ISSUE_CONFIGURATION:-SDJWTCredential}" \
+        --env="GROUP=${group}" --env="CONF=${conf}" \
         --env="SUBJECT=${ISSUE_SUBJECT:-issuer.dummycontentsigner.request}" --env="CLAIMS=$1" --env="SCRIPT=${script}" \
         --command -- sh -c 'cd /tmp && npm install --silent --no-audit --no-fund nats@2.29.3 >/dev/null 2>&1 && node -e "$SCRIPT"' \
         | sed -n 's/^OFFER //p'
@@ -79,5 +92,5 @@ o1="$(offer "${claims}")"; o2="$(offer "${claims}")"
 OFFER="${o1}" OFFER_UNTRUSTED="${o2}" TENANT_DID="${did}" TENANT="${tenant}" ACCOUNT="${group}" \
 CRYPTO_URL=http://127.0.0.1:18180 STORAGE_URL=http://127.0.0.1:18181 RETRIEVAL_URL=http://127.0.0.1:18182 \
 REGION="${REGION:-EU}" COUNTRY="${COUNTRY:-DE}" KEY_NAMESPACE="${ns}" KEY_GROUP="${group}" KEY="${KEY:-eckey}" \
-ISSUE_CONFIGURATION="${ISSUE_CONFIGURATION:-SDJWTCredential}" \
+ISSUE_CONFIGURATION="${conf}" \
     node "${here}/wstack-identity-check.js"
