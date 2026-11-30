@@ -65,6 +65,19 @@ client --Bearer <Keycloak token>--> https://fap-iotai.facis.cloud/lakehouse/data
 | `demo-analyst` | `data_analyst` | `analytics` | `did:web:facis.city.example` | 403 (OPA: purpose) |
 | `demo-operator` | `operator` | `operations` | `did:web:facis.city.example` | 403 (OPA: no AI role / not in operator gold subset) |
 
+**Cluster vs local login are equivalent for the demo.** The policy engine only
+sees the claims (`roles`, `purpose`, `org_did`); it cannot tell a guard token
+from a Keycloak token. Locally (`services/guard/local/up.sh` + the UI dev
+server), log in with `services/guard/local/present.sh data_scientist` — the
+minted token carries `roles: ["data_scientist"]`, `purpose:
+["analytics","ai_insight"]`, `org_did: did:web:org-a.local.test`,
+`aud: facis-ai-insight`, 5-minute expiry, no refresh token: the same shape the
+Keycloak persona gets on the cluster. The only config difference is the roles
+claim path: `AI_INSIGHT_AUTH__ROLES_CLAIM=roles` for the guard,
+`realm_access.roles` for Keycloak. Locally, `present.sh operator` is refused
+by the UI client's policy (deny case); for a purpose-deny case locally, present
+a role with a purpose set lacking `ai_insight`.
+
 ## Workflow
 
 ### Step 1 — human client, web UI (200 path)
