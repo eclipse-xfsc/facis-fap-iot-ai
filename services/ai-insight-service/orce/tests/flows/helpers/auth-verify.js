@@ -60,6 +60,10 @@ async function verifyBearer(options = {}) {
         const rolesValue = String(rolesClaim || "roles").split(".")
             .reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), claims);
         const roles = Array.isArray(rolesValue) ? rolesValue.filter((r) => typeof r === "string") : [];
+        // Same as the flow: purpose and org_did ride along for the policy engine.
+        const purposeValue = claims.purpose;
+        const purpose = Array.isArray(purposeValue) ? purposeValue.filter((p) => typeof p === "string") : (typeof purposeValue === "string" ? [purposeValue] : []);
+        const orgDid = typeof claims.org_did === "string" ? claims.org_did : null;
         return {
             authRejected: false,
             identity: {
@@ -67,6 +71,8 @@ async function verifyBearer(options = {}) {
                 username: claims.preferred_username || null,
                 client: claims.azp || null,
                 roles,
+                purpose,
+                org_did: orgDid,
             },
         };
     } catch (e) {

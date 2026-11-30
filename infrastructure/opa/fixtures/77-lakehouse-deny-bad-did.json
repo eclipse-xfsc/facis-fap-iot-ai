@@ -1,0 +1,16 @@
+{
+  "name": "77-lakehouse-deny-bad-did",
+  "query": "facis/lakehouse/read",
+  "input": {
+    "roles": [
+      "administrator"
+    ],
+    "layer": "gold",
+    "table": "net_grid_hourly",
+    "columns": [
+      "hour"
+    ],
+    "org_did": "pas-un-did"
+  },
+  "expect": "deny"
+}

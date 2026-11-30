@@ -1,0 +1,17 @@
+{
+  "name": "76-lakehouse-gold-analyst-did-allow",
+  "query": "facis/lakehouse/read",
+  "input": {
+    "roles": [
+      "data_analyst"
+    ],
+    "layer": "gold",
+    "table": "net_grid_hourly",
+    "columns": [
+      "hour",
+      "net_grid_kw"
+    ],
+    "org_did": "did:web:facis.city.example"
+  },
+  "expect": "allow"
+}

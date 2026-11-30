@@ -43,3 +43,19 @@ test_consumer_load_admin_allow if {
 test_unknown_layer_deny if {
 	read.allow == false with input as {"roles": ["administrator"], "layer": "platinum", "table": "t", "columns": []}
 }
+
+# row level: a well-formed org_did claim is accepted and the permitted columns are echoed
+test_gold_allow_with_did_echoes_columns if {
+	d := read with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly", "columns": ["hour", "net_grid_kw"], "org_did": "did:web:facis.city.example"}
+	d.allow == true
+	d.columns == ["hour", "net_grid_kw"]
+}
+
+# row level: a malformed org_did claim denies even a role that would otherwise pass
+test_gold_deny_bad_did if {
+	read.allow == false with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly", "columns": ["hour"], "org_did": "pas-un-did"}
+}
+
+test_gold_deny_bad_did_reason if {
+	read.reason == "invalid org_did claim (row-level identity)" with input as {"roles": ["administrator"], "layer": "gold", "table": "net_grid_hourly", "columns": [], "org_did": "nope"}
+}

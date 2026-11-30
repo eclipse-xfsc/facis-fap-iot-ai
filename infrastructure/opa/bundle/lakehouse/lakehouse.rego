@@ -49,11 +49,27 @@ table_unrestricted(layer, table, roles) if {
 	r in data.facis.vocabulary.lakehouse.restricted_tables[key].restricted_to
 }
 
-read := {"allow": true, "reason": sprintf("role may read %s.%s", [input.layer, input.table])} if {
+# row level: when the caller carries an org_did claim (row-level identity of the
+# rows it may see), it must be a well-formed DID before anything is allowed
+did_ok if {
+	object.get(input, "org_did", "") == ""
+}
+
+did_ok if {
+	data.facis.common.valid_did(input.org_did)
+}
+
+# on allow, the decision echoes the permitted columns so the caller can project
+# exactly those in its query (F7: "allow with the permitted columns")
+read := {"allow": true, "reason": sprintf("role may read %s.%s", [input.layer, input.table]), "columns": object.get(input, "columns", [])} if {
 	layer_known(input.layer)
 	role_allowed_on(input.layer, input.roles)
 	table_allowed(input.layer, input.table, input.roles)
 	table_unrestricted(input.layer, input.table, input.roles)
+	did_ok
+} else := {"allow": false, "reason": "invalid org_did claim (row-level identity)"} if {
+	object.get(input, "org_did", "") != ""
+	not data.facis.common.valid_did(input.org_did)
 } else := {"allow": false, "reason": sprintf("unknown layer: %s", [input.layer])} if {
 	not layer_known(input.layer)
 } else := {"allow": false, "reason": sprintf("no caller role may read layer %s", [input.layer])} if {
