@@ -160,3 +160,23 @@ test('answers go to the socket that asked, never to everyone, whatever the subfl
     const spoof = await gate(cmd('ping', undefined, { _uiSocket: 'someone-else' }));
     assert.equal(spoof.pass._uiSocket, 'sock');
 });
+
+test('an answer without its socket is dropped, an event still goes to every client', async () => {
+    const out = (msg) => runNode(DISPATCHER, 'fn_build_response', { msg, env: {} }).then((r) => r.result);
+    assert.equal(await out({ _req: { action: 'alerts.list', requestId: 'r' }, _result: { ok: true, data: {} } }), null);
+    assert.equal((await out({ payload: { type: 'event', event: 'kpi.update' } })).payload.event, 'kpi.update');
+});
+
+test('schemas.describe: names are strings', async () => {
+    for (const bad of [['a'], { a: 1 }, 5]) {
+        const r = await runNode(path.join(__dirname, '../../flows/schemas.json'), 'fn_schemas_route', { msg: { _req: { action: 'schemas.describe', payload: { catalog: 'c', schema: bad, table: 't' } } }, env: {} });
+        assert.deepEqual(r.errors, []);
+        assert.equal(r.result._result.ok, false);
+        assert.equal(r.result._sql, undefined);
+    }
+});
+
+test('the administration checks the certificate of Keycloak', () => {
+    const admin = require('fs').readFileSync(path.join(__dirname, '../../flows/admin.json'), 'utf8');
+    assert.doesNotMatch(admin, /rejectUnauthorized: false/);
+});
