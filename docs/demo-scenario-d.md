@@ -189,6 +189,22 @@ Each request leaves: one APISIX audit event, one `facis/apisix/result` (or
 | 2. OPA on role/org DID/purpose at table, column, row level | Steps 2, 4, 5 | `facis.apisix` (table), restricted tables (column), `row_filter` + org_did validation (row), purpose deny; fixtures 70–81 |
 | 3. decisions logged; AI applies claims to prompt-volume + purpose | Steps 6, 8 | APISIX `http-logger` events, `ai_insight.opa_decision` with correlation id + policy version, 429 at gateway and at service |
 
+## CR / SRS conformance (clause by clause)
+
+Source: `CR/Specifications/Change Request FAP IoT & AI – Integration of FACIS
+ICAM with OCM W-Stack and PCM-Cloud.pdf` and `IoT-AI FAP Specifications.pdf`.
+
+| Clause | Text (abridged) | Where demonstrated |
+|---|---|---|
+| Flow D step 1 | "Clients call APISIX or Trino with the Keycloak token; machine clients use a token obtained with FapServiceCredential" | Step 2 (APISIX bearer), Step 7 (machine, JWT bearer grant) |
+| Flow D step 2 | "OPA evaluates role, organisation DID and purpose claims at table, column and row level" | Step 2/5: `facis.apisix` → `facis.lakehouse.read` (table), `restricted_tables` (column), `row_filter` + `valid_did` (row), `facis.ai_insight.allow` (purpose) |
+| Flow D step 3 / SRS §8.3 | "Every decision is logged; AI Processing applies the same claims to prompt-volume and purpose constraints" | Step 8 logs; Step 6 rate limits (per agreement) + bounded prompt volume (Trino fetch ≤ 1000 rows) + purpose allow-list |
+| FR-IAM-009 | "OPA bundle MUST evaluate VC-derived claims for Trino (table/column/row), APISIX routes, … and AI purpose constraints — one policy source for all planes" | single bundle `infrastructure/opa/bundle` queried by APISIX (`facis.apisix`), the AI path (`facis.ai_insight` + `facis.lakehouse.read`) and the guard/DSP (`facis.login`, `facis.negotiation`, …) |
+| FR-IAM-010 | "every OPA decision MUST emit structured JSON events with correlation IDs to the existing log stack" | Step 8: `ai_insight.opa_decision` events (correlationId, policyVersion, credential-free) + APISIX `http-logger` |
+| TC-GOV-001 | "Row/column filtering matches role; denied without VC" | Step 2: 401 without a valid token at APISIX; 403 via `facis.apisix` without matching claims; fixtures 72–77, 80–81 replay row/column/role matching |
+| FR-IAM-008 (machine identity) | "FapServiceCredential for machine clients; static long-lived secrets MUST NOT be used for lakehouse access" | Step 7: no password/secret on the data path, only the short-lived token exchanged from the `FapServiceCredential` |
+| SRS §8.3 | "limiting prompt data volume or restricting LLM usage to approved purposes; Policy Agent evaluates usage constraints when accessing data in the data lake; rate limits per agreement" | Step 6: `limit-count` at APISIX + per-`sub\|agreement` limiter at the service; prompt volume bounded by the paginated gold fetch; purpose checked by `facis.ai_insight.allow` before any LLM call |
+
 ## Operational notes
 
 - The OPA gate fails closed everywhere: engine unreachable → APISIX 403/503 and
