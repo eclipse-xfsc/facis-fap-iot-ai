@@ -55,8 +55,9 @@ surfaces that survive on the SPA's served origin are:
    UIBUILDER bridge + ORCE backend orchestration + one stable message
    contract + centralised tokens.
 3. **Push-native for alerts** (reviewer C.1). Alerts emitted by the
-   `fn_alerts_writer` ring buffer are broadcast on UIBUILDER topic
-   `alerts.new` to all connected clients, eliminating polling.
+   `fn_alerts_writer` ring buffer are pushed on UIBUILDER topic
+   `alerts.new` to the connected clients, eliminating polling. They reach only the sockets
+   that have sent a verified token, until it expires.
 4. **Single mental model**. Engineers and reviewers do not have to know "is
    this feature REST or UIBUILDER?" — the answer is always UIBUILDER.
 

@@ -45,7 +45,7 @@ ORCE pod (Node-RED + UIBUILDER) — root dispatcher tab
                                                           ▼ each subflow writes msg._result = { ok, data?, errors? }
 [link-from-response] ─→ [fn_build_response] ─→ [merge-session-send] ─→ [uibuilder out]
                                                                               │
-                                                          ▼ broadcast events (no _socketId):
+                                                          ▼ events (no _socketId), to verified sockets only:
                                                             alerts.new (from fn_alerts_writer)
                                                             kpi.update (from trino tab)
 [link-from-broadcast] ─────────────────────────────────────→ [merge-session-send] ─→ [uibuilder out]
@@ -111,7 +111,10 @@ ORCE pod (Node-RED + UIBUILDER) — root dispatcher tab
 }
 ```
 
-### Event (ORCE → browser, broadcast / push)
+### Event (ORCE → browser, push)
+
+Sent to each socket that has sent a verified token, until that token expires, and to no other. A page
+left idle gets no event after that: its next action logs in again.
 
 ```json
 {

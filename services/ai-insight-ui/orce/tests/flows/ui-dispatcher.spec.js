@@ -180,3 +180,41 @@ test('the administration checks the certificate of Keycloak', () => {
     const admin = require('fs').readFileSync(path.join(__dirname, '../../flows/admin.json'), 'utf8');
     assert.doesNotMatch(admin, /rejectUnauthorized: false/);
 });
+
+test('events go to the sockets that sent a verified token, until it expires, and to nobody else', async () => {
+    const flowCtx = new Map();
+    const push = async () => {
+        const r = await runNode(DISPATCHER, 'merge-session-send', { msg: { payload: { type: 'event', event: 'kpi.update', data: 1 } }, env: {}, flowCtx });
+        assert.deepEqual(r.errors, []);
+        assert.ok(Array.isArray(r.result[0]), 'addressed one by one, never a message without a socket');
+        assert.ok(r.result[0].every((m) => m._socketId && m.payload.event === 'kpi.update'));
+        return Array.from(r.result[0], (m) => m._socketId).sort();   // the node's arrays come from another context
+    };
+    const from = (socket, t, action) => gate(cmd(action || 'alerts.list', t, { _socketId: socket }), {}, flowCtx);
+    assert.deepEqual(await push(), [], 'nobody is connected with a token');
+    await from('anonymous', undefined);
+    await from('anonymous', undefined, 'ping');
+    await from('forged', token({}, {}, other.privateKey));
+    await from('elsewhere', token({ aud: ['another'] }));
+    await from('expired', token({ exp: Math.floor(Date.now() / 1000) - 60 }));
+    assert.deepEqual(await push(), []);
+    const exp = Math.floor(Date.now() / 1000) + 300;
+    await from('a', token({ exp }));
+    await from('b', token());
+    await from('viewer', token({ roles: [] }));
+    assert.deepEqual(await push(), ['a', 'b', 'viewer']);
+    assert.equal(flowCtx.get('uiVerifiedSockets').a, exp * 1000);
+    await from('a', undefined);
+    assert.deepEqual(await push(), ['a', 'b', 'viewer'], 'a refused message neither adds nor removes');
+    flowCtx.get('uiVerifiedSockets').a = Date.now() - 1;
+    assert.deepEqual(await push(), ['b', 'viewer'], 'the token has expired');
+    await from('c', token());
+    assert.ok(!('a' in flowCtx.get('uiVerifiedSockets')), 'forgotten');
+    const spoof = await from('d', token(), 'alerts.list');
+    assert.equal(spoof.pass._uiSocket, 'd');
+});
+
+test('an answer goes to its socket only', async () => {
+    const r = await runNode(DISPATCHER, 'merge-session-send', { msg: { _socketId: 'x', payload: { type: 'result' } }, env: {}, flowCtx: new Map([['uiVerifiedSockets', { y: Date.now() + 1e6 }]]) });
+    assert.equal(r.result._socketId, 'x');
+});
