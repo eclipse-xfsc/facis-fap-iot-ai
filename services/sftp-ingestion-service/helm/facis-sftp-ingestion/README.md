@@ -100,7 +100,9 @@ externalSecrets:
     remoteKey: <store key holding the keys templates/orce-env-secret.yaml renders>
 ```
 
-Each ExternalSecret copies all the properties of its store key into its Secret.
+Each ExternalSecret copies all the properties of its store key into its Secret. The ORCE pod's
+environment also holds plain settings (host, paths, topics): with `orcePodEnv.renderSecret: false`
+the store key must hold them too, and the matching values are not read.
 
 ## ORCE Admin API token
 
