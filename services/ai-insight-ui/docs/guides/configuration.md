@@ -36,10 +36,19 @@ These variables are embedded in the compiled SPA (`dist/index.html` and `dist/as
 
 | Variable | Default | Example | Description |
 |---|---|---|---|
-| `VITE_OIDC_ISSUER` | — (required) | `https://login.fap-iotai.facis.cloud/` | Issuer URL of the guard, the authorization server the UI logs in through |
+| `VITE_OIDC_ISSUER` | — | — (served, see below) | Issuer URL of the guard, the authorization server the UI logs in through |
 | `VITE_OIDC_CLIENT_ID` | `facis-ai-insight-ui` | `facis-ai-insight-ui` | OAuth2 client of the UI, registered at the guard |
 | `VITE_OIDC_AUDIENCE` | `facis-ai-insight` | `facis-ai-insight` | API audience requested for the access token (`AI_INSIGHT_AUTH__AUDIENCE` of the service) |
 | `VITE_OIDC_SCOPE` | `openid` | `openid` | Scopes requested |
+
+**Login settings of the deployment.** The issuer isn't built into the bundle. The UI reads
+`auth-config.json` next to it (`{"issuer": "https://login.example.org/"}`, optionally `clientId`,
+`audience`, `scope`), which overrides the build-time values. `scripts/deploy.sh` writes it from
+`OIDC_ISSUER`. A development server uses `VITE_OIDC_ISSUER` from `.env.local`.
+
+**Session length.** Tokens live 5 minutes, with no refresh. When one has expired the user logs in again
+and comes back to the same page, but what the page held in memory is lost, the AI Assistant's
+conversation included.
 | `VITE_API_BASE_URL` | `/api` | `/api` | API base path (relative or absolute) |
 
 ### 2.2 Configuration File
@@ -48,7 +57,6 @@ Create `ui/app/.env.production` or `ui/app/.env.development`:
 
 ```env
 # .env.production
-VITE_OIDC_ISSUER=https://login.fap-iotai.facis.cloud/
 VITE_OIDC_CLIENT_ID=facis-ai-insight-ui
 VITE_OIDC_AUDIENCE=facis-ai-insight
 VITE_API_BASE_URL=/api

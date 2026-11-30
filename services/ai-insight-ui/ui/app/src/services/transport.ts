@@ -13,7 +13,8 @@
 //            FAP_UI_General_Guideline_Reference_Aligned.md  §11
 
 import { useUiBuilderStore } from '@/stores/uibuilder'
-import { auth, getAccessToken, login } from '../auth'
+import { auth, forgetSession, getAccessToken, login } from '../auth'
+import { isExpiredToken } from '../oidc'
 import { useAppStore } from './state'
 import type {
   CommandRequest,
@@ -74,7 +75,13 @@ export function registerInboundHandler(
         clearTimeout(entry.timer)
         pending.delete(msg.requestId)
         if (msg.ok) entry.resolve(msg)
-        else entry.reject(msg.errors ?? { system: 'unknown error' })
+        else if (isExpiredToken(msg.errors)) {
+          // it expired on its way (clocks, a slow request): log in again, as
+          // submit() does, rather than show an error
+          forgetSession()
+          entry.reject({ system: 'session expired: logging in again' })
+          void login()
+        } else entry.reject(msg.errors ?? { system: 'unknown error' })
       }
       reduceResult(msg)
     } else if (msg.type === 'event') {

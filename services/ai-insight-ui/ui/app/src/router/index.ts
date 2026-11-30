@@ -13,6 +13,7 @@ declare module 'vue-router' {
     roles?: UserRole[]
     title?: string
     requiresAuth?: boolean
+    insights?: boolean
     breadcrumbs?: BreadcrumbItem[]
   }
 }
@@ -216,7 +217,7 @@ const routes: RouteRecordRaw[] = [
     path: '/ai-assistant',
     name: 'AiAssistant',
     component: () => import('@/views/AiAssistantView.vue'),
-    meta: { title: 'AI Assistant', requiresAuth: true, roles: ['viewer', 'analyst', 'operator', 'admin'] }
+    meta: { title: 'AI Assistant', requiresAuth: true, insights: true, roles: ['viewer', 'analyst', 'operator', 'admin'] }
   },
 
   // ─── 404 ───────────────────────────────────────────────────────────────────
@@ -237,6 +238,9 @@ const router = createRouter({
 
 // Navigation guard — auth is already initialized in main.ts before mount
 router.beforeEach(async (to, _from) => {
+  // the AI Assistant only asks for insights: not offered without a role for them
+  if (to.meta.insights && !auth.canUseInsights) return { name: 'Dashboard' }
+
   // Role check
   if (to.meta.roles && to.meta.roles.length > 0 && auth.user) {
     if (!to.meta.roles.includes(auth.user.role)) {

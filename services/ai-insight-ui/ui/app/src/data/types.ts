@@ -247,6 +247,7 @@ export interface KpiItem {
 // Navigation
 // ─────────────────────────────────────────────
 export interface NavItem {
+  insights?: boolean
   label: string
   icon: string
   to?: string

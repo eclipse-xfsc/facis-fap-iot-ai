@@ -4,7 +4,9 @@
  * a wallet on the guard's login page; the guard issues short-lived tokens
  * (5 minutes, no refresh token) whose claims come from that credential.
  *
- * Configuration (Vite env, at build time):
+ * Configuration: auth-config.json next to the application, served by the
+ * deployment ({"issuer", "clientId", "audience", "scope"}, any subset), over the
+ * build-time defaults (Vite env):
  *   VITE_OIDC_ISSUER     the guard's issuer URL, e.g. https://login.example.org/
  *   VITE_OIDC_CLIENT_ID  this application's client id (facis-ai-insight-ui)
  *   VITE_OIDC_AUDIENCE   the API audience requested for the access token (facis-ai-insight)
@@ -19,12 +21,23 @@
 
 import { reactive } from 'vue'
 import type { User, UserRole } from '@/data/types'
+import { checkIdToken, checkState, decodeJwt, insightRoles, mergeConfig, returnPath, uiRole, type LoginFlow, type OidcConfig } from './oidc'
 
 const env = import.meta.env
-const ISSUER = String(env.VITE_OIDC_ISSUER || '').replace(/\/?$/, '/')
-const CLIENT_ID = String(env.VITE_OIDC_CLIENT_ID || 'facis-ai-insight-ui')
-const AUDIENCE = String(env.VITE_OIDC_AUDIENCE || 'facis-ai-insight')
-const SCOPE = String(env.VITE_OIDC_SCOPE || 'openid')
+let config: OidcConfig = mergeConfig({
+  issuer: String(env.VITE_OIDC_ISSUER || ''),
+  clientId: String(env.VITE_OIDC_CLIENT_ID || 'facis-ai-insight-ui'),
+  audience: String(env.VITE_OIDC_AUDIENCE || 'facis-ai-insight'),
+  scope: String(env.VITE_OIDC_SCOPE || 'openid')
+}, null)
+
+async function loadConfig(): Promise<void> {
+  try {
+    const r = await fetch(`${base()}/auth-config.json`, { cache: 'no-store' })
+    // without the file, the server answers the application's page instead
+    if (r.ok && (r.headers.get('content-type') || '').includes('json')) config = mergeConfig(config, await r.json())
+  } catch { /* the build-time settings */ }
+}
 
 const FLOW_KEY = 'facis_oidc_flow'      // state, nonce, PKCE verifier, return path
 const SESSION_KEY = 'facis_oidc_session' // tokens and expiry
@@ -36,26 +49,16 @@ export const auth = reactive<{
   user: User | null
   isAuthenticated: boolean
   initDone: boolean
+  /** the credential's roles let the user ask for insights (the service refuses the others) */
+  canUseInsights: boolean
 }>({
   user: null,
   isAuthenticated: false,
-  initDone: false
+  initDone: false,
+  canUseInsights: false
 })
 
 let session: Session | null = null
-
-/**
- * The application's roles, from the credential roles (the credential schemas):
- * administrator -> admin; operator -> operator; data_engineer, data_scientist,
- * data_analyst -> analyst; anything else -> viewer. The highest one wins.
- */
-export function uiRole(roles: unknown): UserRole {
-  const r = Array.isArray(roles) ? roles.filter((x): x is string => typeof x === 'string') : []
-  if (r.includes('administrator')) return 'admin'
-  if (r.includes('operator')) return 'operator'
-  if (r.some((x) => ['data_engineer', 'data_scientist', 'data_analyst'].includes(x))) return 'analyst'
-  return 'viewer'
-}
 
 export function getRole(): UserRole {
   return auth.user?.role ?? 'viewer'
@@ -70,17 +73,12 @@ export function getAccessToken(): string | null {
 const b64url = (bytes: Uint8Array): string =>
   btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const random = (n = 32): string => b64url(crypto.getRandomValues(new Uint8Array(n)))
-const decodeJwt = (jwt: string): Record<string, unknown> => {
-  const part = jwt.split('.')[1] || ''
-  const json = atob(part.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (part.length % 4)) % 4))
-  return JSON.parse(decodeURIComponent(Array.from(json, (c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')).join('')))
-}
 
 let discovery: Promise<Discovery> | null = null
 function discover(): Promise<Discovery> {
-  if (!ISSUER || ISSUER === '/') return Promise.reject(new Error('VITE_OIDC_ISSUER is not set'))
-  discovery = discovery || fetch(ISSUER + '.well-known/openid-configuration').then((r) => {
-    if (!r.ok) throw new Error('OpenID configuration of ' + ISSUER + ': HTTP ' + r.status)
+  if (!config.issuer) return Promise.reject(new Error('the login service is not configured (auth-config.json or VITE_OIDC_ISSUER)'))
+  discovery = discovery || fetch(config.issuer + '.well-known/openid-configuration').then((r) => {
+    if (!r.ok) throw new Error('OpenID configuration of ' + config.issuer + ': HTTP ' + r.status)
     return r.json()
   })
   return discovery
@@ -112,7 +110,14 @@ function setUser(idToken: string): void {
     lastActive: new Date().toISOString(),
     status: 'active'
   }
+  auth.canUseInsights = insightRoles(c.roles)
   auth.isAuthenticated = true
+}
+
+/** Drops the current session: the next use of the API logs in again. */
+export function forgetSession(): void {
+  session = null
+  window.sessionStorage.removeItem(SESSION_KEY)
 }
 
 /** Sends the browser to the guard's login (the page unloads). */
@@ -123,8 +128,8 @@ export async function login(returnTo = currentAppPath()): Promise<never> {
   const flow = { state: random(), nonce: random(), verifier, returnTo }
   window.sessionStorage.setItem(FLOW_KEY, JSON.stringify(flow))
   const q = new URLSearchParams({
-    response_type: 'code', client_id: CLIENT_ID, redirect_uri: redirectUri(), scope: SCOPE,
-    audience: AUDIENCE, state: flow.state, nonce: flow.nonce,
+    response_type: 'code', client_id: config.clientId, redirect_uri: redirectUri(), scope: config.scope,
+    audience: config.audience, state: flow.state, nonce: flow.nonce,
     code_challenge: challenge, code_challenge_method: 'S256'
   })
   window.location.assign(`${d.authorization_endpoint}?${q}`)
@@ -132,26 +137,24 @@ export async function login(returnTo = currentAppPath()): Promise<never> {
 }
 
 async function completeLogin(params: URLSearchParams): Promise<string> {
-  const flow = JSON.parse(window.sessionStorage.getItem(FLOW_KEY) || 'null')
+  const flow: LoginFlow | null = JSON.parse(window.sessionStorage.getItem(FLOW_KEY) || 'null')
   window.sessionStorage.removeItem(FLOW_KEY)
-  if (!flow || params.get('state') !== flow.state) throw new Error('login response does not match the login request')
+  checkState(flow, params.get('state'))
   const d = await discover()
   const r = await fetch(d.token_endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'authorization_code', code: params.get('code') || '', redirect_uri: redirectUri(),
-      client_id: CLIENT_ID, code_verifier: flow.verifier
+      client_id: config.clientId, code_verifier: flow.verifier
     })
   })
   if (!r.ok) throw new Error('token endpoint: HTTP ' + r.status)
   const t = await r.json()
-  const id = decodeJwt(t.id_token || '')
-  const aud = Array.isArray(id.aud) ? id.aud : [id.aud]
-  if (id.nonce !== flow.nonce || !aud.includes(CLIENT_ID)) throw new Error('ID token is not for this login')
+  checkIdToken(t.id_token || '', flow, config.clientId)
   session = { accessToken: t.access_token, idToken: t.id_token, expiresAt: Date.now() + (Number(t.expires_in) || 300) * 1000 - 10000 }
   window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))
-  return flow.returnTo || '/dashboard'
+  return returnPath(flow)
 }
 
 /**
@@ -162,6 +165,7 @@ async function completeLogin(params: URLSearchParams): Promise<string> {
 export async function initAuth(): Promise<void> {
   if (auth.initDone) return
   auth.initDone = true
+  await loadConfig()
   // Wipe what older builds kept (Keycloak-based store).
   try {
     window.sessionStorage.removeItem('facis_user')
@@ -191,6 +195,7 @@ export async function logout(): Promise<void> {
   session = null
   auth.user = null
   auth.isAuthenticated = false
+  auth.canUseInsights = false
   auth.initDone = false
   window.sessionStorage.removeItem(SESSION_KEY)
   try {

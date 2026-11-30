@@ -200,11 +200,12 @@ const navItems: NavItem[] = [
   { label: 'Provenance & Audit', icon: 'pi-history', to: '/provenance/overview', roles: ['analyst', 'operator', 'admin'] },
   { label: 'Administration', icon: 'pi-cog', to: '/admin/users', roles: ['admin'] },
   { separator: true, label: '', icon: '' },
-  { label: 'AI Assistant', icon: 'pi-comments', to: '/ai-assistant' }
+  { label: 'AI Assistant', icon: 'pi-comments', to: '/ai-assistant', insights: true }
 ]
 
 const visibleNavItems = computed(() =>
   navItems.filter(item => {
+    if (item.insights && !auth.canUseInsights) return false
     if (!item.roles) return true
     return auth.user && item.roles.includes(auth.user.role)
   })

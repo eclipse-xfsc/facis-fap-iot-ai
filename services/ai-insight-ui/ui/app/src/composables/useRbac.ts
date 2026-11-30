@@ -39,6 +39,7 @@ export function useRbac() {
 
   function canView(module: string): boolean {
     if (!auth.isAuthenticated || !auth.user) return false
+    if (module === 'ai-assistant' && !auth.canUseInsights) return false
     const allowed = MODULE_VIEW_ROLES[module] ?? ['admin']
     return allowed.includes(auth.user.role)
   }
