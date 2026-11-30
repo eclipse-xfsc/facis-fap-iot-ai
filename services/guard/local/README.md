@@ -193,8 +193,8 @@ To go back to level 1, run `./up.sh` without them.
 PRESENT_CMD=wstack/wallet-present.sh E2E_HOLDER="$(node test-wallet.js holder)" ./e2e.sh
 ```
 
-Without `PRESENT_CMD`, the check plays the stub verifier of Part A, and every login of a level 2 guard
-fails with `stub-unreachable`. `services/ai-insight-service/orce/local/guard-roles-check.sh` needs it
+Without `PRESENT_CMD`, the check would play the stub verifier of Part A: on a level 2 guard it stops
+and says so. `services/ai-insight-service/orce/local/guard-roles-check.sh` needs it
 too, as an absolute path.
 
 Expect `14 passed, 3 skipped`. The skipped cases are those the wallet can't play: a revoked

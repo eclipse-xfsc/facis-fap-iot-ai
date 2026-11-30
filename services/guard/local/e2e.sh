@@ -56,6 +56,14 @@ ok()  { echo "  ok    $1"; pass=$((pass + 1)); }
 bad() { echo "  FAIL  $1"; fail=$((fail + 1)); }
 for t in curl jq openssl opa kubectl; do command -v "$t" >/dev/null || { echo "missing: $t" >&2; exit 2; }; done
 curl -sf --max-time 20 -o /dev/null "${BASE}/.well-known/openid-configuration" || { echo "the guard does not answer on ${BASE}: run up.sh first" >&2; exit 2; }
+# which verifier the guard uses decides who presents: the stub (level 1) or a wallet
+verifier="$(kubectl --context "${ctx}" -n "${ns}" get configmaps -o json 2>/dev/null | jq -r '[.items[].data.GUARD_VERIFIER_URL // empty][0] // empty' 2>/dev/null || true)"
+case "${verifier}:${STUB}" in
+    :*) ;;   # not readable: go on
+    *//guard-stub-verifier[:./]*:) echo "this guard uses the stub verifier (level 1): run this without PRESENT_CMD" >&2; exit 2 ;;
+    *//guard-stub-verifier[:./]*) ;;
+    *:1) echo "this guard uses a real verifier (level 2, ${verifier}): set PRESENT_CMD to the path of wstack/wallet-present.sh, with the level 2 settings (README.md, Part B)" >&2; exit 2 ;;
+esac
 
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 jwt_payload() { local p; p="$(cut -d. -f2 <<<"$1" | tr '_-' '/+')"; while [ $(( ${#p} % 4 )) -ne 0 ]; do p="${p}="; done; base64 -d <<<"${p}" 2>/dev/null || true; }
