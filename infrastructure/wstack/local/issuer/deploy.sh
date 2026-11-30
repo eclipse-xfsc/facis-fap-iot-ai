@@ -20,6 +20,8 @@ k create configmap local-issuer-env --from-literal=TENANT="${TENANT}" --from-lit
     --from-literal=SIGNER_CREDENTIAL_URL="http://signer.${TENANT_NS}.svc.cluster.local:8080/v1/credential" \
     --from-literal=WELL_KNOWN_URL="http://well-known-service.${TENANT_NS}.svc.cluster.local:8080" \
     --from-literal=BRIDGE_URL="http://pre-authorization-bridge-service.${TENANT_NS}.svc.cluster.local:8080" \
+    --from-literal=VERIFIER_URL="http://credential-verification-service.${TENANT_NS}.svc.cluster.local:8080" \
+    --from-literal=SIGNER_SIGN_URL="http://signer.${TENANT_NS}.svc.cluster.local:8080/v1/sign" \
     --dry-run=client -o yaml | k apply -f - >/dev/null
 k apply -f "${here}/manifests.yaml" >/dev/null
 k rollout restart deploy/local-issuer >/dev/null

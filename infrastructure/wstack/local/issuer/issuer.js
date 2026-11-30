@@ -17,8 +17,8 @@
 //   what became of them; GET / a page that does both (ui.sh opens it on
 //   localhost); GET /api/schema/<type> the SD-JWT VC type metadata; GET /types;
 //   GET /healthz. GET /wallet/issuer-metadata, GET /wallet/oauth-metadata and POST
-//   /wallet/token: the W-Stack's own answers, corrected where strict wallets
-//   refuse them (see strictIssuerMetadata below). No authentication: whoever reaches it issues credentials, so it
+//   /wallet/token, GET /wallet/request/<state>/request-object/request.jwt: the W-Stack's own answers, corrected where strict wallets
+//   refuse them (see strictIssuerMetadata and requestObject below). No authentication: whoever reaches it issues credentials, so it
 //   is only ever port-forwarded.
 // Node.js 18+, no dependencies.
 'use strict';
@@ -36,6 +36,8 @@ const NATS = new URL(process.env.NATS_URL || 'nats://nats.infrastructure.svc.clu
 const SIGNER = process.env.SIGNER_CREDENTIAL_URL || 'http://signer.ocm-wstack.svc.cluster.local:8080/v1/credential';
 const WELL_KNOWN = process.env.WELL_KNOWN_URL || 'http://well-known-service.ocm-wstack.svc.cluster.local:8080';
 const BRIDGE = process.env.BRIDGE_URL || 'http://pre-authorization-bridge-service.ocm-wstack.svc.cluster.local:8080';
+const VERIFIER = process.env.VERIFIER_URL || 'http://credential-verification-service.ocm-wstack.svc.cluster.local:8080';
+const SIGN = process.env.SIGNER_SIGN_URL || 'http://signer.ocm-wstack.svc.cluster.local:8080/v1/sign';
 const TOPIC = 'facis.local.issuer';
 if (!/^https:\/\/[^/]+$/.test(ORIGIN)) { console.error('ORIGIN must be https://<tenant host>'); process.exit(2); }
 
@@ -275,6 +277,47 @@ function relay(req, res, [target, correct]) {
     });
 }
 
+//   4. The verifier's signed request object (OpenID4VP) is served as application/jwt
+//      instead of application/oauth-authz-req+jwt, has no aud
+//      ("https://self-issued.me/v2"), and no client_metadata with the formats the
+//      verifier accepts. All three are required, and walt.id refuses each. The
+//      claims are completed and the object is signed again, with the same key (the
+//      tenant's), by the W-Stack's own signer. Nothing else in it changes: the
+//      nonce, the response_uri and the query stay the verifier's.
+async function requestObject(req, res, state) {
+    try {
+        const h = (k) => (typeof req.headers[k] === 'string' ? req.headers[k] : '');
+        const did = 'did:web:' + new URL(ORIGIN).hostname;
+        const r = await fetch(VERIFIER + '/v1/tenants/' + encodeURIComponent(TENANT) + '/presentation/proof/' + state + '/request-object/request.jwt',
+            { headers: Object.fromEntries(Object.entries(req.headers).filter(([k, v]) => k.startsWith('x-') && typeof v === 'string')), signal: AbortSignal.timeout(20000), redirect: 'error' });
+        const text = (await r.text()).trim();
+        if (r.status !== 200) { res.writeHead(r.status, { 'content-type': 'text/plain' }); return res.end('request object not available'); }
+        const [h64, p64] = text.split('.');
+        const head = JSON.parse(Buffer.from(h64, 'base64url').toString('utf8'));
+        const claims = JSON.parse(Buffer.from(p64, 'base64url').toString('utf8'));
+        if (text.split('.').length !== 3 || head.alg !== 'ES256' || String(head.kid).split('#')[0] !== did || claims.client_id !== 'decentralized_identifier:' + did) {
+            throw new Error('not a request object of ' + did);
+        }
+        // a request object that is complete already passes unchanged
+        let jwt = text;
+        if (!claims.aud || !claims.client_metadata) {
+            const full = Object.assign({ aud: 'https://self-issued.me/v2', client_metadata: {
+                vp_formats_supported: { 'dc+sd-jwt': { 'sd-jwt_alg_values': ['ES256'], 'kb-jwt_alg_values': ['ES256'] } } } }, claims);
+            const input = h64 + '.' + Buffer.from(JSON.stringify(full)).toString('base64url');
+            const s = await fetch(SIGN, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(20000),
+                body: JSON.stringify({ namespace: h('x-namespace'), group: h('x-group'), key: h('x-key'), data: Buffer.from(input).toString('base64') }) });
+            const sig = s.ok ? Buffer.from(String((await s.json()).signature), 'base64') : null;
+            if (!sig || sig.length !== 64) throw new Error('the signer answered HTTP ' + s.status);
+            jwt = input + '.' + sig.toString('base64url');
+        }
+        res.writeHead(200, { 'content-type': 'application/oauth-authz-req+jwt', 'cache-control': 'no-store' });
+        res.end(jwt);
+    } catch (e) {
+        console.error('request object: ' + e.message);
+        send(res, 502, { error: 'the request object cannot be prepared' });
+    }
+}
+
 const FILES = { '/': ['page.html', 'text/html; charset=utf-8'], '/page.css': ['page.css', 'text/css'], '/page.js': ['page.js', 'text/javascript'],
     '/facis-logo.svg': ['facis-logo.svg', 'image/svg+xml'] };
 // A browser may only use this from the page itself: another site (Origin) or a
@@ -291,6 +334,8 @@ http.createServer((req, res) => {
     if (req.method === 'GET' && path === '/healthz') return send(res, up ? 200 : 503, { up });
     const wallet = Object.prototype.hasOwnProperty.call(WALLET, req.method + ' ' + path) ? WALLET[req.method + ' ' + path] : null;
     if (wallet) return relay(req, res, wallet);
+    const ro = req.method === 'GET' && /^\/wallet\/request\/([A-Za-z0-9._~-]{1,512})\/request-object\/request\.jwt$/.exec(path);
+    if (ro) return requestObject(req, res, ro[1]);
     if (!path.startsWith('/api/schema/') && foreign(req)) return send(res, 403, { error: 'only from the issuing page' });
     if (req.method === 'GET' && Object.prototype.hasOwnProperty.call(FILES, path)) {
         const [file, type] = FILES[path];
