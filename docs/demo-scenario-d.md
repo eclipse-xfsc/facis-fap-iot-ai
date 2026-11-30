@@ -243,6 +243,32 @@ Then: open `http://localhost:3000/orce/aiInsight/` → guard login page →
 `services/guard/local/present.sh data_scientist` → ask a question in the AI
 Assistant → the insight renders (summary + findings + recommendations card).
 
+### Demo panel (visual, no browser wallet needed)
+
+`http://localhost:8080/demo` is a self-contained panel that plays the whole
+Flow D locally, step by step:
+
+1. **Persona** — one click logs in via the real guard (OAuth2 + PKCE + stub
+   presentation server-side) and mints a real short-lived token; the panel
+   shows the verified claims (`roles`, `purpose`, `org_did`).
+   `data_scientist` → allowed, `data_analyst` → 403 (no `ai_insight` purpose),
+   `operator` → refused by the guard for this client.
+2. **Workflow steps** — buttons fire the real API calls against the mock:
+   insight → 200 with the insight card, no token → 401
+   (`WWW-Authenticate: Bearer`), 12 requests → 429 + `Retry-After`
+   (SRS §8.3 rate limit).
+3. **Policy engine live** — direct OPA queries: `facis.ai_insight.allow`
+   (purpose), `facis.lakehouse.read` on gold (allow) and on
+   `silver.consumer_load` (deny — consumer identifiers), `facis.apisix/result`
+   for the `/lakehouse/data/dataset:facis:net-grid-hourly` route (allow/deny +
+   row predicate), and `facis.lakehouse/row_filter` (row level: the panel
+   injects the TC-GOV-001 example filter into the local OPA store, then
+   `did:web:org-a.local.test` gets `zone_id IN ('north','south')` while
+   another org DID is denied — same role, row-level difference).
+4. **Decision journal** — live poll of `/demo/events`: every
+   `ai_insight.auth` / `.decision` / `.opa_decision` event with correlationId
+   and policyVersion, credential-free (Flow D step 3).
+
 API-level checks against the mock (token from the guard):
 ```bash
 TOK=$(services/guard/local/e2e.sh --token data_scientist | tail -1)
