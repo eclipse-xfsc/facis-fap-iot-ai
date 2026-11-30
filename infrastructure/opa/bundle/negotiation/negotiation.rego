@@ -41,8 +41,8 @@ constraints_ok(constraints) if {
 }
 
 offer_ok(offer_id, dataset) if {
-	offer_id in data.facis.vocabulary.catalogue.allowed_offers
-	dataset in data.facis.vocabulary.catalogue.allowed_datasets
+	# the pair: an offer of one dataset never opens another
+	data.facis.vocabulary.catalogue.offers[offer_id] == dataset
 }
 
 # --- permit: the DSP connector flow gate ------------------------------------
