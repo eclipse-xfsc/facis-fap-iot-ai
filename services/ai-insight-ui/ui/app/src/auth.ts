@@ -160,10 +160,13 @@ async function completeLogin(params: URLSearchParams): Promise<string> {
 /**
  * Called once before the app mounts. Completes a login coming back from the
  * guard, restores an unexpired session, or sends the browser to the login.
- * After it returns, `auth.isAuthenticated` is true.
+ * After it returns, `auth.isAuthenticated` is true. Returns the path to open
+ * after a login, or null. The caller gives it to the router: the router read the
+ * address when it was created, before the login response was taken out of it, and
+ * would put the code and state back (a reload would then replay the login).
  */
-export async function initAuth(): Promise<void> {
-  if (auth.initDone) return
+export async function initAuth(): Promise<string | null> {
+  if (auth.initDone) return null
   auth.initDone = true
   await loadConfig()
   // Wipe what older builds kept (Keycloak-based store).
@@ -172,12 +175,13 @@ export async function initAuth(): Promise<void> {
     window.sessionStorage.removeItem('facis_demo')
   } catch { /* ignore */ }
 
+  let target: string | null = null
   const params = new URLSearchParams(window.location.search)
   if (params.has('error')) {
     throw new Error('login refused: ' + (params.get('error_description') || params.get('error')))
   }
   if (params.has('code') && params.has('state')) {
-    const target = await completeLogin(params)
+    target = await completeLogin(params)
     window.history.replaceState({}, '', `${window.location.origin}${base()}${target}`)
   } else {
     try { session = JSON.parse(window.sessionStorage.getItem(SESSION_KEY) || 'null') } catch { session = null }
@@ -187,6 +191,7 @@ export async function initAuth(): Promise<void> {
     }
   }
   if (session) setUser(session.idToken)
+  return target
 }
 
 /** Ends the guard session and comes back to the application's start page. */

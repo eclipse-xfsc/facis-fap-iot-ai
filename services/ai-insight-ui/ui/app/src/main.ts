@@ -24,11 +24,13 @@ import { reduceResult, reduceEvent } from './services/reducers'
 // page unloads, mount never happens); coming back with a code, or with an
 // unexpired session, it resolves and the app mounts with the user's data.
 // A refused or failed login is shown in the splash area (catch below).
-initAuth().then(async () => {
+initAuth().then(async (target) => {
   const app = createApp(App)
 
   const pinia = createPinia()
   app.use(pinia)
+  // after a login: before the router opens the address it was created with
+  if (target) await router.replace(target)
   app.use(router)
 
   app.use(PrimeVue, {
