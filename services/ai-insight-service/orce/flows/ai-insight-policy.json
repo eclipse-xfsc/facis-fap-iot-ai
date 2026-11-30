@@ -1,0 +1,81 @@
+[
+  {
+    "id": "tab_ai_insight_policy",
+    "type": "tab",
+    "label": "ai-insight-policy",
+    "disabled": false,
+    "info": "AI Insight — Policy gate (shared)\n\nSingle copy of the PolicyAndRateLimit logic (local role/agreement/asset checks, per-subject rate limit, OPA gate facis.ai_insight.allow + facis.lakehouse.read), reached via link call (aiinsight.policy) from every insight endpoint. Each caller declares the lakehouse tables it reads in msg._lakehouseReads before the call; the node fails closed if the list is missing.\n\nOutputs (returned to the caller's link call, in order): 1 = continue, 2 = deny (4xx/5xx), 3 = rate limited (429)."
+  },
+  {
+    "id": "aiinsight_policy_gate_in",
+    "type": "link in",
+    "z": "tab_ai_insight_policy",
+    "name": "← aiinsight.policy (call)",
+    "links": [],
+    "x": 120,
+    "y": 120,
+    "wires": [
+      [
+        "fn_policy_gate"
+      ]
+    ]
+  },
+  {
+    "id": "fn_policy_gate",
+    "type": "function",
+    "z": "tab_ai_insight_policy",
+    "name": "PolicyAndRateLimit",
+    "func": "// The authorization decision, logged once with the correlation id of the request\n// (the token's own verification is logged by ai-insight-auth).\nconst decide = () => {\n    const toBool = (value, fallback) => {\n        if (value === undefined || value === null || value === '') return fallback;\n        const lowered = String(value).trim().toLowerCase();\n        if (['true', '1', 'yes', 'on'].includes(lowered)) return true;\n        if (['false', '0', 'no', 'off'].includes(lowered)) return false;\n        return fallback;\n    };\n\n    const parseList = (value, fallback) => {\n        if (value === undefined || value === null || value === '') return fallback;\n        try {\n            const parsed = JSON.parse(value);\n            if (Array.isArray(parsed)) return parsed.map((item) => String(item));\n        } catch (_) {\n            // ignore\n        }\n        return fallback;\n    };\n\n    // NF-6: authentication failures (401/503) come from the shared token\n    // verifier (ai-insight-auth) and pass through untouched.\n    if (msg.authRejected) {\n        return [null, msg, null];\n    }\n\n    const headers = (msg.req && msg.req.headers) || {};\n    const pickHeader = (name) => headers[String(name || '').toLowerCase()];\n\n    const policyEnabled = toBool(env.get('AI_INSIGHT_POLICY__ENABLED'), true);\n    const agreementHeader = env.get('AI_INSIGHT_POLICY__AGREEMENT_HEADER') || 'x-agreement-id';\n    const assetHeader = env.get('AI_INSIGHT_POLICY__ASSET_HEADER') || 'x-asset-id';\n    // At least one of these roles is required; the default is the AI Insight\n    // roles of the credential schemas.\n    const requiredRoles = parseList(env.get('AI_INSIGHT_POLICY__REQUIRED_ROLES'), ['administrator', 'data_scientist', 'data_analyst']);\n    const allowedAgreements = parseList(env.get('AI_INSIGHT_POLICY__ALLOWED_AGREEMENT_IDS'), []);\n    const allowedAssets = parseList(env.get('AI_INSIGHT_POLICY__ALLOWED_ASSET_IDS'), []);\n\n    // Request scope (what is being asked for) still travels as headers.\n    // Identity (who is asking) only ever comes from the verified token.\n    const agreementId = String(pickHeader(agreementHeader) || '').trim();\n    const assetId = String(pickHeader(assetHeader) || '').trim();\n\n    const roles = (msg.identity && Array.isArray(msg.identity.roles)) ? msg.identity.roles : [];\n\n    if (policyEnabled) {\n        if (!agreementId || !assetId) {\n            msg.statusCode = 403;\n            msg.headers = { 'Content-Type': 'application/json' };\n            msg.payload = { detail: 'Missing required governance headers' };\n            return [null, msg, null];\n        }\n\n        const hasRequiredRole = requiredRoles.length === 0 || requiredRoles.some((role) => roles.includes(role));\n        if (!hasRequiredRole) {\n            msg.statusCode = 403;\n            msg.headers = { 'Content-Type': 'application/json' };\n            msg.payload = { detail: 'Policy denied: none of the required roles (' + requiredRoles.join(', ') + ')' };\n            return [null, msg, null];\n        }\n\n        if (allowedAgreements.length > 0 && !allowedAgreements.includes(agreementId)) {\n            msg.statusCode = 403;\n            msg.headers = { 'Content-Type': 'application/json' };\n            msg.payload = { detail: 'Policy denied for agreement_id' };\n            return [null, msg, null];\n        }\n\n        if (allowedAssets.length > 0 && !allowedAssets.includes(assetId)) {\n            msg.statusCode = 403;\n            msg.headers = { 'Content-Type': 'application/json' };\n            msg.payload = { detail: 'Policy denied for asset_id' };\n            return [null, msg, null];\n        }\n    }\n\n    const rateLimitEnabled = toBool(env.get('AI_INSIGHT_RATE_LIMIT__ENABLED'), true);\n    const rpm = Math.max(1, Number(env.get('AI_INSIGHT_RATE_LIMIT__REQUESTS_PER_MINUTE') || 10));\n    // Keyed by the verified subject so a spoofed agreement header can neither\n    // evade nor pollute another caller's window.\n    const subject = (msg.identity && msg.identity.sub) || 'anonymous';\n    const limiterKey = subject + '|' + (agreementId || 'unknown-agreement');\n\n    if (rateLimitEnabled) {\n        const bucketKey = 'aiInsightRateLimitBuckets';\n        const buckets = global.get(bucketKey) || {};\n        const now = Date.now();\n        const windowMs = 60 * 1000;\n        let bucket = buckets[limiterKey];\n        if (!bucket || now - bucket.windowStart >= windowMs) {\n            bucket = { windowStart: now, count: 0 };\n        }\n        if (bucket.count >= rpm) {\n            const retryAfter = Math.max(1, Math.ceil((bucket.windowStart + windowMs - now) / 1000));\n            msg.statusCode = 429;\n            msg.headers = {\n                'Content-Type': 'application/json',\n                'Retry-After': String(retryAfter),\n            };\n            msg.payload = { detail: 'Agreement rate limit exceeded' };\n            buckets[limiterKey] = bucket;\n            global.set(bucketKey, buckets);\n            return [null, null, msg];\n        }\n        bucket.count += 1;\n        buckets[limiterKey] = bucket;\n        global.set(bucketKey, buckets);\n    }\n\n    msg.accessContext = {\n        agreement_id: agreementId || 'unknown-agreement',\n        asset_id: assetId || 'unknown-asset',\n        roles,\n        subject,\n    };\n\n    return [msg, null, null];\n};\nconst alreadyRejected = msg.authRejected === true;\nconst decision = decide();\nconst outs = Array.isArray(decision) ? decision : [decision];\nconst out = outs.find((m) => m) || {};\nconst allowed = !!outs[0] && !(Number(out.statusCode) >= 400);\nif (!alreadyRejected) {\n    node.warn(JSON.stringify({\n        event: 'ai_insight.decision',\n        correlationId: msg._authCorrelationId || null,\n        at: new Date().toISOString(),\n        result: allowed ? 'allowed' : 'denied',\n        code: (!allowed && out.payload && out.payload.detail) || null,\n        sub: (msg.identity && msg.identity.sub) || null,\n        roles: (msg.identity && msg.identity.roles) || []\n    }));\n}\nif (alreadyRejected || !allowed) return decision;\n\n// ── Policy engine (OPA) gate — Flow D ──────────────────────────────\n// The local checks above only gate roles/agreement/rate. The policy engine\n// decides on the verified claims (roles, purpose, org_did) at AI level\n// (facis.ai_insight.allow) and at table/column level (facis.lakehouse.read;\n// the org_did claim is the row-level identity). Fail closed: an unreachable\n// engine is a 503, never an allow. Each OPA decision is logged as a\n// credential-free event with the request correlation id + bundle version.\nconst opaEnabled = String(env.get('AI_INSIGHT_POLICY__OPA_ENABLED') || 'true').trim().toLowerCase() !== 'false';\nif (!opaEnabled) return decision;\nconst opaBase = String(env.get('AI_INSIGHT_POLICY__OPA_URL') || 'http://policy-engine:8181').replace(/\\/+$/, '');\nconst bundleVersion = env.get('AI_INSIGHT_POLICY__BUNDLE_VERSION') || 'unknown';\nconst logOpa = (query, input, res, err) => {\n    node.warn(JSON.stringify({\n        event: 'ai_insight.opa_decision',\n        correlationId: msg._authCorrelationId || null,\n        at: new Date().toISOString(),\n        query,\n        result: res && res.allow === true ? 'allowed' : 'denied',\n        reason: (res && res.reason) || (err ? String((err && err.message) || err) : null),\n        policyVersion: bundleVersion,\n        sub: (msg.identity && msg.identity.sub) || null\n    }));\n};\n// msg._opaClient is the test hook (same pattern as _authJwks in the verifier)\nconst opaPost = msg._opaClient || ((path, body) => new Promise((resolve, reject) => {\n    const url = opaBase + path;\n    const lib = url.startsWith('https:') ? https : http;\n    const data = JSON.stringify(body);\n    const req = lib.request(url, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) }, timeout: 3000 }, (res) => {\n        let buf = '';\n        res.on('data', (c) => { buf += c; if (buf.length > 262144) req.destroy(new Error('OPA response too large')); });\n        res.on('end', () => { try { resolve({ status: res.statusCode, body: JSON.parse(buf) }); } catch (e) { reject(new Error('bad OPA response')); } });\n    });\n    req.on('timeout', () => req.destroy(new Error('OPA timeout')));\n    req.on('error', reject);\n    req.end(data);\n}));\nconst identity = msg.identity || {};\nconst aiInput = { roles: identity.roles || [], purpose: identity.purpose || [] };\nif (identity.org_did) aiInput.org_did = identity.org_did;\n// Each caller declares the lakehouse tables it reads in msg._lakehouseReads\n// (set just before the call); an endpoint that declares none is a\n// misconfiguration and fails closed instead of skipping the table checks.\nconst lakehouseReads = msg._lakehouseReads;\n(async () => {\n    try {\n        if (!Array.isArray(lakehouseReads) || lakehouseReads.length === 0) {\n            msg.statusCode = 500;\n            msg.headers = { 'Content-Type': 'application/json' };\n            msg.payload = { detail: 'no lakehouse reads declared for this endpoint (msg._lakehouseReads)' };\n            node.send([null, msg, null]);\n            return;\n        }\n        const r1 = await opaPost('/v1/data/facis/ai_insight/allow', { input: aiInput });\n        const d1 = r1 && r1.body && r1.body.result;\n        logOpa('facis/ai_insight/allow', { roles: aiInput.roles, purpose: aiInput.purpose }, d1);\n        if (!d1 || d1.allow !== true) {\n            msg.statusCode = 403;\n            msg.headers = { 'Content-Type': 'application/json' };\n            msg.payload = { detail: 'Policy engine denied ai_insight: ' + ((d1 && d1.reason) || 'no decision') };\n            node.send([null, msg, null]);\n            return;\n        }\n        for (const rd of lakehouseReads) {\n            const lhInput = { roles: identity.roles || [], layer: rd.layer, table: rd.table, columns: rd.columns || [] };\n            if (identity.org_did) lhInput.org_did = identity.org_did;\n            const r2 = await opaPost('/v1/data/facis/lakehouse/read', { input: lhInput });\n            const d2 = r2 && r2.body && r2.body.result;\n            logOpa('facis/lakehouse/read', { layer: rd.layer, table: rd.table, columns: lhInput.columns }, d2);\n            if (!d2 || d2.allow !== true) {\n                msg.statusCode = 403;\n                msg.headers = { 'Content-Type': 'application/json' };\n                msg.payload = { detail: 'Policy engine denied lakehouse read ' + rd.layer + '.' + rd.table + ': ' + ((d2 && d2.reason) || 'no decision') };\n                node.send([null, msg, null]);\n                return;\n            }\n        }\n        node.send([msg, null, null]);\n    } catch (e) {\n        logOpa('facis/ai_insight/allow', { roles: aiInput.roles, purpose: aiInput.purpose }, null, e);\n        msg.statusCode = 503;\n        msg.headers = { 'Content-Type': 'application/json' };\n        msg.payload = { detail: 'policy engine unavailable (fail closed)' };\n        node.send([null, msg, null]);\n    }\n})();\nreturn null;\n",
+    "outputs": 3,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 340,
+    "y": 120,
+    "wires": [
+      [
+        "link_return_continue"
+      ],
+      [
+        "link_return_deny"
+      ],
+      [
+        "link_return_ratelimit"
+      ]
+    ]
+  },
+  {
+    "id": "link_return_continue",
+    "type": "link out",
+    "z": "tab_ai_insight_policy",
+    "name": "return: continue",
+    "mode": "return",
+    "links": [],
+    "x": 620,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "link_return_deny",
+    "type": "link out",
+    "z": "tab_ai_insight_policy",
+    "name": "return: deny",
+    "mode": "return",
+    "links": [],
+    "x": 620,
+    "y": 120,
+    "wires": []
+  },
+  {
+    "id": "link_return_ratelimit",
+    "type": "link out",
+    "z": "tab_ai_insight_policy",
+    "name": "return: rate limited",
+    "mode": "return",
+    "links": [],
+    "x": 620,
+    "y": 160,
+    "wires": []
+  }
+]
