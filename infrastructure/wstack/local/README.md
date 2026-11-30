@@ -155,7 +155,7 @@ Each is applied by `up.sh`, and each is a fault of the pinned release, not a cho
 | `tenant.group` and `openbao.transit.mountPath` set | The upstream values default the group to `demo-tenant`. |
 | The tenant's wallet routes added by the guard's level 2 (`public-routes.sh`) | `XFSC/tenant/values/tenant-ocm-wstack-values.yaml` lists the routes under `routes:`, but the tenant chart reads `ocm_issuer`, so the tenant gets the chart's default routes only. To fix upstream. |
 | `resume.sh` deletes the dummy content signer's pods when a rollout restart is refused | Its chart renders `imagePullSecrets` with an entry without a name, which `kubectl rollout restart` can fail on. To fix upstream. |
-| The test issuer corrects the issuer metadata, the authorization server metadata and the token answer (routed by the guard's `public-routes.sh`) | Strict wallets (walt.id 1.2.1) refuse them: the dummy content signer declares the binding method `did`, `response_types_supported` is missing, and the token's `authorization_details` has no `credential_identifiers`. Details in `issuer/issuer.js`. To fix upstream. |
+| The test issuer corrects the issuer metadata, the authorization server metadata and the token answer (routed by the guard's `public-routes.sh`) | Wallets that validate refuse them: the dummy content signer declares the binding method `did`, and the token's `authorization_details` has no `credential_identifiers`. `response_types_supported` is missing too, which OpenID4VCI allows here but some wallets don't (walt.id before 1.3.0). Details in `issuer/issuer.js`. To fix upstream. |
 | A `selfsigned-issuer` for the tenant's gateway certificate | The upstream values name a public ACME issuer. |
 | Tenant registrations repeated | The tenant-aware services and the dummy content signer keep registrations in memory: after a restart they answer "tenant not registered" until the tenant's cron job runs again, every 15 minutes. |
 | A CA bundle mounted as `SSL_CERT_FILE` in the W-Stack services; a truststore in the universal resolver | They fetch DID documents and status lists over HTTPS with certificates from the local CA. |
@@ -199,10 +199,11 @@ infrastructure/wstack/local/issuer/ui.sh       # the issuing page, http://localh
 ```
 
 1. On the issuing page, choose "Data analyst role credential" and create the offer.
-2. In walt.id, register, then Scan, paste the link and accept. The page shows the credential requested,
-   signed and delivered, and the wallet key it's bound to.
-3. With the guard at level 2, open the UI, copy the link of "Open a wallet on this device" and paste it
-   in walt.id the same way: the credential is presented and the UI logs in.
+2. Register in walt.id, then click **Open in walt.id** on the issuing page and accept. The page shows the
+   credential requested, signed and delivered, and the wallet key it's bound to. (Or Scan, and paste the
+   link.)
+3. With the guard at level 2, open the UI and click **Open walt.id** on the login page: the request opens
+   in a new tab. Accept it, and come back: the UI logs in.
 
 walt.id's containers are never restarted by Docker: one of them joins the W-Stack's network, where it
 could take the node's address after a reboot. Start it after the W-Stack, and stop it with

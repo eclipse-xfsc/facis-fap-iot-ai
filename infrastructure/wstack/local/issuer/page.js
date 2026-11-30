@@ -39,6 +39,7 @@ $('create').addEventListener('click', async () => {
         shown = d.id;
         $('title').textContent = d.title;
         $('link').value = d.offer;
+        $('open').href = 'http://localhost:7106/?link=' + encodeURIComponent(d.offer);
         // the server's own SVG of the link, parsed as an image document: no script can run in it
         $('qr').replaceChildren(document.importNode(new DOMParser().parseFromString(d.qr, 'image/svg+xml').documentElement, true));
         $('offer').hidden = false;

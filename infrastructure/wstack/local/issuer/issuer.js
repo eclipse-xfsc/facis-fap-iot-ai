@@ -212,14 +212,15 @@ subs.set(TOPIC + '.issue', { handler: async (data, reply) => {
 } });
 
 // --- corrections for strict wallets --------------------------------------------
-// Faults of the pinned W-Stack release, each refused by a wallet that follows the
-// specifications (walt.id 1.2.1). To fix upstream; then these can go.
+// Answers of the pinned W-Stack release that wallets refuse (seen with walt.id).
+// 1 and 3 are faults, to fix upstream; then these can go.
 //   1. The dummy content signer's DeveloperCredential declares the binding method
 //      "did" (OpenID4VCI: "did:<method>") and a JOSE algorithm for ldp_vc: one bad
 //      entry and the wallet refuses the whole issuer metadata. Dropped. SD-JWT VC
 //      entries carry a credential_definition without type. Removed.
-//   2. The authorization server metadata lacks response_types_supported, which
-//      RFC 8414 requires. Added.
+//   2. The authorization server metadata lacks response_types_supported. OpenID4VCI
+//      (12.2.4) allows that for an issuer with the pre-authorized grant only, but
+//      wallets that apply RFC 8414 as it is refuse it (walt.id before 1.3.0). Added.
 //   3. The token answer carries authorization_details without
 //      credential_identifiers, which OpenID4VCI requires there. Removed, and no
 //      longer advertised: the wallet then names the configuration.
