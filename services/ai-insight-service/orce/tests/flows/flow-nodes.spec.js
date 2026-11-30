@@ -103,12 +103,12 @@ test("token prep node: with both set, the JWKS is fetched from the configured UR
     assert.equal(out[1].url, "https://issuer.example.org/.well-known/jwks.json");
 });
 
-// The shared policy gate (single copy of the former fn_policy_rate_limit*
-// nodes) carries the schema-roles contract on this branch. The shared role
-// gate (latest/outputs) keeps this branch's older contract and is tested
-// separately at the end of this file.
+// The shared gates: fn_policy_gate (ai-insight-policy.json, called via
+// aiinsight.policy by the three insight endpoints) and fn_role_gate
+// (ai-insight-role-gate.json, called via aiinsight.rolegate by latest/outputs).
 const GATES = [
     ["ai-insight-policy.json", "fn_policy_gate"],
+    ["ai-insight-role-gate.json", "fn_role_gate"],
 ];
 const SCOPE = { "x-agreement-id": "agreement-1", "x-asset-id": "asset-7" };
 const READS = [{ layer: "gold", table: "net_grid_hourly", columns: ["hour", "net_grid_kw"] }];
@@ -205,46 +205,3 @@ for (const [file, id] of GATES) {
         assert.deepEqual(await run({ authRejected: true, identity: null, statusCode: 401, payload: { detail: "x" } }), []);
     });
 }
-
-// --- shared role gate (latest/outputs): this branch's own contract ----------
-// default required role ai_insight_consumer, ALL listed roles required,
-// dev-only _authMode=off branch, no decision event logged.
-
-const ROLE_FILE = "ai-insight-role-gate.json";
-const ROLE_ID = "fn_role_gate";
-
-async function roleGate(over, env) {
-    const r = await runNode(path.join(FLOWS, ROLE_FILE), ROLE_ID, {
-        env: Object.assign({ AI_INSIGHT_RATE_LIMIT__ENABLED: "false" }, env || {}),
-        globalCtx: new Map(),
-        msg: { req: { headers: { ...SCOPE }, query: {}, params: {} }, headers: { ...SCOPE }, payload: {}, _authCorrelationId: "corr-3", authRejected: false, ...over },
-    });
-    const outs = r.result != null ? (Array.isArray(r.result) ? r.result : [r.result]) : r.sent;
-    return { outs, warnings: r.warnings };
-}
-
-test("role gate fn_role_gate: default accepts any AI role (not all), others refused", async () => {
-    // any ONE of the default roles passes — requiring all of them would 403
-    // everybody once the chart default lists three roles
-    for (const role of ["administrator", "data_scientist", "data_analyst"]) {
-        const ok = await roleGate({ identity: { sub: "s", roles: [role] } });
-        assert.ok(ok.outs[0] && !ok.outs[0].statusCode, role + " passes");
-    }
-    const denied = await roleGate({ identity: { sub: "s", roles: ["ai_insight_consumer", "operator"] } });
-    assert.equal(denied.outs[1] && denied.outs[1].statusCode, 403);
-    assert.match(denied.outs[1].payload.detail, /none of the required roles/);
-});
-
-test("role gate fn_role_gate: a configured list replaces the default", async () => {
-    const ok = await roleGate({ identity: { sub: "s", roles: ["data_analyst"] } }, { AI_INSIGHT_POLICY__REQUIRED_ROLES: '["data_analyst"]' });
-    assert.ok(ok.outs[0] && !ok.outs[0].statusCode);
-});
-
-test("role gate fn_role_gate: authRejected passes through on the deny output, _authMode=off allows (dev branch)", async () => {
-    const rej = await roleGate({ authRejected: true, identity: null, statusCode: 401 });
-    assert.equal(rej.outs[1] && rej.outs[1].statusCode, 401);
-    assert.ok(!rej.outs[0]);
-    const off = await roleGate({ identity: { sub: "s", roles: [] }, _authMode: "off" });
-    assert.ok(off.outs[0] && !off.outs[0].statusCode, "off mode allows without roles");
-    assert.equal(off.warnings.length, 0, "this gate logs no decision event");
-});
