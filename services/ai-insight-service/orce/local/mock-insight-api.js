@@ -18,6 +18,16 @@
 //   cd services/ai-insight-ui/ui/app && npm run dev               # UI on :3000 (proxy /api -> :8080)
 //   services/guard/local/present.sh data_scientist                # log in from the browser
 //
+// Demo panel (visual Flow D, no browser wallet): GET http://localhost:8080/demo
+//   POST /demo/login   {role}            -> server-side guard login (OAuth2+PKCE+stub),
+//                                           returns {accessToken, idToken, claims}
+//   POST /demo/opa     {query, input, put?} -> OPA /v1/data/<query>; optional "put"
+//                                           writes a doc into the local OPA store first
+//                                           (used to inject the TC-GOV-001 example row filter)
+//   GET  /demo/events                    -> last decision events (ai_insight.*, demo.*)
+// Note: restart the local OPA after pulling the APISIX merge, otherwise
+// facis.apisix and facis.lakehouse.row_filter are absent from the bundle store.
+//
 // Env: PORT=8080, ISSUER=http://localhost:8444/, JWKS_URL, AUDIENCE=facis-ai-insight,
 //      ROLES_CLAIM=roles, OPA_URL=http://127.0.0.1:8181, POLICY_VERSION=local-demo,
 //      RPM=10, REQUIRED_ROLES=administrator,data_scientist,data_analyst
