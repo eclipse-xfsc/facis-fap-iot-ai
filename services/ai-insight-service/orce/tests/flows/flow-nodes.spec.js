@@ -103,23 +103,31 @@ test("token prep node: with both set, the JWKS is fetched from the configured UR
     assert.equal(out[1].url, "https://issuer.example.org/.well-known/jwks.json");
 });
 
+// The shared gates: fn_policy_gate (ai-insight-policy.json, called via
+// aiinsight.policy by the three insight endpoints) and fn_role_gate
+// (ai-insight-role-gate.json, called via aiinsight.rolegate by latest/outputs).
 const GATES = [
-    ["ai-insight-anomaly.json", "fn_policy_rate_limit"],
-    ["ai-insight-city-status.json", "fn_policy_rate_limit_city"],
-    ["ai-insight-energy-summary.json", "fn_policy_rate_limit_energy"],
-    ["ai-insight-latest.json", "fn_auth_gate_latest"],
-    ["ai-insight-outputs.json", "fn_auth_gate_outputs"],
+    ["ai-insight-policy.json", "fn_policy_gate"],
+    ["ai-insight-role-gate.json", "fn_role_gate"],
 ];
 const SCOPE = { "x-agreement-id": "agreement-1", "x-asset-id": "asset-7" };
+const READS = [{ layer: "gold", table: "net_grid_hourly", columns: ["hour", "net_grid_kw"] }];
 
 async function gate(file, id, roles, env) {
     const r = await runNode(path.join(FLOWS, file), id, {
         env: Object.assign({ AI_INSIGHT_RATE_LIMIT__ENABLED: "false" }, env || {}),
         globalCtx: new Map(),
         msg: { req: { headers: { ...SCOPE }, query: {}, params: {} }, headers: { ...SCOPE }, payload: {},
-            identity: { sub: "subject-" + roles.join("-"), roles }, authRejected: false },
+            identity: { sub: "subject-" + roles.join("-"), roles, purpose: ["ai_insight"], org_did: "did:web:facis.city.example" },
+            authRejected: false,
+            // test hook for the OPA gate (mirrors _authJwks in the verifier): allow everything
+            _opaClient: async (p, b) => ({ status: 200, body: { result: { allow: true, reason: "ok", columns: (b.input && b.input.columns) || [] } } }),
+            _lakehouseReads: READS,
+        },
     });
-    const outs = Array.isArray(r.result) ? r.result : [r.result];
+    // sync deny paths return the array; the allow path is async and sends [msg, null, null]
+    const outs = r.result != null ? (Array.isArray(r.result) ? r.result : [r.result])
+        : (Array.isArray(r.sent[0]) ? r.sent[0] : [r.sent[0]]);
     const denied = outs.find((m) => m && m.statusCode === 403);
     return denied ? { decision: "forbidden", detail: denied.payload && denied.payload.detail } : { decision: "ok" };
 }
@@ -183,7 +191,9 @@ for (const [file, id] of GATES) {
     test(`role gate ${id}: logs its decision once, with the correlation id; nothing when already rejected`, async () => {
         const run = async (over) => {
             const r = await runNode(path.join(FLOWS, file), id, { env: { AI_INSIGHT_RATE_LIMIT__ENABLED: "false" }, globalCtx: new Map(),
-                msg: { req: { headers: { ...SCOPE }, query: {}, params: {} }, headers: { ...SCOPE }, payload: {}, _authCorrelationId: "corr-2", authRejected: false, ...over } });
+                msg: { req: { headers: { ...SCOPE }, query: {}, params: {} }, headers: { ...SCOPE }, payload: {}, _authCorrelationId: "corr-2", authRejected: false,
+                    _opaClient: async (p, b) => ({ status: 200, body: { result: { allow: true, reason: "ok", columns: (b.input && b.input.columns) || [] } } }),
+                    _lakehouseReads: READS, ...over } });
             return r.warnings.map((w) => { try { return JSON.parse(w); } catch (e) { return {}; } }).filter((e) => e.event === "ai_insight.decision");
         };
         const [yes, ...more] = await run({ identity: { sub: "s", roles: ["data_analyst"] } });
