@@ -1,0 +1,36 @@
+:root{--canvas:#E1E7EF;--surface:#FFF;--primary:#005FFF;--hover:#2563EB;--soft:#ECF4FF;--text:#1F2937;--muted:#6B7280;--border:#D1D5DB;--ok:#166534;--danger:#991B1B}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;padding:24px 16px;background:var(--canvas);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif}
+header,main{max-width:960px;margin:0 auto}
+header{display:flex;gap:20px;align-items:center;margin-bottom:20px}
+header img{width:110px}
+h1{font-size:22px;margin:0}
+header p,.hint{color:var(--muted);margin:0;font-size:14px}
+h2{font-size:16px;margin:0 0 14px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:20px}
+.card{background:var(--surface);border-radius:16px;padding:24px;box-shadow:0 1px 4px rgba(0,0,0,.1);min-width:0}
+.wide{grid-column:1/-1}
+#types{display:grid;gap:6px;margin-bottom:16px}
+#types label{display:flex;gap:10px;align-items:center;margin:0;padding:9px 12px;border:1px solid var(--border);border-radius:8px;cursor:pointer;color:var(--text);font-size:15px}
+#types label:has(input:checked){border-color:var(--primary);background:var(--soft)}
+#types input{width:auto;margin:0}
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:10px}
+input,textarea{display:block;width:100%;margin-top:4px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font:inherit;color:var(--text)}
+textarea{font:12px/1.4 ui-monospace,monospace;word-break:break-all;resize:vertical}
+button,.button{flex:1;display:block;width:100%;padding:12px;border:1px solid var(--primary);border-radius:8px;background:var(--primary);color:#fff;font:600 14px inherit;font-family:inherit;text-align:center;text-decoration:none;cursor:pointer}
+button:hover,button:focus-visible{background:var(--hover)}
+button:disabled{opacity:.6;cursor:default}
+.secondary{background:#fff;color:var(--primary)}
+.secondary:hover,.secondary:focus-visible{background:var(--soft)}
+.row{display:flex;gap:10px;margin:10px 0}
+.title{font-weight:600;margin:0 0 10px}
+#qr svg{display:block;width:240px;max-width:100%;margin:0 auto 12px}
+#error{color:var(--danger);margin:10px 0 0}
+#log{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+#log li{border:1px solid var(--border);border-radius:10px;padding:12px 14px;min-width:0}
+#log b{display:block}
+#log .steps{margin:4px 0 0;padding:0;font-size:14px;color:var(--muted)}
+#log .steps div.done{color:var(--ok)}
+#log .steps div.failed{color:var(--danger)}
+#log code{font-size:12px;word-break:break-all}

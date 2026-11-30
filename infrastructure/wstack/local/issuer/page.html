@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test issuer · FACIS</title>
+<link rel="stylesheet" href="/page.css">
+</head>
+<body>
+<header>
+  <img src="/facis-logo.svg" alt="FACIS">
+  <div><h1>Test issuer</h1><p>Issues credentials on the local W-Stack. Local tests only.</p></div>
+</header>
+<main>
+  <section class="card">
+    <h2>1. Choose a credential</h2>
+    <div id="types" role="radiogroup" aria-label="Credential"></div>
+    <div id="person">
+      <label>Name <input id="name" value="Local Test" maxlength="80"></label>
+      <label>E-mail <input id="email" value="local.test@example.org" maxlength="120"></label>
+    </div>
+    <label id="orgname">Legal name <input id="legal" value="Local Test Participant" maxlength="120"></label>
+    <label>Organisation <input id="org" maxlength="200"></label>
+    <button id="create" type="button">Create the offer</button>
+    <p id="error" role="alert" hidden></p>
+  </section>
+  <section class="card" id="offer" hidden>
+    <h2>2. Receive it in a wallet</h2>
+    <p id="title" class="title"></p>
+    <div id="qr"></div>
+    <textarea id="link" readonly rows="3" aria-label="Offer link"></textarea>
+    <div class="row">
+      <button id="copy" type="button">Copy the link</button>
+      <a class="button secondary" href="http://localhost:7106" target="_blank" rel="noopener noreferrer">Open walt.id</a>
+    </div>
+    <p class="hint">In walt.id: Scan, then paste the link. The offer can be used once.</p>
+  </section>
+  <section class="card wide">
+    <h2>3. What happened</h2>
+    <p id="none" class="hint">No offer yet.</p>
+    <ol id="log"></ol>
+  </section>
+</main>
+<script src="/page.js"></script>
+</body>
+</html>

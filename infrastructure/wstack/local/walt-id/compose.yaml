@@ -1,0 +1,28 @@
+# walt.id's web wallet for demos with the local W-Stack: the wallet API, which
+# talks to the issuer and the verifier, and the web application. Started by
+# up.sh. Wallets are kept in memory: a restart empties them. Local tests only.
+name: facis-walt-id
+services:
+  wallet-api:
+    image: waltid/wallet-api2:1.2.1@sha256:7937cfe2450e5521e272615179baef66f805459df391f2321b2f20ad92468614
+    # never started by Docker itself: on the W-Stack's network it could take the
+    # address of the W-Stack's node after a reboot
+    restart: "no"
+    ports: ["127.0.0.1:7006:7006"]
+    environment:
+      # the W-Stack's certificates come from its local CA (a truststore holds public certificates only)
+      JAVA_TOOL_OPTIONS: "-Djavax.net.ssl.trustStore=/ca/cacerts.p12 -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit"
+    volumes:
+      - "${WALT_CONFIG:?run up.sh}:/waltid-wallet-api2/config:ro,z"
+      - "${WALT_CA:?run up.sh}:/ca/cacerts.p12:ro,z"
+    networks: [wstack]
+  web:
+    image: waltid/wallet-demo-compose-web:1.2.1@sha256:33a079260228ed554c3b2fa34d3a0801d492ab6dd0144faabd30556a66bf721c
+    restart: "no"
+    ports: ["127.0.0.1:7106:8080"]
+    environment:
+      WALLET_API2_PUBLIC_URL: http://localhost:7006
+networks:
+  wstack:
+    external: true
+    name: "${WALT_NETWORK:?run up.sh}"

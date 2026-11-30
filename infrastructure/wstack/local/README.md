@@ -187,6 +187,27 @@ infrastructure/wstack/local/issuer/deploy.sh      # settings as up.sh
 The types appear in the issuer's metadata within a minute. The guard's `issue.sh` uses it. Offers are
 held in memory: an offer made before the pod restarts can't be redeemed.
 
+### Show it: issue, receive, log in
+
+```bash
+infrastructure/wstack/local/walt-id/up.sh      # walt.id's web wallet, http://localhost:7106
+infrastructure/wstack/local/issuer/ui.sh       # the issuing page, http://localhost:8086
+```
+
+1. On the issuing page, choose "Data analyst role credential" and create the offer.
+2. In walt.id, register, then Scan, paste the link and accept. The page shows the credential requested,
+   signed and delivered, and the wallet key it's bound to.
+3. With the guard at level 2, open the UI, copy the link of "Open a wallet on this device" and paste it
+   in walt.id the same way: the credential is presented and the UI logs in.
+
+walt.id's containers are never restarted by Docker: one of them joins the W-Stack's network, where it
+could take the node's address after a reboot. Start it after the W-Stack, and stop it with
+`walt-id/up.sh down`. Wallets are in memory. The issuing page has no authentication; it's only reached
+through the port-forward, on this machine.
+
+The wallet's key must be P-256 (secp256r1), as walt.id's web wallet makes it: the issuer takes ES256
+proofs.
+
 ## After a reboot
 
 The kind node restarts with Docker, but the W-Stack doesn't come back by itself:

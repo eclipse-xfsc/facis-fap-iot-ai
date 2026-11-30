@@ -11,13 +11,18 @@
 //   <- facis.local.issuer.issue        is asked for the credential of an offer
 //   -> signer /v1/credential           the tenant's key signs it
 // HTTP (cluster-internal): POST /offers {roles, claims} or {configuration, claims}
-//   returns {offer, configuration, title}; GET /api/schema/<type> the SD-JWT VC
-//   type metadata; GET /types; GET /healthz.
+//   returns {id, offer, qr, configuration, title}; GET /offers the recent ones and
+//   what became of them; GET / a page that does both (ui.sh opens it on
+//   localhost); GET /api/schema/<type> the SD-JWT VC type metadata; GET /types;
+//   GET /healthz. No authentication: whoever reaches it issues credentials, so it
+//   is only ever port-forwarded.
 // Node.js 18+, no dependencies.
 'use strict';
 const http = require('http');
 const net = require('net');
 const crypto = require('crypto');
+const fs = require('fs');
+const qrcode = require('./qrcode.js');
 
 const PORT = Number(process.env.PORT || 8080);
 const TENANT = process.env.TENANT || 'connector';
@@ -136,7 +141,20 @@ async function register() {
 }
 setInterval(register, 30000);
 
-const pending = new Map();     // offer code -> {id, claims, until}
+const pending = new Map();     // offer code -> entry
+const recent = [];             // the last entries, newest first (the page's log)
+// the key a wallet asked the credential for (thumbprint of the proof's jwk, or its DID), for display
+function holderOf(proof) {
+    try {
+        const head = JSON.parse(Buffer.from(String(proof).split('.')[0], 'base64url').toString('utf8'));
+        const j = head.jwk;
+        if (!j && typeof head.kid === 'string') return head.kid.slice(0, 80);
+        const m = j.kty === 'EC' ? { crv: j.crv, kty: j.kty, x: j.x, y: j.y } : j.kty === 'OKP' ? { crv: j.crv, kty: j.kty, x: j.x } : { e: j.e, kty: j.kty, n: j.n };
+        return crypto.createHash('sha256').update(JSON.stringify(m)).digest('base64url');
+    } catch (e) {
+        return null;
+    }
+}
 async function offer(id, claims) {
     const rep = dataOf(await request('credential.offer.url', event('credential.offer.url.v1', {
         tenant_id: TENANT, request_id: crypto.randomUUID(), group_id: GROUP,
@@ -145,8 +163,11 @@ async function offer(id, claims) {
     const link = rep.CredentialOffer && rep.CredentialOffer.credential_offer;
     if (!link || !rep.Code) throw new Error('the issuance service returned no offer: ' + JSON.stringify(rep.error || rep).slice(0, 200));
     for (const [k, v] of pending) if (v.until < Date.now()) pending.delete(k);
-    pending.set(rep.Code, { id, claims, until: Date.now() + 3600000 });
-    return link;
+    const entry = { id, claims, until: Date.now() + 3600000, offerId: crypto.randomUUID(), state: 'offered', created: Date.now() };
+    pending.set(rep.Code, entry);
+    recent.unshift(entry);
+    recent.length = Math.min(recent.length, 20);
+    return { id: entry.offerId, offer: link, qr: await qrcode.toString(link, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 }) };
 }
 async function issue(req) {
     const p = pending.get(req.Code);
@@ -159,8 +180,12 @@ async function issue(req) {
             format: 'dc+sd-jwt', credentialSubject: Object.assign({}, p.claims, { vct: vctOf(p.id) }), holder: req.Holder || undefined,
             namespace: req.Namespace, group: req.Group, key: req.SignerKey, status: true, statuslisttype: 'application/statuslist+jwt', nonce: req.Code }) });
     const text = await r.text();
-    if (!r.ok) throw new Error('signer: HTTP ' + r.status + ' ' + text.slice(0, 200));
+    if (!r.ok) {
+        Object.assign(p, { state: 'failed', ended: Date.now(), error: 'the signer answered HTTP ' + r.status });
+        throw new Error('signer: HTTP ' + r.status + ' ' + text.slice(0, 200));
+    }
     pending.delete(req.Code);
+    Object.assign(p, { state: 'issued', ended: Date.now(), holder: holderOf(req.Holder) });
     console.log('issued: ' + TYPES[p.id].title);
     return text.replace(/"/g, '').trim();
 }
@@ -178,10 +203,30 @@ subs.set(TOPIC + '.issue', { handler: async (data, reply) => {
     if (reply) publish(reply, event('facis.local.issuer', Object.assign({ tenant_id: req.tenant_id, request_id: req.request_id, group_id: req.group_id }, out)));
 } });
 
+const FILES = { '/': ['page.html', 'text/html; charset=utf-8'], '/page.css': ['page.css', 'text/css'], '/page.js': ['page.js', 'text/javascript'],
+    '/facis-logo.svg': ['facis-logo.svg', 'image/svg+xml'] };
+// A browser may only use this from the page itself: another site (Origin) or a
+// name rebound to this address (Host) is refused.
+function foreign(req) {
+    const host = String(req.headers.host || '');
+    if (!/^(localhost|127\.0\.0\.1|local-issuer(\.[a-z0-9.-]+)?)(:\d+)?$/.test(host) && host !== new URL(ORIGIN).host) return true;
+    const site = req.headers['sec-fetch-site'];
+    return (req.headers.origin !== undefined && req.headers.origin !== 'http://' + host) || (site !== undefined && !['same-origin', 'none'].includes(site));
+}
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
 http.createServer((req, res) => {
     const path = new URL(req.url, 'http://issuer').pathname;
     if (req.method === 'GET' && path === '/healthz') return send(res, up ? 200 : 503, { up });
+    if (path.startsWith('/api/schema/') ? false : foreign(req)) return send(res, 403, { error: 'only from the issuing page' });
+    if (req.method === 'GET' && Object.prototype.hasOwnProperty.call(FILES, path)) {
+        const [file, type] = FILES[path];
+        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+            'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" });
+        return res.end(fs.readFileSync(__dirname + '/' + file));
+    }
+    if (req.method === 'GET' && path === '/offers') {
+        return send(res, 200, recent.map((e) => ({ id: e.offerId, title: TYPES[e.id].title, state: e.state, created: e.created, ended: e.ended, holder: e.holder, error: e.error, claims: e.claims })));
+    }
     if (req.method === 'GET' && path === '/types') return send(res, 200, Object.keys(TYPES).map((id) => ({ configuration: id, title: TYPES[id].title, vct: vctOf(id), role: TYPES[id].role })));
     const id = path.replace(/^\/api\/schema\//, '');
     if (req.method === 'GET' && path !== id && Object.prototype.hasOwnProperty.call(TYPES, id)) {
@@ -197,7 +242,7 @@ http.createServer((req, res) => {
             const conf = b.configuration || typeForRoles(b.roles);
             if (!conf || !Object.prototype.hasOwnProperty.call(TYPES, conf)) return send(res, 400, { error: 'unknown role or type; roles: ' + Object.keys(ROLES).join(', ') });
             const claims = Object.assign({}, b.claims, TYPES[conf].claims === PERSON ? { roles: TYPES[conf].role ? [TYPES[conf].role] : b.roles } : {});
-            send(res, 200, { offer: await offer(conf, claims), configuration: conf, title: TYPES[conf].title });
+            send(res, 200, Object.assign(await offer(conf, claims), { configuration: conf, title: TYPES[conf].title }));
         } catch (e) {
             send(res, 502, { error: e.message });
         }
