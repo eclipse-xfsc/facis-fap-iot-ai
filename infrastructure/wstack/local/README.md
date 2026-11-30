@@ -206,6 +206,24 @@ infrastructure/wstack/local/issuer/ui.sh       # the issuing page, http://localh
 3. With the guard at level 2, open the UI and click **Open walt.id** on the login page: the request opens
    in a new tab. Accept it, and come back: the UI logs in.
 
+The guard's level 2 must be set up with this test issuer deployed (`public-routes.sh` routes the corrected
+answers to it) and this walt.id on its login page (`level2-config.sh` does it by default).
+
+What to expect:
+
+- **Version.** walt.id 1.3.0 is needed: earlier ones don't take the offer or the login request from a link.
+  Both images are pinned by digest (amd64 and arm64) in `walt-id/compose.yaml`: the `1.3.0` tag was pushed
+  again after they were tested, and `latest` is still an earlier version.
+- **Title.** The offer shows the role ("Data analyst role credential"); once received, walt.id 1.3.0 lists
+  the credential under its type's name ("IoT & AI role credential"). The role is in its data.
+- **"Could not verify".** walt.id can't refresh the credential's status from the W-Stack. It can still
+  present it: the guard does its own check of the status list.
+- **An expired request.** A login request lasts 5 minutes. "AuthorizationRequest cannot be retrieved (400)"
+  means it's gone: reload the login page and open walt.id again.
+- **Start over.** `walt-id/up.sh down`, then `walt-id/up.sh`, and clear the site data of
+  `http://localhost:7106`. Otherwise walt.id answers "Wallet does not belong to this account" (403).
+- **The issuing page stops** when the issuer is deployed again: restart `issuer/ui.sh`.
+
 walt.id's containers are never restarted by Docker: one of them joins the W-Stack's network, where it
 could take the node's address after a reboot. Start it after the W-Stack, and stop it with
 `walt-id/up.sh down`. Wallets are in memory. The issuing page has no authentication; it's only reached
