@@ -56,3 +56,11 @@ test('prep-get-transfer: no stashed VP → Content-Type only, no Authorization',
     assert.equal(out.headers['Content-Type'], 'application/json');
     assert.ok(!('Authorization' in out.headers));
 });
+
+test('prep-transfer: fields that are not strings are refused, not thrown on', async () => {
+    const flow = require('path').join(__dirname, '..', '..', 'flows', 'facis-dsp-consumer.json');
+    for (const bad of [['https://p.example'], 5, {}]) {
+        const r = await require('../harness/run-node.js').runNode(flow, 'dsp-consumer-prep-transfer-fn', { msg: { payload: { providerBaseUrl: bad, assetId: 'a', agreementId: 'b' } }, env: {}, globalCtx: new Map() });
+        assert.deepEqual([r.errors.length, r.result[0] && r.result[0].statusCode, r.result[1]], [0, 422, null]);
+    }
+});

@@ -289,3 +289,37 @@ test('status list bit order: msb (W-Stack, default) and lsb (the format); anythi
     assert.equal(await at('lsb', 4, lsb), undefined);
     assert.equal(await at('both', 3, msb), 'config_missing');
 });
+
+// a presentation with any claims and disclosures, its key binding signed by `key`
+function presentation(payload, discs = [], key = F.keys.other) {
+    const body = F.b64u({ alg: 'ES256' }) + '.' + F.b64u(payload) + '.c2ln~' + discs.map((d) => d + '~').join('');
+    return body + F.signJwt({ alg: 'ES256', typ: 'kb+jwt' }, { sd_hash: F.sha256(body), nonce: 'nonce-claims-0000001', aud: F.CONNECTOR_AUD, iat: Math.floor(Date.now() / 1000) }, key);
+}
+
+test('a disclosure neither replaces a claim the issuer signed nor sets a prototype', async () => {
+    const base = Object.assign({}, F.credential().payload, { cnf: { jwk: F.pub(F.keys.other) } });
+    for (const [name, value] of [['sub', 'did:web:other.example'], ['__proto__', { cnf: base.cnf }], [5, 'x']]) {
+        const d = F.b64u(['salt', name, value]);
+        const claims = Object.assign({}, base, { _sd: [F.sha256(d)] });
+        if (name === '__proto__') delete claims.cnf;
+        const r = await step('dsp-iam-prep', F.bearer(presentation(claims, [d])));
+        assert.deepEqual([r.port, code(r.msg)], [1, 'invalid_presentation'], String(name));
+    }
+});
+
+test('a validity period that is not a number is refused', async () => {
+    const base = Object.assign({}, F.credential().payload, { cnf: { jwk: F.pub(F.keys.other) }, _sd: [] });
+    for (const bad of [{ exp: 'x' }, { exp: null }, { nbf: '1' }]) {
+        const r = await step('dsp-iam-prep', F.bearer(presentation(Object.assign({}, base, bad))));
+        assert.deepEqual([r.port, code(r.msg)], [1, 'invalid_credential'], JSON.stringify(bad));
+    }
+});
+
+test('input a check cannot handle is refused, never left without an answer', async () => {
+    const vp = { issuer: F.ISSUER_DID, holderDid: 'did:web:%', status: { uri: 'https://status.example/1', idx: 3 } };
+    const g = new Map([['iamDidCache', new Map([[F.ISSUER_DID, { doc: F.issuerDoc(), expAt: Date.now() + 1e6 }]])]]);
+    let r = await step('dsp-iam-resolve-dids', { _iamVp: vp, statusCode: 200, payload: 'a.b.c' }, F.ENV, g);
+    assert.deepEqual([r.port, code(r.msg), r.msg.iamRejected], [2, 'invalid_credential', true]);
+    r = await step('dsp-iam-check-status-list', { _iamVp: vp, _iamDids: { issuer: null, holder: null }, _iamStatusJwt: F.statusListToken() });
+    assert.deepEqual([r.port, code(r.msg), r.msg.iamRejected], [1, 'status_unavailable', true]);
+});
