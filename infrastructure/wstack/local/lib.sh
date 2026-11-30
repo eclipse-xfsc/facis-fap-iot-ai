@@ -149,7 +149,8 @@ health_gate() {
 # after any pod restart they answer "tenant ... not registered" until the
 # tenant chart's cron job runs again (every 15 minutes). Run it now, and
 # re-register the tenant on the dummy content signer, which has its own
-# in-memory registry.
+# in-memory registry. The body is the cron job's: without schemaEndpoint, the
+# signer issues its SD-JWT VC under a short type (vct) no verifier asks for.
 register_tenant() {
     local cron="${TENANT_CRONJOB:-${TENANT}-xfsc-tenant-gateway-registration}" job=register-now pf port=28082
     if "${K[@]}" -n "${TENANT_NS}" get cronjob "${cron}" >/dev/null 2>&1; then
@@ -169,7 +170,8 @@ register_tenant() {
     "${K[@]}" -n "${TENANT_NS}" port-forward svc/dummycontentsigner "${port}:8080" >/dev/null 2>&1 & pf=$!
     for _ in $(seq 1 20); do curl -s -o /dev/null "http://127.0.0.1:${port}/" && break; sleep 0.5; done
     jq -n --arg h "https://${TENANT_HOST}" '{credentialIssuer: $h, credentialEndpoint: ($h + "/api/credential"),
-        nonceEndpoint: ($h + "/api/nonce"), statusEndpoint: ($h + "/api/status"), authorizationServers: [$h]}' \
+        nonceEndpoint: ($h + "/api/nonce"), statusEndpoint: ($h + "/api/status"),
+        schemaEndpoint: ($h + "/api/schema"), authorizationServers: [$h]}' \
       | curl -s --max-time 10 -X PUT "http://127.0.0.1:${port}/internal/tenants/${TENANT}" \
             -H 'Content-Type: application/json' --data @- -o /dev/null -w '%{http_code}' \
       | grep -q '^2' && did "tenant ${TENANT} registered on the dummy content signer" \
