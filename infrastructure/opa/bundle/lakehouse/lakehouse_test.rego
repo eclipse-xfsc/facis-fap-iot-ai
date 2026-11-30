@@ -44,18 +44,58 @@ test_unknown_layer_deny if {
 	read.allow == false with input as {"roles": ["administrator"], "layer": "platinum", "table": "t", "columns": []}
 }
 
-# row level: a well-formed org_did claim is accepted and the permitted columns are echoed
-test_gold_allow_with_did_echoes_columns if {
-	d := read with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly", "columns": ["hour", "net_grid_kw"], "org_did": "did:web:facis.city.example"}
+# --- row level --------------------------------------------------------------
+
+# no row filter configured -> table policy applies, empty predicate
+test_rowfilter_no_config_allows_full_table if {
+	d := row_filter with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly"}
 	d.allow == true
-	d.columns == ["hour", "net_grid_kw"]
+	d.predicate == ""
 }
 
-# row level: a malformed org_did claim denies even a role that would otherwise pass
-test_gold_deny_bad_did if {
-	read.allow == false with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly", "columns": ["hour"], "org_did": "pas-un-did"}
+# a configured row filter matching the caller's role returns its predicate
+test_rowfilter_matching_role_returns_predicate if {
+	filters := {"gold.net_grid_hourly": [{"roles": ["data_analyst"], "predicate": "zone_id IN ('north','south')"}]}
+	d := row_filter with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly"}
+		with data.facis.vocabulary.lakehouse.row_filters as filters
+	d.allow == true
+	d.predicate == "zone_id IN ('north','south')"
 }
 
-test_gold_deny_bad_did_reason if {
-	read.reason == "invalid org_did claim (row-level identity)" with input as {"roles": ["administrator"], "layer": "gold", "table": "net_grid_hourly", "columns": [], "org_did": "nope"}
+# a configured row filter for ANOTHER role denies this caller (fail closed)
+test_rowfilter_other_role_denies if {
+	filters := {"gold.net_grid_hourly": [{"roles": ["operator"], "predicate": "true"}]}
+	d := row_filter with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly"}
+		with data.facis.vocabulary.lakehouse.row_filters as filters
+	d.allow == false
+	d.reason == "no row-level filter matches this caller's claims"
+}
+
+# org_did scoping: entry pinned to an org only matches that org
+test_rowfilter_org_mismatch_denies if {
+	filters := {"gold.net_grid_hourly": [{"roles": [], "org_did": "did:web:org-x.example.org", "predicate": "true"}]}
+	d := row_filter with input as {"roles": ["data_analyst"], "org_did": "did:web:org-y.example.org", "layer": "gold", "table": "net_grid_hourly"}
+		with data.facis.vocabulary.lakehouse.row_filters as filters
+	d.allow == false
+}
+
+test_rowfilter_org_match_allows if {
+	filters := {"gold.net_grid_hourly": [{"roles": [], "org_did": "did:web:org-x.example.org", "predicate": "zone_id = 'north'"}]}
+	d := row_filter with input as {"roles": ["data_analyst"], "org_did": "did:web:org-x.example.org", "layer": "gold", "table": "net_grid_hourly"}
+		with data.facis.vocabulary.lakehouse.row_filters as filters
+	d.allow == true
+	d.predicate == "zone_id = 'north'"
+}
+
+# a malformed org_did claim denies even when the table read would pass
+test_rowfilter_bad_did_denies if {
+	d := row_filter with input as {"roles": ["administrator"], "org_did": "pas-un-did", "layer": "gold", "table": "net_grid_hourly"}
+	d.allow == false
+	d.reason == "invalid org_did claim (row-level identity)"
+}
+
+# row filter never overrides a table-level deny (bronze is not for analysts)
+test_rowfilter_table_deny_still_denies if {
+	d := row_filter with input as {"roles": ["data_analyst"], "layer": "bronze", "table": "consumer"}
+	d.allow == false
 }

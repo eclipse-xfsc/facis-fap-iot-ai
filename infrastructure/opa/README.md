@@ -18,6 +18,8 @@ verified presentation or a signed token.
 | `facis.transfer` | `POST /v1/data/facis/transfer/allow` | `{format, roles, agreement_state, purpose}` | A transfer only on a FINALIZED agreement, with a known format, role and purpose |
 | `facis.ai_insight` | `POST /v1/data/facis/ai_insight/allow` | `{roles, purpose}` | AI Insight for administrator, data_scientist and data_analyst, with the `ai_insight` purpose |
 | `facis.lakehouse` | `POST /v1/data/facis/lakehouse/read` | `{roles, layer, table, columns}` | Read access per layer and table, with consumer-level columns restricted |
+| `facis.lakehouse` | `POST /v1/data/facis/lakehouse/row_filter` | `{roles, org_did, layer, table}` | Row-level filter per table: returns the SQL WHERE predicate from the vocabulary when one matches the caller's verified claims (TC-GOV-001) |
+| `facis.apisix` | `POST /v1/data/facis/apisix` (result) | APISIX `opa` plugin input `{request: {uri, headers.authorization}}` | Gateway decision for `/lakehouse/data/<assetId>`: decodes the APISIX-verified bearer token, maps asset→table via `lakehouse.assets`, combines `read` + `row_filter` |
 
 Each query returns a decision object `{"allow": bool, "reason": str}`. Callers read
 `.result.allow`; the reason is for logs.
