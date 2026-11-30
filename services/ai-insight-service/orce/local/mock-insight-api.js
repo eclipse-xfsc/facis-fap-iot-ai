@@ -203,7 +203,7 @@ function send(res, code, obj, headers) {
 }
 
 const DEMO_HTML = `<!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><title>Démo Flow D — panneau local</title>
+<html lang="en"><head><meta charset="utf-8"><title>Flow D demo — local panel</title>
 <style>
  body{font-family:system-ui,sans-serif;margin:16px;background:#0d1117;color:#c9d1d9}
  h1{font-size:18px} h2{font-size:14px;color:#8b949e;text-transform:uppercase;margin:18px 0 6px}
@@ -213,31 +213,31 @@ const DEMO_HTML = `<!DOCTYPE html>
  pre{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:8px;max-height:260px;overflow:auto;font-size:12px;white-space:pre-wrap}
  #claims{color:#79c0ff}
 </style></head><body>
-<h1>Démo Flow D — Lakehouse &amp; AI access (local)</h1>
+<h1>Flow D demo — Lakehouse &amp; AI access (local)</h1>
 <div>Guard: <span id="guard"></span> · OPA: <span id="opa"></span> · API mock: <span id="api"></span></div>
 
-<h2>1 · Persona (login via le guard, rôle présenté au stub)</h2>
+<h2>1 · Persona (login via the guard, role presented to the stub)</h2>
 <button onclick="login('data_scientist')">data_scientist (200)</button>
 <button onclick="login('data_analyst')">data_analyst (403 purpose)</button>
-<button onclick="login('operator')">operator (403 rôle)</button>
-<pre id="claims">aucun token</pre>
+<button onclick="login('operator')">operator (403 role)</button>
+<pre id="claims">no token</pre>
 
-<h2>2 · Étapes du workflow (appels API réels vers le mock :8080)</h2>
-<button class="primary" onclick="stepInsight()">Insight energy-summary (200 attendu)</button>
-<button onclick="stepNoToken()">Sans token (401 attendu)</button>
-<button onclick="stepSpam()">Spam 12× (429 attendu)</button>
+<h2>2 · Workflow steps (real API calls to the mock on :8080)</h2>
+<button class="primary" onclick="stepInsight()">Insight energy-summary (expect 200)</button>
+<button onclick="stepNoToken()">No token (expect 401)</button>
+<button onclick="stepSpam()">Spam 12× (expect 429)</button>
 <pre id="result">—</pre>
 
-<h2>3 · Policy engine (OPA) en direct — table / colonne / ligne / route APISIX</h2>
+<h2>3 · Policy engine (OPA) live — table / column / row / APISIX route</h2>
 <button onclick="opa('facis/ai_insight/allow', {roles: claims.roles||[], purpose: claims.purpose||[]})">ai_insight.allow (purpose)</button>
-<button onclick="opa('facis/lakehouse/read', {roles: claims.roles||[], org_did: claims.org_did||'', layer:'gold', table:'net_grid_hourly', columns:['hour','net_grid_kw']})">lakehouse.read (table/colonne)</button>
-<button onclick="opa('facis/lakehouse/read', {roles: claims.roles||[], org_did: claims.org_did||'', layer:'silver', table:'consumer_load', columns:['load_kw']})">lakehouse.read consumer_load (colonne restreinte)</button>
-<button onclick="opaRowFilter()">row_filter (ligne, org_did du token)</button>
-<button onclick="opaRowFilter('did:web:org-b.local.test')">row_filter autre org (deny attendu)</button>
+<button onclick="opa('facis/lakehouse/read', {roles: claims.roles||[], org_did: claims.org_did||'', layer:'gold', table:'net_grid_hourly', columns:['hour','net_grid_kw']})">lakehouse.read (table/column)</button>
+<button onclick="opa('facis/lakehouse/read', {roles: claims.roles||[], org_did: claims.org_did||'', layer:'silver', table:'consumer_load', columns:['load_kw']})">lakehouse.read consumer_load (restricted column)</button>
+<button onclick="opaRowFilter()">row_filter (row level, token org_did)</button>
+<button onclick="opaRowFilter('did:web:org-b.local.test')">row_filter other org (expect deny)</button>
 <button onclick="opaApisix()">route APISIX facis.apisix (/lakehouse/data/…)</button>
 <pre id="opa">—</pre>
 
-<h2>4 · Journal des décisions (événements ai_insight.*, sans credentials)</h2>
+<h2>4 · Decision journal (ai_insight.* events, credential-free)</h2>
 <pre id="events">—</pre>
 
 <script>
@@ -262,7 +262,7 @@ async function login(role) {
   if (r.status === 200) {
     token = r.body.accessToken; claims = r.body.claims;
     show('claims', claims);
-    show('result', 'connecté en ' + role + ' — token 5 min, claims roles=' + JSON.stringify(claims.roles) + ' purpose=' + JSON.stringify(claims.purpose) + ' org_did=' + claims.org_did, 'ok');
+    show('result', 'logged in as ' + role + ' — 5 min token, claims roles=' + JSON.stringify(claims.roles) + ' purpose=' + JSON.stringify(claims.purpose) + ' org_did=' + claims.org_did, 'ok');
   } else show('result', r.body, 'ko');
 }
 async function stepInsight() {
@@ -279,7 +279,7 @@ async function stepSpam() {
     var r = await req('/api/v1/insights/anomaly-report', { method: 'POST', body: '{}' });
     codes.push(r.status);
   }
-  show('result', '12 requêtes: ' + codes.join(' ') + ' (429 + Retry-After attendus après 10)', codes.includes('429') ? 'warn' : '');
+  show('result', '12 requests: ' + codes.join(' ') + ' (expect 429 + Retry-After after 10)', codes.includes('429') ? 'warn' : '');
 }
 async function opa(query, input) {
   var r = await req('/demo/opa', { method: 'POST', body: JSON.stringify({ query: query, input: input }), noAuth: true });
@@ -287,7 +287,7 @@ async function opa(query, input) {
 }
 var DEMO_ROW_FILTERS = { 'gold.net_grid_hourly': [ { roles: ['data_scientist'], org_did: 'did:web:org-a.local.test', predicate: "zone_id IN ('north','south')" } ] };
 async function opaRowFilter(orgOverride) {
-  // injecte le filtre de ligne d'exemple dans l'OPA local (store mémoire), puis évalue
+  // inject the example row filter into the local OPA (in-memory store), then evaluate
   await req('/demo/opa', { method: 'POST', noAuth: true, body: JSON.stringify({ put: { path: 'facis/vocabulary/lakehouse/row_filters', value: DEMO_ROW_FILTERS } }) });
   var org = orgOverride || claims.org_did || '';
   var r = await req('/demo/opa', { method: 'POST', noAuth: true, body: JSON.stringify({ query: 'facis/lakehouse/row_filter', input: { roles: claims.roles||[], org_did: org, layer: 'gold', table: 'net_grid_hourly' } }) });
