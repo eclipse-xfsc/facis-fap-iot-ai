@@ -189,6 +189,13 @@ The store key must hold every key `templates/orce-secret.yaml` renders (`DSP_HMA
 ExternalSecret copies all of its properties into the Secret. The chart refuses
 `externalSecrets.enabled` while `dsp.renderSecret` is true.
 
+The dedicated ORCE's admin token has its own Secret, `<fullname>-orce-admin` (key `token`). With
+`dedicatedOrce.renderAdminSecret: false` the chart doesn't render it: create it before installing, or
+set `externalSecrets.orceAdmin.remoteKey` to a store key with the property `token`.
+
+No secret store is needed to keep secrets out of the values: with `dsp.renderSecret: false` and
+`dedicatedOrce.renderAdminSecret: false`, create both Secrets with `kubectl` before installing.
+
 For ORCE settings that have no value in this chart, `dedicatedOrce.extraEnv` adds environment
 variables to the ORCE container (`name`/`value` or `name`/`valueFrom`).
 

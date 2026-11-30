@@ -19,6 +19,10 @@ dedicatedOrce:
   # -- Admin API bearer token for THIS instance (REQUIRED when enabled).
   #    Generate with: openssl rand -hex 32
   adminToken: ""
+  # -- Render <fullname>-orce-admin from adminToken (default). Set to false when
+  #    that Secret (key token) comes from elsewhere: created beforehand, or an
+  #    ExternalSecret (externalSecrets.orceAdmin). adminToken is then not read.
+  renderAdminSecret: true
   dataPvcSize: 2Gi
   storageClassName: ""
   # -- Secret (in the release namespace) holding the Kafka mTLS client cert
@@ -284,6 +288,11 @@ externalSecrets:
   # -- Store key holding every key of <fullname>-dsp-secrets (the keys
   #    templates/orce-secret.yaml renders). Needs dsp.renderSecret=false.
   dspSecrets:
+    remoteKey: ""
+  # -- Store key holding the ORCE admin token (property token), for
+  #    <fullname>-orce-admin. Used when dedicatedOrce.renderAdminSecret=false;
+  #    leave empty when that Secret is created beforehand.
+  orceAdmin:
     remoteKey: ""
 
 nameOverride: ""
