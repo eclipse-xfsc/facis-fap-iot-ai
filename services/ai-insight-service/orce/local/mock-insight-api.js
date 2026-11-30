@@ -56,8 +56,89 @@ async function opaEval(path, input) {
     return (await r.json()).result;
 }
 
+const eventLog = []; // ring buffer of decision events, shown in the /demo panel
 function log(event, fields) {
-    process.stdout.write(JSON.stringify({ event, at: new Date().toISOString(), ...fields }) + "\n");
+    const line = JSON.stringify({ event, at: new Date().toISOString(), ...fields });
+    process.stdout.write(line + "\n");
+    eventLog.push(line);
+    if (eventLog.length > 200) eventLog.shift();
+}
+
+const GUARD = (process.env.GUARD || "http://localhost:8444").replace(/\/+$/, "");
+
+// Server-side guard login (authorization code + PKCE, stub presentation), so
+// the /demo panel can mint a token per role without a browser wallet.
+async function guardLogin(role) {
+    // Hydra sets a session cookie on the first /oauth2/auth; the redirect hops
+    // must carry it (e2e.sh does it with a curl cookie jar — same here).
+    const jar = new Map();
+    const fetchJ = async (url, opts) => {
+        opts = opts || {};
+        opts.headers = Object.assign({}, opts.headers || {});
+        if (jar.size) opts.headers.cookie = [...jar.entries()].map(([k, v]) => k + "=" + v).join("; ");
+        const r = await fetch(url, opts);
+        for (const c of r.headers.getSetCookie ? r.headers.getSetCookie() : []) {
+            const [pair] = c.split(";");
+            const eq = pair.indexOf("=");
+            jar.set(pair.slice(0, eq), pair.slice(eq + 1));
+        }
+        return r;
+    };
+    const verifier = crypto.randomBytes(32).toString("base64url");
+    const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+    const redirectUri = GUARD + "/callback";
+    const state = crypto.randomUUID();
+    const authUrl = GUARD + "/oauth2/auth?response_type=code&client_id=facis-ai-insight-ui&redirect_uri="
+        + encodeURIComponent(redirectUri) + "&scope=openid&audience=" + AUDIENCE + "&state=" + state
+        + "&code_challenge=" + challenge + "&code_challenge_method=S256";
+    const r1 = await fetchJ(authUrl, { redirect: "manual" });
+    const loc = r1.headers.get("location") || "";
+    const loginChallenge = new URL(loc, GUARD).searchParams.get("login_challenge") || "";
+    if (!loginChallenge) throw new Error("no login_challenge in " + loc);
+    // the login page carries the attempt id and the openid4vp link (stub state)
+    const page = await (await fetchJ(GUARD + "/guard/login?login_challenge=" + loginChallenge)).text();
+    const id = (page.match(/var id="([0-9a-f]{64})"/) || [])[1] || "";
+    const link = (page.match(/href="(openid4vp:[^"]*)"/) || [])[1] || "";
+    const stubState = decodeURIComponent((link.match(/request_uri=([^&]*)/) || [])[1] || "")
+        .replace(/.*\/proof\/([^/]*)\/request-object.*/, "$1");
+    if (!id || !stubState) throw new Error("login page unreadable (id/state missing)");
+    const purposes = role === "data_analyst" ? ["analytics"] : ["analytics", "ai_insight"];
+    await fetch(GUARD + "/stub/present", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+            state: stubState, roles: [role], org_did: "did:web:org-a.local.test",
+            issuer: "did:web:guard-stub-verifier%3A8080", holder: "did:key:z6MkLocalTestHolder",
+            purposes,
+        }),
+    });
+    let redirectTo = "";
+    for (let i = 0; i < 20 && !redirectTo; i++) {
+        const st = await (await fetchJ(GUARD + "/guard/login/status?attempt=" + id)).json();
+        if (st.state === "refused") throw new Error("guard refused the login: " + (st.message || ""));
+        if (st.state !== "pending") redirectTo = st.redirect_to || "";
+        else await new Promise((r) => setTimeout(r, 250));
+    }
+    // authorization server -> consent -> authorization server -> callback
+    let url = redirectTo;
+    let code = "";
+    for (let i = 0; i < 4 && url && !code; i++) {
+        if (url.startsWith(redirectUri)) { code = new URL(url).searchParams.get("code") || ""; break; }
+        const rr = await fetchJ(url, { redirect: "manual" });
+        url = rr.headers.get("location") || "";
+    }
+    if (!code) throw new Error("login did not complete (no code)");
+    const r2 = await fetch(GUARD + "/oauth2/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+            grant_type: "authorization_code", code, redirect_uri: redirectUri,
+            client_id: "facis-ai-insight-ui", code_verifier: verifier,
+        }),
+    });
+    const tok = await r2.json();
+    if (!tok.access_token) throw new Error("no access_token: " + JSON.stringify(tok).slice(0, 200));
+    const claims = JSON.parse(Buffer.from(tok.id_token.split(".")[1], "base64url").toString());
+    return { accessToken: tok.access_token, idToken: tok.id_token, claims };
 }
 
 const buckets = new Map(); // sub|agreement -> {windowStart, count}
@@ -121,6 +202,111 @@ function send(res, code, obj, headers) {
     res.end(body);
 }
 
+const DEMO_HTML = `<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Démo Flow D — panneau local</title>
+<style>
+ body{font-family:system-ui,sans-serif;margin:16px;background:#0d1117;color:#c9d1d9}
+ h1{font-size:18px} h2{font-size:14px;color:#8b949e;text-transform:uppercase;margin:18px 0 6px}
+ button{background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:6px 12px;margin:3px;cursor:pointer}
+ button:hover{background:#30363d} button.primary{background:#1f6feb;border-color:#1f6feb;color:#fff}
+ .ok{color:#3fb950}.ko{color:#f85149}.warn{color:#d29922}
+ pre{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:8px;max-height:260px;overflow:auto;font-size:12px;white-space:pre-wrap}
+ #claims{color:#79c0ff}
+</style></head><body>
+<h1>Démo Flow D — Lakehouse &amp; AI access (local)</h1>
+<div>Guard: <span id="guard"></span> · OPA: <span id="opa"></span> · API mock: <span id="api"></span></div>
+
+<h2>1 · Persona (login via le guard, rôle présenté au stub)</h2>
+<button onclick="login('data_scientist')">data_scientist (200)</button>
+<button onclick="login('data_analyst')">data_analyst (403 purpose)</button>
+<button onclick="login('operator')">operator (403 rôle)</button>
+<pre id="claims">aucun token</pre>
+
+<h2>2 · Étapes du workflow (appels API réels vers le mock :8080)</h2>
+<button class="primary" onclick="stepInsight()">Insight energy-summary (200 attendu)</button>
+<button onclick="stepNoToken()">Sans token (401 attendu)</button>
+<button onclick="stepSpam()">Spam 12× (429 attendu)</button>
+<pre id="result">—</pre>
+
+<h2>3 · Policy engine (OPA) en direct — table / colonne / ligne / route APISIX</h2>
+<button onclick="opa('facis/ai_insight/allow', {roles: claims.roles||[], purpose: claims.purpose||[]})">ai_insight.allow (purpose)</button>
+<button onclick="opa('facis/lakehouse/read', {roles: claims.roles||[], org_did: claims.org_did||'', layer:'gold', table:'net_grid_hourly', columns:['hour','net_grid_kw']})">lakehouse.read (table/colonne)</button>
+<button onclick="opa('facis/lakehouse/read', {roles: claims.roles||[], org_did: claims.org_did||'', layer:'silver', table:'consumer_load', columns:['load_kw']})">lakehouse.read consumer_load (colonne restreinte)</button>
+<button onclick="opaRowFilter()">row_filter (ligne, org_did du token)</button>
+<button onclick="opaRowFilter('did:web:org-b.local.test')">row_filter autre org (deny attendu)</button>
+<button onclick="opaApisix()">route APISIX facis.apisix (/lakehouse/data/…)</button>
+<pre id="opa">—</pre>
+
+<h2>4 · Journal des décisions (événements ai_insight.*, sans credentials)</h2>
+<pre id="events">—</pre>
+
+<script>
+var token = null, claims = {};
+document.getElementById('guard').textContent = location.origin === 'http://localhost:8080' ? 'http://localhost:8444' : '';
+function show(id, obj, cls) {
+  var el = document.getElementById(id);
+  el.textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 1);
+  el.className = cls || '';
+}
+async function req(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({ 'Content-Type': 'application/json', 'x-agreement-id': 'agreement-ui', 'x-asset-id': 'asset-ui' }, opts.headers || {});
+  if (token && !opts.noAuth) opts.headers.Authorization = 'Bearer ' + token;
+  var r = await fetch(path, opts);
+  var body = await r.json().catch(function(){ return null; });
+  return { status: r.status, headers: r.headers, body: body };
+}
+async function login(role) {
+  show('result', 'login ' + role + '…');
+  var r = await req('/demo/login', { method: 'POST', body: JSON.stringify({ role: role }), noAuth: true });
+  if (r.status === 200) {
+    token = r.body.accessToken; claims = r.body.claims;
+    show('claims', claims);
+    show('result', 'connecté en ' + role + ' — token 5 min, claims roles=' + JSON.stringify(claims.roles) + ' purpose=' + JSON.stringify(claims.purpose) + ' org_did=' + claims.org_did, 'ok');
+  } else show('result', r.body, 'ko');
+}
+async function stepInsight() {
+  var r = await req('/api/v1/insights/energy-summary', { method: 'POST', body: JSON.stringify({ start_ts: new Date(Date.now()-86400000).toISOString(), end_ts: new Date().toISOString(), timezone: 'UTC' }) });
+  show('result', 'HTTP ' + r.status + (r.status === 200 ? ' — insight: ' + r.body.summary : ' — ' + JSON.stringify(r.body)), r.status === 200 ? 'ok' : 'ko');
+}
+async function stepNoToken() {
+  var r = await req('/api/v1/insights/energy-summary', { method: 'POST', noAuth: true, body: '{}' });
+  show('result', 'HTTP ' + r.status + ' WWW-Authenticate=' + r.headers.get('www-authenticate') + ' — ' + JSON.stringify(r.body), r.status === 401 ? 'warn' : 'ko');
+}
+async function stepSpam() {
+  var codes = [];
+  for (var i = 0; i < 12; i++) {
+    var r = await req('/api/v1/insights/anomaly-report', { method: 'POST', body: '{}' });
+    codes.push(r.status);
+  }
+  show('result', '12 requêtes: ' + codes.join(' ') + ' (429 + Retry-After attendus après 10)', codes.includes('429') ? 'warn' : '');
+}
+async function opa(query, input) {
+  var r = await req('/demo/opa', { method: 'POST', body: JSON.stringify({ query: query, input: input }), noAuth: true });
+  show('opa', query + ' → HTTP ' + r.status + '\\n' + JSON.stringify(r.body && r.body.result, null, 1), r.body && r.body.result && r.body.result.allow ? 'ok' : 'ko');
+}
+var DEMO_ROW_FILTERS = { 'gold.net_grid_hourly': [ { roles: ['data_scientist'], org_did: 'did:web:org-a.local.test', predicate: "zone_id IN ('north','south')" } ] };
+async function opaRowFilter(orgOverride) {
+  // injecte le filtre de ligne d'exemple dans l'OPA local (store mémoire), puis évalue
+  await req('/demo/opa', { method: 'POST', noAuth: true, body: JSON.stringify({ put: { path: 'facis/vocabulary/lakehouse/row_filters', value: DEMO_ROW_FILTERS } }) });
+  var org = orgOverride || claims.org_did || '';
+  var r = await req('/demo/opa', { method: 'POST', noAuth: true, body: JSON.stringify({ query: 'facis/lakehouse/row_filter', input: { roles: claims.roles||[], org_did: org, layer: 'gold', table: 'net_grid_hourly' } }) });
+  show('opa', 'facis/lakehouse/row_filter org_did=' + org + ' → HTTP ' + r.status + '\\n' + JSON.stringify(r.body && r.body.result, null, 1), r.body && r.body.result && r.body.result.allow ? 'ok' : 'ko');
+}
+async function opaApisix() {
+  var r = await req('/demo/opa', { method: 'POST', noAuth: true, body: JSON.stringify({
+    query: 'facis/apisix/result',
+    input: { request: { uri: '/lakehouse/data/dataset:facis:net-grid-hourly?x=1', method: 'GET', headers: { authorization: 'Bearer ' + (token || '') } } }
+  })});
+  show('opa', 'facis/apisix/result (route /lakehouse/data/dataset:facis:net-grid-hourly) → HTTP ' + r.status + '\\n' + JSON.stringify(r.body && r.body.result, null, 1), r.body && r.body.result && r.body.result.allow ? 'ok' : 'ko');
+}
+async function pollEvents() {
+  try { var r = await req('/demo/events', { noAuth: true }); show('events', r.body.events.join('\\n')); } catch (e) {}
+  setTimeout(pollEvents, 1000);
+}
+pollEvents();
+</script></body></html>`;
+
 const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const path = url.pathname;
@@ -130,6 +316,47 @@ const server = http.createServer(async (req, res) => {
     try {
         if (req.method === "GET" && path === "/api/v1/health") {
             return send(res, 200, { status: "ok", service: "ai-insight-service (local mock)" });
+        }
+        if (path === "/demo") {
+            res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+            return res.end(DEMO_HTML);
+        }
+        if (req.method === "POST" && path === "/demo/login") {
+            const { role } = await readBody(req);
+            try {
+                const t = await guardLogin(String(role || "data_scientist"));
+                log("demo.login", { result: "ok", role: t.claims.roles, sub: t.claims.sub });
+                return send(res, 200, t);
+            } catch (e) {
+                log("demo.login", { result: "error", reason: String(e.message || e) });
+                return send(res, 502, { detail: String(e.message || e) });
+            }
+        }
+        if (req.method === "GET" && path === "/demo/events") {
+            return send(res, 200, { events: eventLog.slice(-60) });
+        }
+        if (req.method === "POST" && path === "/demo/opa") {
+            const { query, input, put } = await readBody(req);
+            try {
+                // demo-only: PUT a document into the local OPA store (e.g. a row
+                // filter example — the shipped vocabulary keeps row_filters empty
+                // pending TC-GOV-001) before evaluating
+                if (put && put.path) {
+                    const pr = await fetch(OPA_URL + "/v1/data/" + put.path, {
+                        method: "PUT",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify(put.value),
+                    });
+                    if (!pr.ok) throw new Error("OPA PUT HTTP " + pr.status);
+                    log("demo.opa_put", { path: put.path });
+                }
+                const d = await opaEval(query, input);
+                const obj = d && typeof d === "object" ? d : { value: d };
+                log("ai_insight.opa_decision", { correlationId, query, result: obj.allow === false ? "denied" : "allowed", reason: obj.reason || "", predicate: obj.predicate || "", policyVersion: POLICY_VERSION, sub: "demo-panel" });
+                return send(res, 200, { result: d });
+            } catch (e) {
+                return send(res, 503, { detail: String(e.message || e) });
+            }
         }
         if (req.method === "GET" && path === "/api/v1/insights/latest") {
             const auth = await verify(req);
