@@ -21,7 +21,10 @@ const SOCKET_PATH = '/uibuilder/vendor/socket.io'  // UIBUILDER's actual mount
 const NAMESPACE   = '/aiInsight'                   // UIBUILDER instance namespace
 const TIMEOUT_MS = Number(process.env.SMOKE_TIMEOUT_MS || 8000)
 
-const ADMIN_TOKEN = process.env.FACIS_ADMIN_TOKEN || ''  // optional; admin actions skipped if absent
+// Every action but ping needs a token of the configured issuer. An administrator's
+// also covers the admin actions, skipped otherwise.
+const ADMIN_TOKEN = process.env.FACIS_ADMIN_TOKEN || ''
+const TOKEN = ADMIN_TOKEN || process.env.FACIS_TOKEN || ''
 
 // Each test: action, payload, assertion on the result. assertion returns null
 // for pass, or a string error message.
@@ -69,9 +72,9 @@ const TESTS = [
 
 if (ADMIN_TOKEN) {
   TESTS.push(
-    { action: 'admin.users',  payload: { authToken: ADMIN_TOKEN }, assert: (r) => r.ok && Array.isArray(r.data?.users) ? null : 'users not an array' },
-    { action: 'admin.roles',  payload: { authToken: ADMIN_TOKEN }, assert: (r) => r.ok && Array.isArray(r.data?.roles) ? null : 'roles not an array' },
-    { action: 'admin.access', payload: { authToken: ADMIN_TOKEN }, assert: (r) => r.ok && Array.isArray(r.data?.events) ? null : 'events not an array' },
+    { action: 'admin.users',  payload: {}, assert: (r) => r.ok && Array.isArray(r.data?.users) ? null : 'users not an array' },
+    { action: 'admin.roles',  payload: {}, assert: (r) => r.ok && Array.isArray(r.data?.roles) ? null : 'roles not an array' },
+    { action: 'admin.access', payload: {}, assert: (r) => r.ok && Array.isArray(r.data?.events) ? null : 'events not an array' },
   )
 } else {
   console.error('[smoke-actions] FACIS_ADMIN_TOKEN not set; skipping admin.* tests')
@@ -124,7 +127,7 @@ async function main() {
       const timer = setTimeout(() => { pending.delete(requestId); reject(new Error('timeout')) }, TIMEOUT_MS)
       pending.set(requestId, { resolve, reject, timer })
       socket.emit('uiBuilderClient', {
-        type: 'command', action, requestId, payload,
+        type: 'command', action, requestId, payload, token: TOKEN || undefined,
         meta: { clientTs: Date.now(), source: 'smoke-actions' },
       })
     })

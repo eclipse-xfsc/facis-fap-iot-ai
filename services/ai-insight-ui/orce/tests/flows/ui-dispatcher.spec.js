@@ -1,0 +1,162 @@
+/* eslint-disable */
+//
+// ui-dispatcher.spec.js — the dispatcher's token check and what depends on it,
+// with the real node bodies (the DSP connector's run-node.js harness) and a real
+// JWKS endpoint: no action but ping without a verified token, no SQL from the
+// client, the administrator role for the administration, and answers sent to
+// the socket that asked.
+//
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const http = require('node:http');
+const path = require('node:path');
+const { runNode } = require('../../../../dsp-connector/orce/tests/harness/run-node.js');
+
+const TAB = (f) => path.join(__dirname, '../../../flows/tabs', f);
+const DISPATCHER = TAB('0-Dispatcher.json');
+const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const other = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+const jwks = { keys: [Object.assign(rsa.publicKey.export({ format: 'jwk' }), { kid: 'r' }), Object.assign(ec.publicKey.export({ format: 'jwk' }), { kid: 'e' })] };
+let server, ENV, fetches = 0, up = true;
+test.before(async () => {
+    server = http.createServer((q, r) => { fetches++; r.statusCode = up ? 200 : 500; r.end(JSON.stringify(jwks)); });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    ENV = { AI_INSIGHT_AUTH__ISSUER: 'https://login.example.org/', AI_INSIGHT_AUTH__JWKS_URL: 'http://127.0.0.1:' + server.address().port + '/jwks',
+        AI_INSIGHT_AUTH__AUDIENCE: 'facis-ai-insight' };
+});
+test.after(() => server.close());
+
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+function token(claims, head, key) {
+    const now = Math.floor(Date.now() / 1000);
+    const input = b64(Object.assign({ alg: 'RS256', kid: 'r' }, head)) + '.' +
+        b64(Object.assign({ iss: 'https://login.example.org/', aud: ['facis-ai-insight'], sub: 'did:jwk:x', iat: now, exp: now + 300, roles: ['data_analyst'] }, claims));
+    return input + '.' + crypto.sign('sha256', Buffer.from(input), key || rsa.privateKey).toString('base64url');
+}
+const cmd = (action, t, extra) => Object.assign({ _req: { type: 'command', action, requestId: 'r1', token: t }, _socketId: 'sock' }, extra);
+async function gate(msg, env, flowCtx) {
+    const r = await runNode(DISPATCHER, 'fn_dispatcher_auth', { msg, env: Object.assign({}, ENV, env), flowCtx: flowCtx || new Map() });
+    assert.deepEqual(r.errors, []);
+    for (let i = 0; i < 100 && !r.sent.length && !r.result; i++) await new Promise((ok) => setTimeout(ok, 10));
+    const out = r.sent.length ? r.sent[0] : r.result;
+    return { pass: out[0], refused: out[1] && out[1]._result.errors.action };
+}
+
+test('wiring: validate -> verify token -> switch, refusals answered', () => {
+    const nodes = JSON.parse(require('fs').readFileSync(DISPATCHER, 'utf8'));
+    const n = (id) => nodes.find((x) => x.id === id);
+    assert.deepEqual(n('fn_dispatcher_validate').wires, [['fn_dispatcher_auth'], ['fn_build_response']]);
+    assert.deepEqual(n('fn_dispatcher_auth').wires, [['switch_dispatcher_action'], ['fn_build_response']]);
+    const intoSwitch = nodes.filter((x) => JSON.stringify(x.wires || []).includes('"switch_dispatcher_action"')).map((x) => x.id);
+    assert.deepEqual(intoSwitch, ['fn_dispatcher_auth'], 'nothing else reaches the switch');
+});
+
+test('a verified token passes (RSA and EC keys) and gives the caller', async () => {
+    const a = await gate(cmd('alerts.list', token()));
+    assert.equal(a.pass._caller.sub, 'did:jwk:x');
+    assert.deepEqual([...a.pass._caller.roles], ['data_analyst']);
+    const input = token({}, { alg: 'ES256', kid: 'e' }).split('.').slice(0, 2).join('.');
+    const es = input + '.' + crypto.sign('sha256', Buffer.from(input), { key: ec.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+    assert.ok((await gate(cmd('alerts.list', es))).pass);
+});
+
+test('refused: no token, legacy messages, another key, issuer, audience, expired, alg tricks', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const hmac = (() => { const i = token({}, { alg: 'HS256' }).split('.').slice(0, 2).join('.'); return i + '.' + crypto.createHmac('sha256', rsa.publicKey.export({ type: 'spki', format: 'pem' })).update(i).digest('base64url'); })();
+    const cases = [[undefined, /unauthorized/], ['x', /unauthorized/], ['a.b.c', /unauthorized/], [token({}, {}, other.privateKey), /signature/], [token({ iss: 'https://evil/' }), /issuer/],
+        [token({ aud: ['another-app'] }), /audience/], [token({ aud: undefined }), /audience/], [token({ exp: now - 60 }), /^token_expired/], [token({ exp: undefined }), /^token_expired/], [token({ nbf: now + 600 }), /not yet/],
+        [token({}, { alg: 'none' }), /not supported/], [hmac, /not supported/], [token({}, { kid: 'e' }), /unknown signing key/], [token({}, { kid: 'zz' }), /unknown signing key/], [token({}, { alg: '__proto__' }), /not supported/], ['x'.repeat(20000), /malformed/]];
+    for (const [t, why] of cases) {
+        const r = await gate(cmd('analytics.overview', t));
+        assert.ok(!r.pass, String(why));
+        assert.match(r.refused, why);
+    }
+    const legacy = await gate({ _legacy: { topic: 'trino.query', payload: {} } });
+    assert.ok(!legacy.pass);
+    assert.match(legacy.refused, /token is required/);
+    const forged = await gate(cmd('admin.users', undefined, { _caller: { sub: 'x', roles: ['administrator'] } }));
+    assert.ok(!forged.pass);
+    const kept = await gate(cmd('admin.users', token(), { _caller: { sub: 'x', roles: ['administrator'] } }));
+    assert.deepEqual([...kept.pass._caller.roles], ['data_analyst'], 'what the client sent is replaced');
+});
+
+test('ping needs no token, and carries no forged caller', async () => {
+    const r = await gate(cmd('ping', undefined, { _caller: { roles: ['administrator'] } }), { AI_INSIGHT_AUTH__ISSUER: '' });
+    assert.ok(r.pass);
+    assert.equal(r.pass._caller, undefined);
+});
+
+test('unconfigured or issuer unreachable: fails closed; the local opt-out only lifts the audience', async () => {
+    for (const k of ['ISSUER', 'JWKS_URL', 'AUDIENCE']) {
+        assert.match((await gate(cmd('alerts.list', token()), { ['AI_INSIGHT_AUTH__' + k]: '' })).refused, /not_configured/);
+    }
+    assert.ok((await gate(cmd('alerts.list', token({ aud: 'x' })), { AI_INSIGHT_AUTH__AUDIENCE: '', AI_INSIGHT_AUTH__ALLOW_ANY_AUDIENCE: 'true' })).pass);
+    up = false;
+    assert.match((await gate(cmd('alerts.list', token()))).refused, /unavailable/);
+    up = true;
+});
+
+test('the JWKS is cached, and unknown keys cannot make it refetch at will', async () => {
+    const ctx = new Map();
+    await gate(cmd('alerts.list', token()), {}, ctx);
+    const before = fetches;
+    await gate(cmd('alerts.list', token()), {}, ctx);
+    for (let i = 0; i < 5; i++) await gate(cmd('alerts.list', token({}, { kid: 'zz' })), {}, ctx);
+    assert.equal(fetches, before);
+});
+
+test('roles: the language model and the acknowledgement of alerts', async () => {
+    assert.ok((await gate(cmd('llm.freeform', token()))).pass);
+    assert.match((await gate(cmd('llm.freeform', token({ roles: ['operator'] })))).refused, /forbidden/);
+    assert.ok((await gate(cmd('alerts.acknowledge', token({ roles: ['operator'] })))).pass);
+    assert.match((await gate(cmd('alerts.acknowledge', token()))).refused, /forbidden/);
+    assert.match((await gate(cmd('alerts.acknowledge', token({ roles: 'administrator' })))).refused, /forbidden/);
+});
+
+const ADMIN = path.join(__dirname, '../../flows/admin.json');
+test('administration: the administrator role of the verified caller, before anything else', async () => {
+    for (const c of [undefined, {}, { roles: ['operator'] }, { roles: 'administrator' }]) {
+        const r = await runNode(ADMIN, 'fn_admin_route', { msg: { _req: { action: 'admin.users' }, _caller: c }, env: { KEYCLOAK_ADMIN_USER: 'u', KEYCLOAK_ADMIN_PASSWORD: 'p' } });
+        assert.match((r.result || r.sent[0])._result.errors.action, /administrator role required/);
+    }
+    const r = await runNode(ADMIN, 'fn_admin_route', { msg: { _req: { action: 'admin.users' }, _caller: { roles: ['administrator'] } }, env: {} });
+    assert.match((r.result || r.sent[0])._result.errors.system, /not configured/);
+});
+
+const TRINO = TAB('3-Trino-Query.json');
+async function sql(details, payload) {
+    const r = await runNode(TRINO, 'execute-trino-sql', { msg: { _fap: true, _socketId: 'sock', payload: payload || { access_token: 't' }, originalTrinoRequest: { recordDetails: details } }, env: {} });
+    return r.result;
+}
+test('trino.query: named queries only, no SQL and no SQL fragments from the client', async () => {
+    const ok = await sql({ queryType: 'kpi-summary', params: { start_ts: '2026-07-01T00:00:00Z', end_ts: '2026-07-02T00:00:00+02:00' } });
+    assert.match(ok[0].payload, /gold\.net_grid_hourly/);
+    for (const d of [{ queryType: 'custom', sql: 'SELECT * FROM x' }, { queryType: '__proto__' },
+        { queryType: 'kpi-summary', params: { start_ts: "2026-07-01T00:00:00Z') OR 1=1 --", end_ts: '2026-07-02T00:00:00Z' } }]) {
+        const r = await sql(d);
+        assert.equal(r[0], null, 'nothing is sent to Trino');
+        assert.equal(r[1]._result.ok, false);
+        assert.equal(r[1]._socketId, 'sock');
+    }
+    assert.equal((await sql({}, {}))[0], null, 'no token: answered, nothing sent');
+});
+test('time bounds: timestamps, or the action is refused', async () => {
+    const at = (params) => gate(cmd('llm.freeform', token(), { _req: { type: 'command', action: 'llm.freeform', requestId: 'r', token: token(), payload: { params } } }));
+    for (const p of [{}, { start_ts: '', end_ts: null }, { start_ts: '2026-07-01T00:00:00Z', end_ts: '2026-07-02T00:00:00.123+02:00' }]) assert.ok((await at(p)).pass, JSON.stringify(p));
+    for (const p of [{ start_ts: "2026-07-01T00:00:00Z') OR 1=1 --" }, { end_ts: ['2026-07-01T00:00:00Z'] }, { start_ts: 5 }, { start_ts: '2026-07-01T00:00:00Z\n' }]) {
+        assert.match((await at(p)).refused, /invalid_request/);
+    }
+});
+
+test('answers go to the socket that asked, never to everyone, whatever the subflow did', async () => {
+    const r = await gate(cmd('insight.request', token()));
+    assert.equal(r.pass._uiSocket, 'sock');
+    for (const _socketId of [undefined, 'someone-else']) {
+        const out = await runNode(DISPATCHER, 'fn_build_response', { msg: Object.assign({}, r.pass, { _socketId, _result: { ok: true, data: {} } }), env: {} });
+        assert.equal(out.result._socketId, 'sock');
+    }
+    const spoof = await gate(cmd('ping', undefined, { _uiSocket: 'someone-else' }));
+    assert.equal(spoof.pass._uiSocket, 'sock');
+});
