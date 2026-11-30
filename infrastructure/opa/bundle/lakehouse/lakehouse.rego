@@ -80,3 +80,65 @@ read := {"allow": true, "reason": sprintf("role may read %s.%s", [input.layer, i
 	role_allowed_on(input.layer, input.roles)
 	not table_allowed(input.layer, input.table, input.roles)
 } else := {"allow": false, "reason": sprintf("table %s.%s carries consumer identifiers — administrator/data_engineer only", [input.layer, input.table])}
+
+# --- row level --------------------------------------------------------------
+# Query: POST /v1/data/facis/lakehouse/row_filter
+#   {"input": {"roles": [...], "org_did": "did:web:...", "layer": "gold",
+#              "table": "net_grid_hourly"}}
+# Decision object: {"allow": bool, "reason": str, "predicate": str}. Deny by default.
+# The predicate is a SQL WHERE fragment taken ONLY from
+# data.facis.vocabulary.lakehouse.row_filters — never from the client — and is
+# meant to be applied by the data plane (Trino WHERE clause) once this decision
+# allows the read (TC-GOV-001 row/column filtering).
+
+default row_filter := {"allow": false, "reason": "deny by default", "predicate": ""}
+
+read_gate := r if {
+	r := read with input as {"roles": input.roles, "layer": input.layer, "table": input.table, "columns": object.get(input, "columns", [])}
+}
+
+# an org_did claim, when present, must be a well-formed DID before any row
+# filter can match (same rule as the read gate's row-level identity check)
+row_did_ok if {
+	object.get(input, "org_did", "") == ""
+}
+
+row_did_ok if {
+	data.facis.common.valid_did(input.org_did)
+}
+
+row_filter_entries(layer, table) := entries if {
+	key := sprintf("%s.%s", [layer, table])
+	entries := object.get(data.facis.vocabulary.lakehouse.row_filters, key, [])
+}
+
+entry_role_ok(f) if {
+	count(object.get(f, "roles", [])) == 0
+} else if {
+	some r in data.facis.common.effective_roles(input.roles)
+	r in object.get(f, "roles", [])
+}
+
+entry_org_ok(f) if {
+	object.get(f, "org_did", "") == ""
+} else if {
+	object.get(f, "org_did", "") == object.get(input, "org_did", "")
+}
+
+row_filter := {"allow": true, "reason": sprintf("row filter on %s.%s", [input.layer, input.table]), "predicate": f.predicate} if {
+	read_gate.allow
+	row_did_ok
+	some f in row_filter_entries(input.layer, input.table)
+	entry_role_ok(f)
+	entry_org_ok(f)
+} else := {"allow": true, "reason": sprintf("no row filter configured for %s.%s — full table within table policy", [input.layer, input.table]), "predicate": ""} if {
+	read_gate.allow
+	row_did_ok
+	count(row_filter_entries(input.layer, input.table)) == 0
+} else := {"allow": false, "reason": "no row-level filter matches this caller's claims", "predicate": ""} if {
+	read_gate.allow
+	row_did_ok
+	count(row_filter_entries(input.layer, input.table)) > 0
+} else := {"allow": false, "reason": "invalid org_did claim (row-level identity)", "predicate": ""} if {
+	not row_did_ok
+} else := {"allow": false, "reason": read_gate.reason, "predicate": ""}

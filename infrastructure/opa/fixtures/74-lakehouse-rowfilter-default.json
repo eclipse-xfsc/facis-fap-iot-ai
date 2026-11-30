@@ -1,0 +1,6 @@
+{
+  "name": "74-lakehouse-rowfilter-no-config",
+  "query": "facis/lakehouse/row_filter",
+  "input": {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly"},
+  "expect": "allow"
+}

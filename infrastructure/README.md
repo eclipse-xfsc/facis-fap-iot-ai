@@ -15,7 +15,9 @@ cluster needs them in addition to whatever the per-service charts deploy.
 infrastructure/
 ├── README.md                          (this file)
 ├── ingress/
-│   └── facis-ingress.yaml             nginx Ingress: /orce, /ai, /dsp, /api/v1
+│   ├── facis-ingress.yaml             nginx Ingress: /orce, /ai, /dsp, /api/v1
+│   └── facis-ingress-apisix.yaml      nginx Ingress /lakehouse -> APISIX (CR Flow D)
+├── apisix/                            Apache APISIX REST data gateway (standalone mode)
 ├── monitoring/
 │   ├── values-kube-prometheus.yaml    kube-prometheus-stack values
 │   └── alerts/

@@ -73,6 +73,43 @@
         ]
       }
     },
+    "row_filters": {},
+    "comment_row_filters": "Row-level filters per table, key \"<layer>.<table>\": a list of {\"roles\": [...], \"org_did\": \"did:web:...\" (optional), \"predicate\": \"SQL WHERE fragment, e.g. zone_id = 'north'\"}. An empty list means table-level access only (no row filtering). Entries are matched against the caller's VERIFIED claims (roles, org_did); the predicate is applied by the data plane (Trino WHERE), never taken from the client. Populated per the CR acceptance criterion TC-GOV-001 (row/column filtering matches role) once the Principal provides the role->rows mapping. Example: \"gold.net_grid_hourly\": [{\"roles\": [\"data_analyst\"], \"org_did\": \"did:web:org-x.example.org\", \"predicate\": \"zone_id IN ('north','south')\"}]",
+    "assets": {
+      "dataset:facis:net-grid-hourly": {
+        "layer": "gold",
+        "table": "net_grid_hourly"
+      },
+      "dataset:facis:energy-balance-hourly": {
+        "layer": "gold",
+        "table": "energy_balance_hourly"
+      },
+      "dataset:facis:anomaly-candidates": {
+        "layer": "gold",
+        "table": "anomaly_candidates"
+      },
+      "dataset:facis:event-impact-daily": {
+        "layer": "gold",
+        "table": "event_impact_daily"
+      },
+      "dataset:facis:weather-hourly": {
+        "layer": "gold",
+        "table": "weather_hourly"
+      },
+      "dataset:facis:streetlight-zone-hourly": {
+        "layer": "gold",
+        "table": "streetlight_zone_hourly"
+      },
+      "dataset:facis:modbus-ingest-raw": {
+        "layer": "bronze",
+        "table": "modbus_ingest_raw"
+      },
+      "dataset:facis:opcua-ingest-raw": {
+        "layer": "bronze",
+        "table": "opcua_ingest_raw"
+      }
+    },
+    "comment_assets": "DSP asset id -> {layer, table} for the APISIX /lakehouse/data/<assetId> route. Mirrors services/dsp-connector/orce/config/datasets.json (metadata.schema/table); an asset missing here is denied by facis.apisix.",
     "comment_columns": "consumer-level identifiers hidden from everyone but administrator/data_engineer (check the table names against the deployed lakehouse tables)"
   },
   "participant": {
