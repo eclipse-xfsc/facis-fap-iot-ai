@@ -24,7 +24,7 @@ Trust boundaries:
 
 - **TB1, Internet to the federation services:** only the public routes (OpenID4VCI, `did:web`, well-known documents, status list).
 - **TB2, Internet to the FAP:** the DSP endpoints, where every request carries a verified presentation (F4), and the web applications, behind the guard (F3).
-- **TB3, the IoT & AI services to their own wallet's internal APIs:** the connector and the guard call their tenant's retrieval, storage, crypto provider and verifier, nothing of the federation's. These APIs don't authenticate callers, so default-deny network policies are the control.
+- **TB3, the IoT & AI services to their own wallet's internal APIs:** the connector and the guard call their tenant's retrieval, storage, crypto provider and verifier, nothing of the federation's. These APIs don't authenticate callers, so default-deny network policies in the wallet's namespace are the control; they belong to the W-Stack's deployment.
 
 ## F0. Deployment with the Builder nodes
 
@@ -174,7 +174,7 @@ Editable source: [`diagrams/sequences/f3-wallet-login.txt`](diagrams/sequences/f
 
 ## F4. DSP inbound check
 
-A counterparty's DSP request carries an SD-JWT VC presentation of its participant credential. The connector checks it, fails closed, logs the result, and asks the policy engine before any agreement or transfer. It checks the key binding itself; its own tenant's crypto provider checks the issuer's signature.
+A counterparty's DSP request carries an SD-JWT VC presentation of its participant credential. The connector checks it, fails closed, logs the result, and asks the policy engine before any agreement; a transfer must name the dataset of the agreement. It checks the key binding itself; its own tenant's crypto provider checks the issuer's signature.
 
 ```mermaid
 sequenceDiagram

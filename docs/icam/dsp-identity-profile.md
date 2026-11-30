@@ -95,16 +95,41 @@ check refuses, and every decision is logged with a correlation id (`X-Correlatio
 | `cnf.jwk` is a key of the `sub` DID document: the presenter is that participant | `holder_binding_failed` |
 
 A nonce is spent only once all the checks have passed, so a refused token can't consume a real one.
+Meanwhile it's reserved for its holder key, so a concurrent copy is refused (`replay_detected`).
+Before any signature is checked, a token is refused when it's over 64 KiB, has over 64 disclosures,
+refers to a disclosure twice (which SD-JWT forbids) or nests over 32 levels.
+
+**Bit order of the status list.** The format reads entries from the least significant bit; the
+W-Stack's status service fills them from the most significant one. `DSP_STATUS_LIST_BIT_ORDER` (chart:
+`dsp.iam.statusListBitOrder`) is `msb` by default, for the W-Stack, and `lsb` for an issuer that
+follows the format. The wrong order reads another credential's status, so check it with a revoked
+credential.
+
 DID documents are cached for `DSP_IAM_DID_CACHE_TTL_SECONDS` (300 s by default). On success the
 counterparty's identity is `{did: sub, roles: participantRoles, issuer, legalName}`.
 
 ## Negotiation
 
-A negotiation request is stored as `REQUESTED`. The connector asks the policy engine
-(`OCM_POLICY_URL`, the bundle in [`infrastructure/opa/bundle`](../../infrastructure/opa/README.md))
-for `facis/negotiation/permit` with the verified identity and the offer. It is `FINALIZED` with an
+`POST /dsp/negotiations` takes `offerId`, `counterparty` and `purpose` (one of the policy vocabulary's
+purposes, required by the policy). The offer must be in the connector's catalogue, and the agreement
+is for the dataset the catalogue publishes it for; a `dataset` in the request must be that one.
+
+The request is stored as `REQUESTED`. The connector asks the policy engine (`OCM_POLICY_URL`, the
+bundle in [`infrastructure/opa/bundle`](../../infrastructure/opa/README.md)) for
+`facis/negotiation/permit` with the verified identity and the offer. It is `FINALIZED` with an
 agreement when allowed, `TERMINATED` with the reason when denied, and stays `REQUESTED` (502) when
-the policy engine doesn't answer.
+the policy engine doesn't answer. Reading and terminating a negotiation also need a presentation, and
+answer only its counterparty; a `FINALIZED` or `TERMINATED` one can't be terminated. A transfer must
+name the dataset of its agreement (`agreement_asset_mismatch` otherwise).
+
+**To deploy:** the chart deploys no policy engine. Run one with the bundle (the guard's serves it
+too), and set `dsp.iam.policyUrl` to its base URL. The bundle's data lists the negotiable offers and
+their datasets (`infrastructure/opa/bundle/facis/vocabulary/data.json`, `catalogue.offers`), the same as
+`services/dsp-connector/orce/config/datasets.json` (a test compares them). An offer the connector
+derives from a new lakehouse table is denied until it's added there.
+
+`POST /dsp/ingest` is an operator action: it needs the connector's admin token (`DSP_ADMIN_TOKEN`), not
+a participant's presentation. The presentation it sends is addressed to the URL it calls.
 
 ## Settings
 
@@ -120,5 +145,11 @@ chart's `values.yaml` (`dsp.iam.*`).
 - DSP has no challenge step, so the nonce is the presenter's. Replay protection rests on the short
   key-binding lifetime and the provider's nonce cache, which lives in one ORCE instance (the
   connector runs one replica).
+- The policy engine is asked before an agreement, not again at each transfer: the transfer checks that
+  the agreement is final, held by the caller and for that dataset.
+- The connector calls its wallet's services (crypto provider, storage, retrieval) without
+  authentication, as they offer none. The deployment must restrict who reaches them with network
+  policies in the wallet's namespace: whoever can reach the crypto provider can sign as the
+  participant. Those policies belong to the W-Stack's deployment; this chart has none.
 - The local check uses one W-Stack tenant as both issuer and participant. A deployment has
   separate ones.
