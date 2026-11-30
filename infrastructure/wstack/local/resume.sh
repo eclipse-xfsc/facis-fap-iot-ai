@@ -195,20 +195,33 @@ failing_deployments() {
         "${K[@]}" -n "${ns}" get rs "${rs}" -o jsonpath='{.metadata.namespace}{" "}{.metadata.ownerReferences[0].name}{"\n"}' 2>/dev/null
     done | sort -u
 }
+restart_by_delete() {
+    local sel
+    sel="$("${K[@]}" -n "$1" get deploy "$2" -o json | jq -r '.spec.selector.matchLabels | to_entries | map("\(.key)=\(.value)") | join(",")')"
+    [ -n "${sel}" ] && "${K[@]}" -n "$1" delete pod -l "${sel}" --wait=false >/dev/null
+}
 restart_all() { # lines "namespace deployment"
     local ns deploy
     while read -r ns deploy; do
-        "${K[@]}" -n "${ns}" rollout restart "deploy/${deploy}" >/dev/null; did "restarted ${ns}/${deploy}"
+        # kubectl refuses to restart a Deployment whose chart renders an
+        # imagePullSecrets entry without a name (dummy content signer): delete its pods instead
+        if "${K[@]}" -n "${ns}" rollout restart "deploy/${deploy}" >/dev/null 2>&1; then
+            did "restarted ${ns}/${deploy}"
+        elif restart_by_delete "${ns}" "${deploy}"; then
+            did "restarted ${ns}/${deploy} (pods deleted)"
+        else
+            problem "${ns}/${deploy} could not be restarted"
+        fi
     done <<<"$1"
     while read -r ns deploy; do
         "${K[@]}" -n "${ns}" rollout status "deploy/${deploy}" --timeout="${TIMEOUT}s" >/dev/null \
-            || { echo "FAIL: ${ns}/${deploy} did not become available: kubectl -n ${ns} logs deploy/${deploy}" >&2; exit 1; }
+            || problem "${ns}/${deploy} did not become available: kubectl -n ${ns} logs deploy/${deploy}"
     done <<<"$1"
 }
 failing="$(failing_deployments)"
 if [ -z "${failing}" ]; then echo "  none"
 elif [ "${CHECK}" = 1 ]; then todo "would restart:"; echo "${failing}" | sed 's/^/       /'
-else restart_all "${failing}"; did "all available"
+else restart_all "${failing}"
 fi
 
 # --- 5. NATS clients without a connection ---------------------------------------
@@ -235,8 +248,8 @@ elif [ "${CHECK}" = 1 ]; then todo "would restart (no NATS connection):"; echo "
 else
     restart_all "${orphans}"; sleep 5
     left="$(nats_orphans)"
-    [ -z "${left}" ] || { echo "FAIL: still no NATS connection after a restart:" >&2; echo "${left}" >&2; exit 1; }
-    did "all NATS clients connected"
+    if [ -z "${left}" ]; then did "all NATS clients connected"
+    else problem "still no NATS connection after a restart: $(tr '\n' ' ' <<<"${left}")"; fi
 fi
 
 # --- 6. tenant registrations -----------------------------------------------------
@@ -245,6 +258,8 @@ if [ "${CHECK}" = 1 ]; then
     echo "  skipped in --check (runs the registration job)"
 else
     register_tenant
+    echo "== 7. verification"
+    verify_wstack || exit 1
 fi
 
 echo

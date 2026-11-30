@@ -27,7 +27,7 @@
 #                 prepares the patched chart copies in WSTACK_STATE_DIR)
 # Settings: settings.example.env. Without WSTACK_ZONE, the cluster is created
 #           first and the zone is <node address>.sslip.io (kept in WSTACK_STATE_DIR).
-# Needs: docker, kind, kubectl, helm (3.8+ or 4), jq, curl, openssl, python3;
+# Needs: docker, kind, kubectl, helm 4, jq, curl, openssl, python3;
 #        about 10 GiB of memory for the node; fs.inotify.max_user_instances
 #        of 1024 or more (see README.md).
 set -Eeuo pipefail
@@ -42,6 +42,10 @@ case "${1:-}" in
     *) echo "FAIL: unknown argument '${1}' (expected nothing or --check)" >&2; exit 2 ;;
 esac
 require_settings || exit 1
+case "$(helm version --template '{{.Version}}' 2>/dev/null)" in
+    v4.*) ;;
+    *) echo "FAIL: helm 4 is required (--wait=hookOnly); found: $(helm version --short 2>/dev/null || echo none)" >&2; exit 1 ;;
+esac
 
 # --- pinned dependencies of the cluster ---------------------------------------
 # The Calico manifest is pinned by URL and SHA256 (the apply fails closed on a
@@ -385,7 +389,7 @@ print(json.dumps({"spec": {"template": {"spec": {
                    for n in sys.argv[1:]]}}}}))
 PYEOF
         "${K[@]}" -n "${TENANT_NS}" patch deploy "${d}" --type strategic --patch-file "${WSTACK_STATE_DIR}/ca-patch.json" >/dev/null \
-            || echo "  WARN: CA bundle not mounted in ${d}" >&2
+            || problem "CA bundle not mounted in ${d}"
         [ "${before}" = "${after}" ] || "${K[@]}" -n "${TENANT_NS}" rollout restart deploy "${d}" >/dev/null 2>&1 || true
     done
     # Java truststore (PKCS12, made with keytool in a JDK container) and the Node driver's CA
@@ -399,9 +403,9 @@ PYEOF
             \"containers\":[{\"name\":\"uni-resolver-web\",
               \"env\":[{\"name\":\"JAVA_TOOL_OPTIONS\",\"value\":\"-Djavax.net.ssl.trustStore=/etc/local-cacerts/cacerts.p12 -Djavax.net.ssl.trustStorePassword=${storepass} -Djavax.net.ssl.trustStoreType=PKCS12\"}],
               \"volumeMounts\":[{\"name\":\"local-cacerts\",\"mountPath\":\"/etc/local-cacerts\"}]}]}}}}" >/dev/null \
-            || echo "  WARN: truststore not mounted in universal-resolver" >&2
+            || problem "truststore not mounted in universal-resolver"
     else
-        echo "  WARN: keytool (eclipse-temurin:21-jdk) failed: the universal resolver will not trust the local CA" >&2
+        problem "keytool (eclipse-temurin:21-jdk) failed: the universal resolver will not trust the local CA"
     fi
     "${K[@]}" -n "${NS_INFRA}" create configmap wstack-local-ca-only --from-file=ca.crt="${CA_DIR}/ca.crt" \
         --dry-run=client -o yaml | "${K[@]}" apply -f - >/dev/null
@@ -409,14 +413,14 @@ PYEOF
         "volumes":[{"name":"local-ca-only","configMap":{"name":"wstack-local-ca-only"}}],
         "containers":[{"name":"uport-resolver","env":[{"name":"NODE_EXTRA_CA_CERTS","value":"/etc/local-ca/ca.crt"}],
           "volumeMounts":[{"name":"local-ca-only","mountPath":"/etc/local-ca"}]}]}}}}' >/dev/null 2>&1 \
-        || echo "  WARN: CA not mounted in universal-resolver-uport-driver" >&2
+        || problem "CA not mounted in universal-resolver-uport-driver"
     for d in ${CA_DEPLOYMENTS}; do
         "${K[@]}" -n "${TENANT_NS}" get deploy "${d}" >/dev/null 2>&1 || continue
         "${K[@]}" -n "${TENANT_NS}" rollout status deploy "${d}" --timeout="${WSTACK_TIMEOUT}s" >/dev/null \
-            || echo "  WARN: ${d} not available after ${WSTACK_TIMEOUT}s" >&2
+            || problem "${d} not available after ${WSTACK_TIMEOUT}s"
     done
     "${K[@]}" -n "${NS_INFRA}" rollout status deploy/universal-resolver deploy/universal-resolver-uport-driver \
-        --timeout="${WSTACK_TIMEOUT}s" >/dev/null || echo "  WARN: universal resolver not available" >&2
+        --timeout="${WSTACK_TIMEOUT}s" >/dev/null || problem "universal resolver not available"
     did "local CA trusted by the W-Stack services"
 }
 # The verifier's presentation profile for interactive (wallet) logins. Created
@@ -439,7 +443,7 @@ verifier_profile() {
           | curl -s --max-time 15 -X PUT -H "x-groupid: ${TENANT_GROUP}" -H 'Content-Type: application/json' \
                 --data @- -o /dev/null -w '%{http_code}' "${url}" | grep -q '^2' \
           && did "verifier/human profile created (example policy)" \
-          || echo "  WARN: the verifier did not accept the verifier/human profile" >&2
+          || problem "the verifier did not accept the verifier/human profile"
     fi
     kill "${pf}" 2>/dev/null || true
 }
@@ -494,6 +498,7 @@ plan+=("local CA trusted by the W-Stack services|ca_bundles")
 plan+=("verifier presentation profile for wallet logins|verifier_profile")
 plan+=("network policies of this repository (when present)|apply_network_policies")
 plan+=("new pods start (Calico), tenant registrations|health_gate && register_tenant")
+plan+=("verification: workloads, did.json, tenant registered|verify_wstack")
 
 # --- the zone, when not set: from the node's address ------------------------
 if [ -z "${WSTACK_ZONE}" ]; then
@@ -520,6 +525,10 @@ if [ "${MODE}" = check ]; then
     if docker inspect "${WSTACK_NODE}" >/dev/null 2>&1; then check_node_ip || rc=1; else echo "  node ${WSTACK_NODE} not created yet"; fi
     echo "tenant ${TENANT} (${TENANT_DID}), namespace ${TENANT_NS}, group ${TENANT_GROUP}, key ${TENANT_KEY}"
     echo "state ${WSTACK_STATE_DIR}; deployment clone ${DEPLOYMENT_DIR}"
+    case "$(docker version --format '{{.Server.Arch}}' 2>/dev/null)" in
+        amd64) ;;
+        *) echo "  WARN: the Docker engine is not amd64; some W-Stack images exist for amd64 only (README.md, Apple silicon)" >&2 ;;
+    esac
     if [ -d "${DEPLOYMENT_DIR}" ]; then
         deployment_pin_check || rc=1
         prepare_appns_chart || rc=1

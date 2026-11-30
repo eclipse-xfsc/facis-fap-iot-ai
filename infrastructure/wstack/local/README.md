@@ -18,11 +18,18 @@ All paths below are from the repository root.
 
 | What | Why |
 |---|---|
-| Docker Engine 20.10+, kind 0.20+, kubectl, helm 3.8+ or 4, jq, curl, openssl, python3 | the scripts |
+| Docker Engine 20.10+, kind 0.20+, kubectl, helm 4, jq, curl, openssl, python3 | the scripts |
 | About 10 GiB of free memory | the node runs some 25 containers, Cassandra and Postgres among them |
 | `fs.inotify.max_user_instances` ≥ 1024 | with the default 128 the containers run out of inotify instances and fail at random: `sudo sysctl fs.inotify.max_user_instances=1024` (persist it in `/etc/sysctl.d/`) |
 | A clone of `eclipse-xfsc/deployment` at the pinned commit | the charts |
 | Internet access | images from the public XFSC registry and Docker Hub, chart dependencies, the Calico manifest |
+
+**Apple silicon (arm64).** Five of the W-Stack's images exist for amd64 only: the issuance service,
+the status list service, the pre-authorization bridge, the dummy content signer and the universal
+resolver's transmute driver. On an arm64 machine their pods don't start by themselves. What works
+locally is to load each image into the node by the digest of its amd64 manifest and set its pull
+policy to `IfNotPresent`: it then runs under emulation. `up.sh --check` warns when the Docker engine
+isn't amd64.
 
 The `deployment` clone goes next to this repository by default (`DEPLOYMENT_DIR` to change it),
 checked out at the commit on the first line of the lock file:
@@ -85,6 +92,10 @@ Every step is idempotent: re-run it after a failure. It installs, in order:
    - the verifier's presentation profile for wallet logins;
    - the tenant registrations.
 
+It ends with a verification, and fails if it doesn't pass: every Deployment and StatefulSet is
+available, the tenant's `did.json` is served, the issuer publishes its credential type (so the
+tenant is registered), and no earlier step reported a problem.
+
 At the end it prints the tenant's DID, the CA file (`$WSTACK_STATE_DIR/ca/ca.crt`, by default
 under `~/.local/state/facis-wstack-local/`) and the TLS secret of the tenant host
 (`wstack-local/tenant-tls`).
@@ -140,6 +151,8 @@ Each is applied by `up.sh`, and each is a fault of the pinned release, not a cho
 | The envoy gateway as a NodePort, its 443 listener pinned to `GW_NODEPORT` | The chart's cloud LoadBalancer stays pending on kind. |
 | The tenant's transit key created in OpenBao | The tenant chart's hook does not create it where the signer reads it. |
 | `tenant.group` and `openbao.transit.mountPath` set | The upstream values default the group to `demo-tenant`. |
+| The tenant's wallet routes added by the guard's level 2 (`public-routes.sh`) | `XFSC/tenant/values/tenant-ocm-wstack-values.yaml` lists the routes under `routes:`, but the tenant chart reads `ocm_issuer`, so the tenant gets the chart's default routes only. To fix upstream. |
+| `resume.sh` deletes the dummy content signer's pods when a rollout restart is refused | Its chart renders `imagePullSecrets` with an entry without a name, which `kubectl rollout restart` can fail on. To fix upstream. |
 | A `selfsigned-issuer` for the tenant's gateway certificate | The upstream values name a public ACME issuer. |
 | Tenant registrations repeated | The tenant-aware services and the dummy content signer keep registrations in memory: after a restart they answer "tenant not registered" until the tenant's cron job runs again, every 15 minutes. |
 | A CA bundle mounted as `SSL_CERT_FILE` in the W-Stack services; a truststore in the universal resolver | They fetch DID documents and status lists over HTTPS with certificates from the local CA. |
@@ -166,6 +179,7 @@ It does the following:
 5. Restarts the deployments that crash-looped meanwhile, and the services left without a NATS
    connection.
 6. Registers the tenant again.
+7. Runs the same verification as `up.sh`, and fails if it doesn't pass.
 
 **If the node's address changed** (another container on the same Docker network started first),
 `resume.sh` refuses to run: stop the other container, restart the node

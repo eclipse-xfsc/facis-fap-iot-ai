@@ -47,6 +47,9 @@ TENANT_DID="did:web:${TENANT_HOST}"
 K=(kubectl --context "${WSTACK_CONTEXT}")
 H=(helm --kube-context "${WSTACK_CONTEXT}")
 did() { echo "  -> $*"; }
+# A problem that must not stop the current step but must fail the run: see verify_wstack.
+WSTACK_PROBLEMS=()
+problem() { echo "  WARN: $*" >&2; WSTACK_PROBLEMS+=("$*"); }
 todo() { echo "  !! $* (--check: not done)"; }
 
 # require_settings: the tools (WSTACK_ZONE has a default, see ZONE_FILE).
@@ -160,11 +163,11 @@ register_tenant() {
            && "${K[@]}" -n "${TENANT_NS}" logs "job/${job}" 2>/dev/null | grep -q "registered successfully"; then
             did "tenant ${TENANT} registered on the W-Stack services"
         else
-            echo "  WARN: tenant registration job did not confirm (the cron job retries every 15 minutes)" >&2
+            problem "tenant registration job did not confirm (the cron job retries every 15 minutes)"
         fi
         "${K[@]}" -n "${TENANT_NS}" delete job "${job}" --ignore-not-found >/dev/null 2>&1 || true
     else
-        echo "  WARN: no cron job ${TENANT_NS}/${cron}: tenant not registered (TENANT_CRONJOB to name it)" >&2
+        problem "no cron job ${TENANT_NS}/${cron}: tenant not registered (TENANT_CRONJOB to name it)"
     fi
     "${K[@]}" -n "${TENANT_NS}" get svc dummycontentsigner >/dev/null 2>&1 || return 0
     "${K[@]}" -n "${TENANT_NS}" port-forward svc/dummycontentsigner "${port}:8080" >/dev/null 2>&1 & pf=$!
@@ -175,6 +178,61 @@ register_tenant() {
       | curl -s --max-time 10 -X PUT "http://127.0.0.1:${port}/internal/tenants/${TENANT}" \
             -H 'Content-Type: application/json' --data @- -o /dev/null -w '%{http_code}' \
       | grep -q '^2' && did "tenant ${TENANT} registered on the dummy content signer" \
-      || echo "  WARN: the dummy content signer did not accept the tenant" >&2
+      || problem "the dummy content signer did not accept the tenant"
     kill "${pf}" 2>/dev/null || true
+}
+
+# --- is the W-Stack usable? ------------------------------------------------------
+# with_forward <namespace> <service> <remote port> <local port> <command...>: runs
+# the command while the service answers on 127.0.0.1:<local port>. The checks go
+# through the API server, so they also work where the host cannot reach the
+# node's address (Docker Desktop).
+with_forward() {
+    local ns="$1" svc="$2" remote="$3" lport="$4" pf rc=0; shift 4
+    "${K[@]}" -n "${ns}" port-forward "svc/${svc}" "${lport}:${remote}" >/dev/null 2>&1 & pf=$!
+    for _ in $(seq 1 20); do (exec 3<>"/dev/tcp/127.0.0.1/${lport}") 2>/dev/null && break; sleep 0.5; done
+    "$@" || rc=$?
+    kill "${pf}" 2>/dev/null || true
+    wait "${pf}" 2>/dev/null || true
+    return "${rc}"
+}
+unavailable_workloads() {
+    local ns
+    for ns in "${NS_SEC}" "${NS_INFRA}" "${TENANT_NS}"; do
+        "${K[@]}" -n "${ns}" get deployments,statefulsets -o json | jq -r '.items[]
+            | (.spec.replicas // 1) as $want
+            | (if .kind == "Deployment" then (.status.availableReplicas // 0) else (.status.readyReplicas // 0) end) as $have
+            | select($have < $want) | "\(.metadata.namespace)/\(.metadata.name) (\($have)/\($want))"'
+    done
+}
+did_served() {
+    [ "$(curl -s --max-time 10 --cacert "${WSTACK_STATE_DIR}/ca/ca.crt" --connect-to "${TENANT_HOST}:443:127.0.0.1:28443" \
+            "https://${TENANT_HOST}/.well-known/did.json" | jq -r .id 2>/dev/null)" = "${TENANT_DID}" ]
+}
+issuer_vct() {
+    curl -s --max-time 10 "http://127.0.0.1:28084/v1/tenants/${TENANT}/.well-known/openid-credential-issuer" \
+        | jq -r '.credential_configurations_supported[]?.vct // empty' 2>/dev/null
+}
+# verify_wstack: fails unless the workloads are available, the tenant's did.json
+# is served, the issuer publishes its credential type, and no step reported a problem.
+verify_wstack() {
+    local left deadline=$((SECONDS + WSTACK_TIMEOUT)) want="https://${TENANT_HOST}/api/schema/" ok=0
+    while left="$(unavailable_workloads)"; [ -n "${left}" ] && [ "${SECONDS}" -lt "${deadline}" ]; do sleep 5; done
+    if [ -z "${left}" ]; then did "every workload available"
+    else problem "not available after ${WSTACK_TIMEOUT}s: $(tr '\n' ' ' <<<"${left}")"; fi
+    if with_forward ingress-nginx ingress-nginx-controller 443 28443 did_served; then did "did.json of ${TENANT_DID} served"
+    else problem "https://${TENANT_HOST}/.well-known/did.json does not serve ${TENANT_DID}"; fi
+    # registrations are published every 30 seconds
+    deadline=$((SECONDS + 120))
+    while [ "${SECONDS}" -lt "${deadline}" ]; do
+        if with_forward "${TENANT_NS}" well-known-service 8080 28084 issuer_vct | grep "^${want}" >/dev/null; then ok=1; break; fi
+        sleep 10
+    done
+    if [ "${ok}" = 1 ]; then did "tenant registered: the issuer publishes its credential type under ${want}"
+    else problem "the issuer does not publish a credential type under ${want} (tenant not registered?)"; fi
+    if [ "${#WSTACK_PROBLEMS[@]}" -gt 0 ]; then
+        echo "FAIL: the W-Stack is not usable yet:" >&2
+        printf '  - %s\n' "${WSTACK_PROBLEMS[@]}" >&2
+        return 1
+    fi
 }
