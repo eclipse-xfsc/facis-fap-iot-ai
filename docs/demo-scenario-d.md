@@ -218,6 +218,43 @@ ICAM with OCM W-Stack and PCM-Cloud.pdf` and `IoT-AI FAP Specifications.pdf`.
 | FR-IAM-008 (machine identity) | "FapServiceCredential for machine clients; static long-lived secrets MUST NOT be used for lakehouse access" | Step 7: no password/secret on the data path, only the short-lived token exchanged from the `FapServiceCredential` |
 | SRS §8.3 | "limiting prompt data volume or restricting LLM usage to approved purposes; Policy Agent evaluates usage constraints when accessing data in the data lake; rate limits per agreement" | Step 6: `limit-count` at APISIX + per-`sub\|agreement` limiter at the service; prompt volume bounded by the paginated gold fetch; purpose checked by `facis.ai_insight.allow` before any LLM call |
 
+## Local simulation (laptop demo, no Trino/LLM)
+
+`services/ai-insight-service/orce/local/mock-insight-api.js` simulates the
+ai-insight backend on `:8080` so the UI renders a real insight card locally.
+Real: bearer verification against the guard's JWKS (jose), the OPA calls
+(`facis.ai_insight.allow` + `facis.lakehouse.read`), the role/agreement/asset
+gate, the per-`sub|agreement` rate limit, and the decision log events
+(`ai_insight.auth` / `.decision` / `.opa_decision`, credential-free, correlation
+id + policy version). Mocked: Trino rows and the LLM answer (canned per type).
+
+```bash
+# from the repo root, in three terminals:
+services/guard/local/up.sh                                  # guard on http://localhost:8444
+opa run --server --addr 127.0.0.1:8181 infrastructure/opa/bundle &
+node services/ai-insight-service/orce/local/mock-insight-api.js &   # mock API on :8080
+
+cd services/ai-insight-ui/ui/app
+printf 'VITE_OIDC_ISSUER=http://localhost:8444/\nVITE_OIDC_CLIENT_ID=facis-ai-insight-ui\nVITE_OIDC_AUDIENCE=facis-ai-insight\n' > .env.local
+npm run dev                                                 # UI on http://localhost:3000
+```
+
+Then: open `http://localhost:3000/orce/aiInsight/` → guard login page →
+`services/guard/local/present.sh data_scientist` → ask a question in the AI
+Assistant → the insight renders (summary + findings + recommendations card).
+
+API-level checks against the mock (token from the guard):
+```bash
+TOK=$(services/guard/local/e2e.sh --token data_scientist | tail -1)
+curl -si -X POST http://localhost:8080/api/v1/insights/energy-summary \
+  -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
+  -H 'x-agreement-id: agreement-ui' -H 'x-asset-id: asset-ui' \
+  -d '{"start_ts":"2026-11-29T00:00:00Z","end_ts":"2026-11-30T00:00:00Z"}'
+# no token -> 401 ; role operator -> 403 ; 12 req/min -> 429 + Retry-After
+# watch the mock's stdout: ai_insight.opa_decision events (allow/deny, reason,
+# correlationId, policyVersion) — the Flow D evidence, locally.
+```
+
 ## Operational notes
 
 - The OPA gate fails closed everywhere: engine unreachable → APISIX 403/503 and
