@@ -269,6 +269,15 @@ Flow D locally, step by step:
    `ai_insight.auth` / `.decision` / `.opa_decision` event with correlationId
    and policyVersion, credential-free (Flow D step 3).
 
+The panel is also scriptable: `POST /demo/login` `{role}` mints a token
+(server-side guard login), `POST /demo/opa` `{query, input}` evaluates any OPA
+path (optional `put: {path, value}` writes a document into the local OPA
+in-memory store first — used for the row-filter example; the shipped
+vocabulary keeps `row_filters` empty pending TC-GOV-001), and
+`GET /demo/events` returns the journal. Gotcha: (re)start the local OPA
+*after* pulling the APISIX merge, otherwise `facis.apisix` and
+`facis.lakehouse.row_filter` are missing from its store.
+
 API-level checks against the mock (token from the guard):
 ```bash
 TOK=$(services/guard/local/e2e.sh --token data_scientist | tail -1)
