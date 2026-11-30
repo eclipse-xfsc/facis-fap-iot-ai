@@ -83,8 +83,23 @@ test("token prep node: without AI_INSIGHT_AUTH__ISSUER or __JWKS_URL every call 
     }
 });
 
+test("token prep node: the audience is required, except with the local opt-out", async () => {
+    const env = { AI_INSIGHT_AUTH__ISSUER: ISSUER, AI_INSIGHT_AUTH__JWKS_URL: "https://issuer.example.org/jwks" };
+    const m = (await prep(env)).find((x) => x);
+    assert.equal(m.statusCode, 503);
+    assert.match(m.payload.detail, /AI_INSIGHT_AUTH__AUDIENCE/);
+    assert.ok((await prep({ ...env, AI_INSIGHT_AUTH__ALLOW_ANY_AUDIENCE: "true" }))[1]);
+});
+
+test("token prep node: the removed off mode is a server misconfiguration (503), logged", async () => {
+    const r = await runNode(path.join(FLOWS, "ai-insight-auth.json"), "fn_auth_prep", { env: { AI_INSIGHT_AUTH__MODE: "off" }, globalCtx: new Map(), msg: { req: { headers: {} }, payload: {} } });
+    assert.equal(r.result[2].statusCode, 503);
+    assert.match(r.result[2].payload.detail, /AI_INSIGHT_AUTH__MODE=off/);
+    assert.equal(r.warnings.filter((w) => String(w).includes('"ai_insight.auth"')).length, 1);
+});
+
 test("token prep node: with both set, the JWKS is fetched from the configured URL only", async () => {
-    const out = await prep({ AI_INSIGHT_AUTH__ISSUER: ISSUER, AI_INSIGHT_AUTH__JWKS_URL: "https://issuer.example.org/.well-known/jwks.json" });
+    const out = await prep({ AI_INSIGHT_AUTH__ISSUER: ISSUER, AI_INSIGHT_AUTH__JWKS_URL: "https://issuer.example.org/.well-known/jwks.json", AI_INSIGHT_AUTH__AUDIENCE: "a" });
     assert.equal(out[1].url, "https://issuer.example.org/.well-known/jwks.json");
 });
 
@@ -123,5 +138,60 @@ for (const [file, id] of GATES) {
         const env = { AI_INSIGHT_POLICY__REQUIRED_ROLES: '["ai_insight_consumer"]' };
         assert.equal((await gate(file, id, ["ai_insight_consumer"], env)).decision, "ok");
         assert.equal((await gate(file, id, ["data_analyst"], env)).decision, "forbidden");
+    });
+}
+
+// --- verifier: refusals, and one event with the correlation id each ---------------
+
+async function verifyRaw(msg, env) {
+    const r = await runNode(path.join(FLOWS, "ai-insight-auth.json"), "fn_auth_verify", { env: env || {}, libs: { jose }, globalCtx: new Map(),
+        msg: { _authKid: KID, _authIssuer: ISSUER, _authJwks: jwks, _authOrigPayload: {}, _authCorrelationId: "corr-1", ...msg } });
+    const events = r.warnings.map((w) => { try { return JSON.parse(w); } catch (e) { return {}; } }).filter((e) => e.event === "ai_insight.auth");
+    return { m: r.sent[0], events };
+}
+const custom = (set) => set(new jose.SignJWT({ roles: ["data_analyst"] }).setProtectedHeader({ alg: "RS256", kid: KID }).setSubject("s")).sign(privateKey);
+
+test("verifier node: audience mismatch, expiry, unknown key, JWKS failure: refused, one event each", async () => {
+    const good = (t) => t.setIssuer(ISSUER).setIssuedAt().setExpirationTime("5m");
+    const cases = [
+        [{ _authToken: await custom((t) => good(t).setAudience("another")) }, 401, /aud/],
+        [{ _authToken: await custom((t) => t.setIssuer(ISSUER).setAudience("api").setExpirationTime(1000)) }, 401, /expired/],
+        [{ _authToken: await custom((t) => good(t).setAudience("api")), _authKid: "zz" }, 401, /unknown signing key/],
+        [{ _authToken: "x.y.z", _authJwksFetched: true, statusCode: 500, payload: "down" }, 503, /JWKS/],
+    ];
+    for (const [msg, status, why] of cases) {
+        const { m, events } = await verifyRaw(msg, { AI_INSIGHT_AUTH__AUDIENCE: "api" });
+        assert.equal(m.statusCode, status, String(why));
+        assert.match(m.payload.detail, why);
+        assert.equal(m.authRejected, true);
+        assert.equal(events.length, 1, String(why));
+        assert.equal(events[0].result, "rejected");
+        assert.equal(events[0].correlationId, "corr-1");
+    }
+});
+
+test("verifier node: accepted is 'authenticated', and the correlation id stays for the gate", async () => {
+    const t = await custom((x) => x.setIssuer(ISSUER).setIssuedAt().setExpirationTime("5m").setAudience("api"));
+    const { m, events } = await verifyRaw({ _authToken: t }, { AI_INSIGHT_AUTH__AUDIENCE: "api" });
+    assert.equal(m.authRejected, false);
+    assert.deepEqual(events.map((e) => [e.result, e.sub, e.correlationId]), [["authenticated", "s", "corr-1"]]);
+    assert.equal(m._authCorrelationId, "corr-1");
+    assert.ok(!JSON.stringify(events).includes(t), "never the token");
+});
+
+for (const [file, id] of GATES) {
+    test(`role gate ${id}: logs its decision once, with the correlation id; nothing when already rejected`, async () => {
+        const run = async (over) => {
+            const r = await runNode(path.join(FLOWS, file), id, { env: { AI_INSIGHT_RATE_LIMIT__ENABLED: "false" }, globalCtx: new Map(),
+                msg: { req: { headers: { ...SCOPE }, query: {}, params: {} }, headers: { ...SCOPE }, payload: {}, _authCorrelationId: "corr-2", authRejected: false, ...over } });
+            return r.warnings.map((w) => { try { return JSON.parse(w); } catch (e) { return {}; } }).filter((e) => e.event === "ai_insight.decision");
+        };
+        const [yes, ...more] = await run({ identity: { sub: "s", roles: ["data_analyst"] } });
+        assert.equal(more.length, 0);
+        assert.deepEqual([yes.result, yes.correlationId, yes.sub], ["allowed", "corr-2", "s"]);
+        const [no] = await run({ identity: { sub: "s", roles: ["operator"] } });
+        assert.equal(no.result, "denied");
+        assert.match(no.code, /required roles/);
+        assert.deepEqual(await run({ authRejected: true, identity: null, statusCode: 401, payload: { detail: "x" } }), []);
     });
 }

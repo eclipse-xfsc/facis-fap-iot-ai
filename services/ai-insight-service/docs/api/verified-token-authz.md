@@ -43,10 +43,11 @@ and `GET /api/ai/outputs/{output_id}` (previously unauthenticated).
 
 | Env var | Default | Purpose |
 |---|---|---|
-| `AI_INSIGHT_AUTH__MODE` | `verified` | the only mode: `off` (the former header-trust mode) fails closed with `401 mode_removed` |
+| `AI_INSIGHT_AUTH__MODE` | `verified` | the only mode: `off` (the former header-trust mode) fails closed: every call answers 503 until it's removed |
 | `AI_INSIGHT_AUTH__ISSUER` | **required** | Expected `iss`: the guard's `<publicUrl>/` (or another issuer, such as a Keycloak realm URL) |
 | `AI_INSIGHT_AUTH__JWKS_URL` | **required** | Key material: the guard's `<publicUrl>/.well-known/jwks.json` (a Keycloak realm's is `<realm URL>/protocol/openid-connect/certs`). Without the issuer or the JWKS URL every call answers 503 |
-| `AI_INSIGHT_AUTH__AUDIENCE` | unset (local only) | `aud` check. **Required outside local dev**: without it, any access token of the issuer is accepted regardless of the client it was minted for (cross-client replay). Set it to the AI Insight client id (with a Keycloak issuer, through an audience mapper) |
+| `AI_INSIGHT_AUTH__AUDIENCE` | **required** | `aud` check: a token the issuer minted for another application is refused. Set it to the AI Insight audience (`facis-ai-insight` with the guard; with a Keycloak issuer, through an audience mapper). Without it every call answers 503 |
+| `AI_INSIGHT_AUTH__ALLOW_ANY_AUDIENCE` | `false` | Local development only: `true` lets `AI_INSIGHT_AUTH__AUDIENCE` be unset |
 | `AI_INSIGHT_AUTH__JWKS_TTL_SECONDS` | `300` | JWKS cache TTL |
 | `AI_INSIGHT_AUTH__ROLES_CLAIM` | `roles` | Dot path of the roles claim in the verified token: `roles` for the guard's tokens; `realm_access.roles` for a Keycloak issuer |
 | `AI_INSIGHT_POLICY__REQUIRED_ROLES` | `["administrator","data_scientist","data_analyst"]` | At least one of these roles is required (the AI Insight roles of the credential schemas) |
@@ -60,6 +61,21 @@ clients/service accounts; with the guard, the role comes from the role credentia
 **Upgrading from the Keycloak defaults.** Until this change the issuer and the JWKS URL defaulted to the Keycloak realm (`FACIS_KEYCLOAK_URL` and its `/protocol/openid-connect/certs`), the roles claim to `realm_access.roles` and the required role to `ai_insight_consumer`. Before deploying, set `AI_INSIGHT_AUTH__ISSUER` and `AI_INSIGHT_AUTH__JWKS_URL`: with the guard, its issuer and JWKS (and keep the default roles claim); to stay on a Keycloak realm for now, its URL and certs, plus `AI_INSIGHT_AUTH__ROLES_CLAIM=realm_access.roles`.
 
 **Upgrading from the former default role.** Until this change the default required role was `ai_insight_consumer`, a realm role. Before deploying, give the users and service accounts one of `administrator`, `data_scientist` or `data_analyst` at the token issuer (with Keycloak: create the realm roles and assign them), or keep the former behaviour for now with `AI_INSIGHT_POLICY__REQUIRED_ROLES='["ai_insight_consumer"]'` on the ORCE pod. Otherwise every insight request answers 403.
+
+**Upgrading from the header-trust mode.** Earlier releases told operators to set `AI_INSIGHT_AUTH__MODE=off` in `facis-ai-insight-secrets`. Remove that key (or set `verified`) before deploying: the mode no longer exists and every call answers 503 until it is gone. Set `AI_INSIGHT_AUTH__AUDIENCE` too: it is now required.
+
+## Events
+
+One `ai_insight.auth` event per call (`authenticated` or `rejected`, every early exit included), then one
+`ai_insight.decision` event from the endpoint's gate (`allowed` or `denied`), with the same
+`correlationId` (the `X-Correlation-Id` response header). Never the token.
+
+## Interim authorization rule
+
+The service decides on the token's roles only. The policy engine's `facis/ai_insight/allow`, which also
+looks at `org_did` and `purpose`, is not called yet: a `data_analyst` whose purposes don't include
+`ai_insight` is let through here, while that policy would deny it. Calling the policy engine is
+deferred to the change that wires it into the IoT & AI services.
 
 ## Live-session evidence (QA tests 14 / 15 / 29)
 

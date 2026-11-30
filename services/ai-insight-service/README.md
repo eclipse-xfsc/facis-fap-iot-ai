@@ -59,7 +59,7 @@ identity derives exclusively from the cryptographically verified JWT
 (`AI_INSIGHT_AUTH__MODE=verified`, the default; `AI_INSIGHT_AUTH__ISSUER` +
 `AI_INSIGHT_AUTH__JWKS_URL`). The legacy header-trust mode (setting
 `AI_INSIGHT_AUTH__MODE` to `off`) was **removed from the code** — doing so now
-fails closed with `401 mode_removed` instead of trusting client headers. A
+fails closed (503) instead of trusting client headers. A
 forged roles header grants nothing.
 
 > Note: `docs/guides/*` and `docs/deployment/*` still describe the old Python
