@@ -14,7 +14,9 @@
 //   returns {id, offer, qr, configuration, title}; GET /offers the recent ones and
 //   what became of them; GET / a page that does both (ui.sh opens it on
 //   localhost); GET /api/schema/<type> the SD-JWT VC type metadata; GET /types;
-//   GET /healthz. No authentication: whoever reaches it issues credentials, so it
+//   GET /healthz. GET /wallet/issuer-metadata, GET /wallet/oauth-metadata and POST
+//   /wallet/token: the W-Stack's own answers, corrected where strict wallets
+//   refuse them (see strictIssuerMetadata below). No authentication: whoever reaches it issues credentials, so it
 //   is only ever port-forwarded.
 // Node.js 18+, no dependencies.
 'use strict';
@@ -30,6 +32,8 @@ const GROUP = process.env.GROUP || 'default';
 const ORIGIN = String(process.env.ORIGIN || '').replace(/\/+$/, '');   // https://<tenant host>
 const NATS = new URL(process.env.NATS_URL || 'nats://nats.infrastructure.svc.cluster.local:4222');
 const SIGNER = process.env.SIGNER_CREDENTIAL_URL || 'http://signer.ocm-wstack.svc.cluster.local:8080/v1/credential';
+const WELL_KNOWN = process.env.WELL_KNOWN_URL || 'http://well-known-service.ocm-wstack.svc.cluster.local:8080';
+const BRIDGE = process.env.BRIDGE_URL || 'http://pre-authorization-bridge-service.ocm-wstack.svc.cluster.local:8080';
 const TOPIC = 'facis.local.issuer';
 if (!/^https:\/\/[^/]+$/.test(ORIGIN)) { console.error('ORIGIN must be https://<tenant host>'); process.exit(2); }
 
@@ -203,6 +207,69 @@ subs.set(TOPIC + '.issue', { handler: async (data, reply) => {
     if (reply) publish(reply, event('facis.local.issuer', Object.assign({ tenant_id: req.tenant_id, request_id: req.request_id, group_id: req.group_id }, out)));
 } });
 
+// --- corrections for strict wallets --------------------------------------------
+// Faults of the pinned W-Stack release, each refused by a wallet that follows the
+// specifications (walt.id 1.2.1). To fix upstream; then these can go.
+//   1. The dummy content signer's DeveloperCredential declares the binding method
+//      "did" (OpenID4VCI: "did:<method>") and a JOSE algorithm for ldp_vc: one bad
+//      entry and the wallet refuses the whole issuer metadata. Dropped. SD-JWT VC
+//      entries carry a credential_definition without type. Removed.
+//   2. The authorization server metadata lacks response_types_supported, which
+//      RFC 8414 requires. Added.
+//   3. The token answer carries authorization_details without
+//      credential_identifiers, which OpenID4VCI requires there. Removed, and no
+//      longer advertised: the wallet then names the configuration.
+function strictIssuerMetadata(m) {
+    const out = {};
+    for (const [id, c] of Object.entries(m.credential_configurations_supported || {})) {
+        const methods = c.cryptographic_binding_methods_supported || [];
+        if (!methods.every((b) => b === 'jwk' || b === 'cose_key' || /^did:[a-z0-9]+$/.test(b)) || c.format === 'ldp_vc') continue;
+        out[id] = Object.assign({}, c);
+        if (c.format === 'dc+sd-jwt') delete out[id].credential_definition;
+    }
+    return Object.assign({}, m, { credential_configurations_supported: out });
+}
+function strictOauthMetadata(m) {
+    const out = Object.assign({ response_types_supported: ['code'] }, m);
+    delete out.authorization_details_types_supported;
+    return out;
+}
+function strictToken(t) {
+    const out = Object.assign({}, t);
+    const complete = Array.isArray(t.authorization_details) && t.authorization_details.every((d) => d && Array.isArray(d.credential_identifiers) && d.credential_identifiers.length);
+    if (!complete) delete out.authorization_details;
+    return out;
+}
+const WALLET = {
+    'GET /wallet/issuer-metadata': [() => WELL_KNOWN + '/v1/tenants/' + encodeURIComponent(TENANT) + '/.well-known/openid-credential-issuer', strictIssuerMetadata],
+    'GET /wallet/oauth-metadata': [() => BRIDGE + '/.well-known/oauth-authorization-server', strictOauthMetadata],
+    'POST /wallet/token': [() => BRIDGE + '/token', strictToken]
+};
+// the tenant gateway's own headers (x-did, x-key, ...) and the wallet's go along
+function relay(req, res, [target, correct]) {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > 65536) req.destroy(); else chunks.push(c); });
+    req.on('end', async () => {
+        try {
+            const headers = {};
+            for (const [k, v] of Object.entries(req.headers)) {
+                if ((k.startsWith('x-') || ['content-type', 'accept', 'authorization', 'dpop'].includes(k)) && typeof v === 'string') headers[k] = v;
+            }
+            const r = await fetch(target(), { method: req.method, headers, body: req.method === 'POST' ? Buffer.concat(chunks) : undefined, signal: AbortSignal.timeout(20000), redirect: 'error' });
+            const text = await r.text();
+            let body = null;
+            try { body = JSON.parse(text); } catch (e) { body = null; }
+            if (!body || typeof body !== 'object') return send(res, 502, { error: 'the W-Stack answered HTTP ' + r.status + ' without JSON' });
+            res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+            res.end(JSON.stringify(r.ok ? correct(body) : body));
+        } catch (e) {
+            console.error('relay: ' + e.message);
+            send(res, 502, { error: 'the W-Stack does not answer' });
+        }
+    });
+}
+
 const FILES = { '/': ['page.html', 'text/html; charset=utf-8'], '/page.css': ['page.css', 'text/css'], '/page.js': ['page.js', 'text/javascript'],
     '/facis-logo.svg': ['facis-logo.svg', 'image/svg+xml'] };
 // A browser may only use this from the page itself: another site (Origin) or a
@@ -217,7 +284,9 @@ const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'appli
 http.createServer((req, res) => {
     const path = new URL(req.url, 'http://issuer').pathname;
     if (req.method === 'GET' && path === '/healthz') return send(res, up ? 200 : 503, { up });
-    if (path.startsWith('/api/schema/') ? false : foreign(req)) return send(res, 403, { error: 'only from the issuing page' });
+    const wallet = Object.prototype.hasOwnProperty.call(WALLET, req.method + ' ' + path) ? WALLET[req.method + ' ' + path] : null;
+    if (wallet) return relay(req, res, wallet);
+    if (!path.startsWith('/api/schema/') && foreign(req)) return send(res, 403, { error: 'only from the issuing page' });
     if (req.method === 'GET' && Object.prototype.hasOwnProperty.call(FILES, path)) {
         const [file, type] = FILES[path];
         res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',

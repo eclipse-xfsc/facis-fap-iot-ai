@@ -18,6 +18,8 @@ k create configmap local-issuer-code --from-file=issuer.js="${here}/issuer.js" -
 k create configmap local-issuer-env --from-literal=TENANT="${TENANT}" --from-literal=GROUP="${TENANT_GROUP}" \
     --from-literal=ORIGIN="https://${host}" --from-literal=NATS_URL="nats://nats.${NS_INFRA}.svc.cluster.local:4222" \
     --from-literal=SIGNER_CREDENTIAL_URL="http://signer.${TENANT_NS}.svc.cluster.local:8080/v1/credential" \
+    --from-literal=WELL_KNOWN_URL="http://well-known-service.${TENANT_NS}.svc.cluster.local:8080" \
+    --from-literal=BRIDGE_URL="http://pre-authorization-bridge-service.${TENANT_NS}.svc.cluster.local:8080" \
     --dry-run=client -o yaml | k apply -f - >/dev/null
 k apply -f "${here}/manifests.yaml" >/dev/null
 k rollout restart deploy/local-issuer >/dev/null
