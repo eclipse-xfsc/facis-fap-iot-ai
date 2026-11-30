@@ -168,15 +168,18 @@ public routes); see `services/guard/local/wstack/`.
 The upstream dummy content signer issues one fixed type under one fixed name ("SDJWT Credential").
 `issuer/` adds an issuing plugin, `ocm-wstack/local-issuer`, whose credentials say what they are:
 
-| Type (`vct` is `https://<tenant host>/api/schema/<type>`) | Title in a wallet | For |
+| Configuration | Title in a wallet | Type (`vct`: `https://<tenant host>/api/schema/<type>`) |
 |---|---|---|
-| `AdministratorRoleCredential` | Administrator role credential | role `administrator` |
-| `DataEngineerRoleCredential` | Data engineer role credential | role `data_engineer` |
-| `DataScientistRoleCredential` | Data scientist role credential | role `data_scientist` |
-| `DataAnalystRoleCredential` | Data analyst role credential | role `data_analyst` |
-| `OperatorRoleCredential` | Operator role credential | role `operator` |
-| `FapIotAiRoleCredential` | IoT & AI role credential (several roles) | more than one role |
-| `FacisParticipantCredential` | FACIS participant credential | an organisation's connector |
+| `AdministratorRoleCredential` | Administrator role credential | `FapIotAiRoleCredential` |
+| `DataEngineerRoleCredential` | Data engineer role credential | `FapIotAiRoleCredential` |
+| `DataScientistRoleCredential` | Data scientist role credential | `FapIotAiRoleCredential` |
+| `DataAnalystRoleCredential` | Data analyst role credential | `FapIotAiRoleCredential` |
+| `OperatorRoleCredential` | Operator role credential | `FapIotAiRoleCredential` |
+| `FapIotAiRoleCredential` | IoT & AI role credential (several roles) | `FapIotAiRoleCredential` |
+| `FacisParticipantCredential` | FACIS participant credential | `FacisParticipantCredential` |
+
+The types are the project's (`schemas/credentials`). A role credential's role is in its `roles` claim;
+the configuration only gives the wallet a title.
 
 It registers its types next to the dummy signer's and the W-Stack issues and signs them as it does
 for any plugin. `up.sh` deploys it. On a local W-Stack that is already up:
@@ -245,7 +248,7 @@ export WSTACK_HOST=connector.<WSTACK_ZONE>
 export TLS_SECRET=wstack-local/tenant-tls
 export CA_FILE=~/.local/state/facis-wstack-local/wstack/ca/ca.crt NODE_EXTRA_CA_CERTS="$CA_FILE"
 export VERIFIER_URL=http://<WSTACK_NODE_IP>:32093           # expose-verifier.sh's nodePort
-# the guard's login accepts the test issuer's role types; VCT=<type> to accept another one
+# the guard's login accepts the test issuer's FapIotAiRoleCredential; VCT=<type> to accept another one
 export ORG_DID=did:web:connector.<WSTACK_ZONE> E2E_ISSUER=did:web:connector.<WSTACK_ZONE> E2E_ORG=did:web:connector.<WSTACK_ZONE>
 ```
 

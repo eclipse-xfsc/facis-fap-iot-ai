@@ -2,8 +2,10 @@
 // types. Local tests only.
 //
 // The W-Stack's dummy content signer issues one fixed type under one fixed name
-// ("SDJWT Credential"). This plugin adds one SD-JWT VC type per role, and one
-// for participants, each with its own type (vct) and title. It registers them
+// ("SDJWT Credential"). This plugin adds the project's types, FapIotAiRoleCredential
+// and FacisParticipantCredential, as SD-JWT VCs. The role credential has one
+// configuration per role, so a wallet offers it under the role's title; its type
+// (vct) is the same for all of them, and the role is in its claims. It registers them
 // next to the dummy signer's and has the W-Stack issue and sign them, the way
 // any issuing plugin does:
 //   <- wellknown.issuer.registration   registers its credential configurations
@@ -40,14 +42,16 @@ if (!/^https:\/\/[^/]+$/.test(ORIGIN)) { console.error('ORIGIN must be https://<
 const ROLES = { administrator: 'Administrator', data_engineer: 'Data engineer', data_scientist: 'Data scientist', data_analyst: 'Data analyst', operator: 'Operator' };
 const pascal = (s) => s.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join('');
 const PERSON = { name: 'Name', email: 'E-mail', org_did: 'Organisation', roles: 'Roles', purposes: 'Purposes' };
-const TYPES = {};
+const TYPES = {};             // credential configurations: id -> {vct, title, ...}; several can share a type
 for (const [role, label] of Object.entries(ROLES)) {
-    TYPES[pascal(role) + 'RoleCredential'] = { title: label + ' role credential', role, claims: PERSON };
+    TYPES[pascal(role) + 'RoleCredential'] = { vct: 'FapIotAiRoleCredential', title: label + ' role credential', role, claims: PERSON };
 }
-TYPES.FapIotAiRoleCredential = { title: 'IoT & AI role credential (several roles)', claims: PERSON };
-TYPES.FacisParticipantCredential = { title: 'FACIS participant credential',
+TYPES.FapIotAiRoleCredential = { vct: 'FapIotAiRoleCredential', title: 'IoT & AI role credential (several roles)', claims: PERSON };
+TYPES.FacisParticipantCredential = { vct: 'FacisParticipantCredential', title: 'FACIS participant credential',
     claims: { legalName: 'Legal name', participantRoles: 'Participant roles' } };
-const vctOf = (id) => ORIGIN + '/api/schema/' + id;
+const vctOf = (id) => ORIGIN + '/api/schema/' + TYPES[id].vct;
+// the type metadata names the type, not one of its configurations
+const TYPE_NAMES = { FapIotAiRoleCredential: 'IoT & AI role credential', FacisParticipantCredential: 'FACIS participant credential' };
 const typeForRoles = (roles) => {
     if (!Array.isArray(roles) || roles.length === 0 || !roles.every((r) => Object.prototype.hasOwnProperty.call(ROLES, r))) return null;
     return roles.length === 1 ? pascal(roles[0]) + 'RoleCredential' : 'FapIotAiRoleCredential';
@@ -180,7 +184,7 @@ async function issue(req) {
         headers: { 'content-type': 'application/json', 'x-origin': ORIGIN + '/api/status', 'x-tenantid': req.tenant_id, 'x-groupid': req.group_id || GROUP },
         body: JSON.stringify({
             '@context': ['https://www.w3.org/2018/credentials/v1', 'https://w3id.org/security/suites/jws-2020/v1'],
-            type: ['VerifiableCredential', p.id], issuer: 'did:web:' + new URL(ORIGIN).hostname, issuanceDate: new Date().toISOString(),
+            type: ['VerifiableCredential', TYPES[p.id].vct], issuer: 'did:web:' + new URL(ORIGIN).hostname, issuanceDate: new Date().toISOString(),
             format: 'dc+sd-jwt', credentialSubject: Object.assign({}, p.claims, { vct: vctOf(p.id) }), holder: req.Holder || undefined,
             namespace: req.Namespace, group: req.Group, key: req.SignerKey, status: true, statuslisttype: 'application/statuslist+jwt', nonce: req.Code }) });
     const text = await r.text();
@@ -298,8 +302,8 @@ http.createServer((req, res) => {
     }
     if (req.method === 'GET' && path === '/types') return send(res, 200, Object.keys(TYPES).map((id) => ({ configuration: id, title: TYPES[id].title, vct: vctOf(id), role: TYPES[id].role })));
     const id = path.replace(/^\/api\/schema\//, '');
-    if (req.method === 'GET' && path !== id && Object.prototype.hasOwnProperty.call(TYPES, id)) {
-        return send(res, 200, { vct: vctOf(id), name: TYPES[id].title, display: [{ locale: 'en-US', name: TYPES[id].title }],
+    if (req.method === 'GET' && path !== id && Object.prototype.hasOwnProperty.call(TYPE_NAMES, id)) {
+        return send(res, 200, { vct: vctOf(id), name: TYPE_NAMES[id], display: [{ locale: 'en-US', name: TYPE_NAMES[id] }],
             claims: Object.entries(TYPES[id].claims).map(([k, label]) => ({ path: [k], display: [{ locale: 'en-US', label }] })) });
     }
     if (req.method !== 'POST' || path !== '/offers') return send(res, 404, { error: 'not found' });
