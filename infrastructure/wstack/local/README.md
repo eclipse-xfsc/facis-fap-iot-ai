@@ -90,6 +90,8 @@ Every step is idempotent: re-run it after a failure. It installs, in order:
      cluster too;
    - the local CA trusted by the W-Stack services;
    - the verifier's presentation profile for wallet logins;
+   - the test issuer ([`issuer/`](issuer/issuer.js)): one SD-JWT VC type per role and one for
+     participants, each with its own title;
    - the tenant registrations.
 
 It ends with a verification, and fails if it doesn't pass: every Deployment and StatefulSet is
@@ -160,6 +162,31 @@ Each is applied by `up.sh`, and each is a fault of the pinned release, not a cho
 The guard's level-2 test adds its own changes on top (newer verifier and SD-JWT service releases,
 public routes); see `services/guard/local/wstack/`.
 
+## The test issuer
+
+The upstream dummy content signer issues one fixed type under one fixed name ("SDJWT Credential").
+`issuer/` adds an issuing plugin, `ocm-wstack/local-issuer`, whose credentials say what they are:
+
+| Type (`vct` is `https://<tenant host>/api/schema/<type>`) | Title in a wallet | For |
+|---|---|---|
+| `AdministratorRoleCredential` | Administrator role credential | role `administrator` |
+| `DataEngineerRoleCredential` | Data engineer role credential | role `data_engineer` |
+| `DataScientistRoleCredential` | Data scientist role credential | role `data_scientist` |
+| `DataAnalystRoleCredential` | Data analyst role credential | role `data_analyst` |
+| `OperatorRoleCredential` | Operator role credential | role `operator` |
+| `FapIotAiRoleCredential` | IoT & AI role credential (several roles) | more than one role |
+| `FacisParticipantCredential` | FACIS participant credential | an organisation's connector |
+
+It registers its types next to the dummy signer's and the W-Stack issues and signs them as it does
+for any plugin. `up.sh` deploys it. On a local W-Stack that is already up:
+
+```bash
+infrastructure/wstack/local/issuer/deploy.sh      # settings as up.sh
+```
+
+The types appear in the issuer's metadata within a minute. The guard's `issue.sh` uses it. Offers are
+held in memory: an offer made before the pod restarts can't be redeemed.
+
 ## After a reboot
 
 The kind node restarts with Docker, but the W-Stack doesn't come back by itself:
@@ -196,7 +223,7 @@ export WSTACK_HOST=connector.<WSTACK_ZONE>
 export TLS_SECRET=wstack-local/tenant-tls
 export CA_FILE=~/.local/state/facis-wstack-local/wstack/ca/ca.crt NODE_EXTRA_CA_CERTS="$CA_FILE"
 export VERIFIER_URL=http://<WSTACK_NODE_IP>:32093           # expose-verifier.sh's nodePort
-export VCT=https://connector.<WSTACK_ZONE>/api/schema/SD_JWT_DEVELOPER_CREDENTIAL
+# the guard's login accepts the test issuer's role types; VCT=<type> to accept another one
 export ORG_DID=did:web:connector.<WSTACK_ZONE> E2E_ISSUER=did:web:connector.<WSTACK_ZONE> E2E_ORG=did:web:connector.<WSTACK_ZONE>
 ```
 
