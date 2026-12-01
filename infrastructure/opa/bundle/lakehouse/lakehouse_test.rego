@@ -94,6 +94,19 @@ test_rowfilter_bad_did_denies if {
 	d.reason == "invalid org_did claim (row-level identity)"
 }
 
+# two entries matching the same caller = contradictory configuration -> deny
+# (and no Rego "multiple outputs" conflict error at eval time)
+test_rowfilter_conflicting_entries_deny if {
+	filters := {"gold.net_grid_hourly": [
+		{"roles": ["data_analyst"], "predicate": "zone_id = 'north'"},
+		{"roles": ["data_analyst"], "org_did": "did:web:org-x.example.org", "predicate": "zone_id = 'south'"},
+	]}
+	d := row_filter with input as {"roles": ["data_analyst"], "org_did": "did:web:org-x.example.org", "layer": "gold", "table": "net_grid_hourly"}
+		with data.facis.vocabulary.lakehouse.row_filters as filters
+	d.allow == false
+	startswith(d.reason, "conflicting row-filter entries")
+}
+
 # row filter never overrides a table-level deny (bronze is not for analysts)
 test_rowfilter_table_deny_still_denies if {
 	d := row_filter with input as {"roles": ["data_analyst"], "layer": "bronze", "table": "consumer"}

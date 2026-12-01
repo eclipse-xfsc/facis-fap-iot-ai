@@ -9,27 +9,18 @@
 # to the DSP HTTP-pull endpoint GET /api/data/:assetId on the DSP ORCE pod.
 #
 # Deploy: kubectl apply -f infrastructure/apisix/apisix.yaml
-#   - populate Secret/facis-apisix-oidc (client_secret of the Keycloak client
-#     facis-lakehouse-api) via External Secrets Operator / OpenBao before
-#     applying, or patch it right after — NFR-ICAM-01: never commit real values.
+#   - Secret/facis-apisix-oidc (client_secret of the OIDC client
+#     facis-lakehouse-api) is NOT in this manifest: re-applying it would reset
+#     the real value. Create it via External Secrets Operator / OpenBao
+#     (same pattern as the helm charts, PR #30) — NFR-ICAM-01: never commit
+#     real values.
 #   - pin the image by digest at deploy time (infrastructure/wstack convention).
 #   - APISIX >= 3.8 is required for the core `opa` plugin.
-apiVersion: v1
-kind: Secret
-metadata:
-  name: facis-apisix-oidc
-  namespace: orce
-  labels:
-    app.kubernetes.io/name: facis-apisix
-    app.kubernetes.io/component: gateway
-  annotations:
-    # NFR-ICAM-01: fed by External Secrets Operator / OpenBao in real deploys.
-    # The placeholder below makes the manifest applicable for dry-runs only.
-    facis.cloud/secret-source: "external-secrets (placeholder — replace at deploy)"
-type: Opaque
-stringData:
-  client-secret: "REPLACE-VIA-EXTERNAL-SECRETS"
----
+#   - Trusted issuer (OIDC discovery URL below): the guard, since PR #27 made
+#     it the login provider for web applications (its tokens carry the flat
+#     `roles` claim, which facis.apisix understands). Point `discovery` at the
+#     Keycloak realm instead if the gateway must trust Keycloak directly.
+#     Recorded in docs/architecture*.md — see infrastructure/apisix/README.md.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -75,7 +66,10 @@ data:
           # bearer_only + discovery: signature checked against Keycloak's
           # JWKS; requests without a valid token are rejected with 401.
           openid-connect:
-            discovery: "https://identity.facis.cloud/realms/facis/.well-known/openid-configuration"
+            # Trusted issuer — deploy-time setting (see header comment):
+            # default = the guard (PR #27 login provider); use the Keycloak
+            # realm URL if the gateway must trust Keycloak tokens directly.
+            discovery: "http://guard-edge.guard-local.svc.cluster.local:8080/.well-known/openid-configuration"
             client_id: "facis-lakehouse-api"
             client_secret: "${APISIX_OIDC_CLIENT_SECRET}"
             bearer_only: true
@@ -87,14 +81,18 @@ data:
           # Deny -> 403. TC-GOV-001: denied without VC/token.
           opa:
             host: "http://policy-engine:8181"
-            policy: "facis/apisix"
+            # the plugin reads `allow` at the top of what this path returns —
+            # that is the `result` rule, not the whole package
+            policy: "facis/apisix/result"
           # Externalized rate limiter (NF-12 follow-up / deviation D-2):
-          # 10 req/min per client address; the per-agreement limit stays
-          # enforced at the DSP endpoint itself.
+          # 10 req/min per client. Keyed on the forwarded client address —
+          # behind ingress-nginx, remote_addr would be the ingress
+          # controller's own address, i.e. one bucket for everybody.
+          # The per-agreement limit stays enforced at the DSP endpoint itself.
           limit-count:
             count: 10
             time_window: 60
-            key: "remote_addr"
+            key: "$http_x_forwarded_for"
             policy: "local"
             rejected_code: 429
           # /lakehouse/data/<assetId> -> GET /api/data/<assetId> (HMAC-signed

@@ -7,7 +7,7 @@ analyst_token := "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZWFsbV9hY2Nlc3MiOnsic
 operator_token := "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZWFsbV9hY2Nlc3MiOnsicm9sZXMiOlsib3BlcmF0b3IiXX0sIm9yZ19kaWQiOiJkaWQ6d2ViOm9yZy15LmV4YW1wbGUub3JnIn0.fakesig"
 flat_roles_token := "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlcyI6WyJkYXRhX2FuYWx5c3QiXX0.fakesig"
 
-req(uri, token) := {"request": {"uri": uri, "method": "GET", "headers": {"authorization": sprintf("Bearer %s", [token])}}}
+req(path, token) := {"request": {"path": path, "method": "GET", "headers": {"authorization": sprintf("Bearer %s", [token])}}}
 
 # data_analyst may read gold.net_grid_hourly through the gateway
 test_allow_analyst_gold if {
@@ -36,7 +36,7 @@ test_allow_operator_streetlight if {
 
 # no Authorization header -> deny (openid-connect would 401 first in practice)
 test_deny_no_token if {
-	r := result with input as {"request": {"uri": "/lakehouse/data/dataset:facis:net-grid-hourly", "headers": {}}}
+	r := result with input as {"request": {"path": "/lakehouse/data/dataset:facis:net-grid-hourly", "headers": {}}}
 	r.allow == false
 	r.reason == "deny by default"
 }
@@ -47,11 +47,13 @@ test_deny_unknown_asset if {
 	r.allow == false
 }
 
-# row predicate is propagated when a filter matches the caller's claims
-test_row_predicate_propagated if {
+# a row filter matching the caller is decided but NOT yet applied by the data
+# plane -> the gateway denies instead of serving the whole table
+test_row_predicate_not_applied_denies if {
 	filters := {"gold.net_grid_hourly": [{"roles": ["data_analyst"], "org_did": "did:web:org-x.example.org", "predicate": "zone_id = 'north'"}]}
 	r := result with input as req("/lakehouse/data/dataset:facis:net-grid-hourly", analyst_token)
 		with data.facis.vocabulary.lakehouse.row_filters as filters
-	r.allow == true
+	r.allow == false
+	startswith(r.reason, "row-level filter matches but is not applied")
 	r.predicate == "zone_id = 'north'"
 }
