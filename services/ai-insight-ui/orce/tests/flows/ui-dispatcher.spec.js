@@ -62,7 +62,7 @@ test('a verified token passes (RSA and EC keys) and gives the caller', async () 
     assert.ok((await gate(cmd('alerts.list', es))).pass);
 });
 
-test('refused: no token, legacy messages, another key, issuer, audience, expired, alg tricks', async () => {
+test('refused: no token, another key, issuer, audience, expired, alg tricks', async () => {
     const now = Math.floor(Date.now() / 1000);
     const hmac = (() => { const i = token({}, { alg: 'HS256' }).split('.').slice(0, 2).join('.'); return i + '.' + crypto.createHmac('sha256', rsa.publicKey.export({ type: 'spki', format: 'pem' })).update(i).digest('base64url'); })();
     const cases = [[undefined, /unauthorized/], ['x', /unauthorized/], ['a.b.c', /unauthorized/], [token({}, {}, other.privateKey), /signature/], [token({ iss: 'https://evil/' }), /issuer/],
@@ -73,9 +73,6 @@ test('refused: no token, legacy messages, another key, issuer, audience, expired
         assert.ok(!r.pass, String(why));
         assert.match(r.refused, why);
     }
-    const legacy = await gate({ _legacy: { topic: 'trino.query', payload: {} } });
-    assert.ok(!legacy.pass);
-    assert.match(legacy.refused, /token is required/);
     const forged = await gate(cmd('admin.users', undefined, { _caller: { sub: 'x', roles: ['administrator'] } }));
     assert.ok(!forged.pass);
     const kept = await gate(cmd('admin.users', token(), { _caller: { sub: 'x', roles: ['administrator'] } }));
@@ -217,4 +214,86 @@ test('events go to the sockets that sent a verified token, until it expires, and
 test('an answer goes to its socket only', async () => {
     const r = await runNode(DISPATCHER, 'merge-session-send', { msg: { _socketId: 'x', payload: { type: 'result' } }, env: {}, flowCtx: new Map([['uiVerifiedSockets', { y: Date.now() + 1e6 }]]) });
     assert.equal(r.result._socketId, 'x');
+});
+
+// the whole entrance, as a frame from the client meets it: normalize -> validate -> verify token -> switch
+const OUTPUTS = ['insight', 'trino', 'llm', 'ping', 'bootstrap', 'alerts', 'data-sources', 'provenance', 'integrations', 'schemas', 'admin', 'smart-city', 'data-products', 'analytics', 'unknown'];
+async function enter(frame, uib) {
+    const step = async (id, msg) => {
+        const r = await runNode(DISPATCHER, id, { msg, env: ENV, flowCtx: new Map() });
+        assert.deepEqual(r.errors, []);
+        return r.sent.length ? r.sent[0] : r.result;
+    };
+    // what uibuilder 7.5.0 does: _socketId only when the client sent none, _uib merged, the server's value last
+    const msg = Object.assign({ _socketId: 'asker' }, frame, uib === null ? {} : { _uib: Object.assign({}, frame._uib, { _socketId: 'asker' }) });
+    const r = await runNode(DISPATCHER, 'fn_dispatcher_normalize', { msg, env: ENV });
+    assert.deepEqual(r.errors, []);
+    if (!r.result) return { dropped: true };
+    const v = await step('fn_dispatcher_validate', r.result);
+    if (v[1]) return { refused: v[1]._result.errors.action, msg: v[1] };
+    const a = await step('fn_dispatcher_auth', v[0]);
+    if (a[1]) return { refused: a[1]._result.errors.action, msg: a[1] };
+    const out = await step('switch_dispatcher_action', a[0]);
+    const i = out.findIndex(Boolean);
+    return { to: OUTPUTS[i], msg: out[i] };
+}
+const frame = (action, extra) => Object.assign({ type: 'command', action, requestId: 'x' }, extra);
+
+test('a ping carrying internal fields is a ping, whatever they say', async () => {
+    const data = { recordDetails: { userQuestion: 'q' } };
+    for (const topic of ['llm.freeform', 'trino.query', 'insight.request', 'init']) {
+        const r = await enter(frame('ping', { _legacy: { topic }, data }));
+        assert.equal(r.to, 'ping', topic);
+    }
+    const r = await enter(frame('ping', { _legacy: { topic: 'llm.freeform' }, _req: { action: 'admin.users' }, _caller: { roles: ['administrator'] },
+        _result: { ok: true }, _malformed: true, _uiSocket: 'other', _sessionId: 's', _sql: 'SELECT 1', data, url: 'http://x/', headers: { a: 'b' },
+        req: { headers: { authorization: 'x' } }, rejectUnauthorized: false, topic: 't', error: {}, payload: { any: 1 } }));
+    assert.equal(r.to, 'ping');
+    assert.deepEqual(Object.keys(r.msg).sort(), ['_msgid', '_req', '_socketId', '_uiSocket'], 'nothing else goes further');
+    assert.equal(r.msg._uiSocket, 'asker');
+});
+
+test('a role check cannot be walked around with internal fields', async () => {
+    const extra = { _legacy: { topic: 'llm.freeform' }, data: { recordDetails: {} }, token: token({ roles: ['operator'] }) };
+    assert.equal((await enter(frame('alerts.list', extra))).to, 'alerts');
+    assert.match((await enter(frame('llm.freeform', extra))).refused, /forbidden/);
+    assert.match((await enter(frame('llm.freeform', { _caller: { roles: ['administrator'] } }))).refused, /token is required/);
+});
+
+test('the envelope is the only input of an action', async () => {
+    const data = { recordDetails: { params: { start_ts: 'not a timestamp' } }, session: { _socketId: 'other' } };
+    for (const payload of [undefined, null, 'x', 5, [1], {}]) {
+        const r = await enter(frame('llm.freeform', { token: token(), payload, data }));
+        assert.equal(r.to, 'llm');
+        assert.equal(r.msg.data, undefined);
+        assert.deepEqual(Object.keys(r.msg._req.payload), []);
+    }
+    const inData = await enter({ data: frame('llm.freeform', { token: token(), payload: { params: { start_ts: 'not a timestamp' } } }) });
+    assert.match(inData.refused, /invalid_request/);
+});
+
+test('topic-based messages and junk are answered as malformed', async () => {
+    for (const f of [{ topic: 'llm.freeform', payload: {} }, { data: { topic: 'trino.query' } }, { topic: 'ping', token: token() }, {},
+        { payload: 'x' }, { data: null }, { data: [] }, frame(['ping']), { type: 'command', action: 'ping' }]) {
+        const r = await enter(f);
+        assert.match(r.refused || '', /malformed envelope/, JSON.stringify(f));
+        assert.equal(r.msg._socketId, 'asker');
+    }
+});
+
+test('the socket is the one uibuilder reports, never the one the client names', async () => {
+    const other = { _socketId: 'other', _uiSocket: 'other', _uib: { _socketId: 'other', clientId: 'other' } };
+    const ping = await enter(frame('ping', other));
+    assert.deepEqual([ping.msg._socketId, ping.msg._uiSocket], ['asker', 'asker']);
+    const bad = await enter(Object.assign({ topic: 'x' }, other));
+    assert.equal(bad.msg._socketId, 'asker');
+    assert.ok((await enter(frame('ping'), null)).dropped, 'without it, the message is dropped');
+    // the node above relies on this setting; without it, uibuilder passes on the _uib the client sent
+    for (const f of [DISPATCHER, path.join(__dirname, '../../../flows/flows.full.json')]) {
+        const uib = JSON.parse(require('fs').readFileSync(f, 'utf8')).filter((n) => n.type === 'uibuilder');
+        assert.deepEqual(uib.map((n) => n.showMsgUib), [true]);
+    }
+    const nodes = JSON.parse(require('fs').readFileSync(DISPATCHER, 'utf8'));
+    assert.deepEqual(nodes.filter((n) => JSON.stringify(n.wires || []).includes('"fn_dispatcher_auth"')).map((n) => n.id), ['fn_dispatcher_validate']);
+    assert.deepEqual(nodes.filter((n) => JSON.stringify(n.wires || []).includes('"fn_dispatcher_validate"')).map((n) => n.id), ['fn_dispatcher_normalize']);
 });
