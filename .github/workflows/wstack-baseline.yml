@@ -5,11 +5,13 @@ on:
     branches: [main, develop]
     paths:
       - "infrastructure/wstack/**"
+      - "ops/icam/**"
       - ".github/workflows/wstack-baseline.yml"
   pull_request:
     branches: [main]
     paths:
       - "infrastructure/wstack/**"
+      - "ops/icam/**"
       - ".github/workflows/wstack-baseline.yml"
   schedule:
     - cron: "0 5 * * 1"
@@ -34,6 +36,9 @@ jobs:
 
       - name: Unit tests of the checks and scripts
         run: python3 -m unittest discover -s infrastructure/wstack/tests -v
+
+      - name: Unit tests of the inventory generator
+        run: python3 -m unittest discover -s ops/icam/tests -v
 
       - name: Check the lock file
         run: python3 infrastructure/wstack/check-baseline.py
