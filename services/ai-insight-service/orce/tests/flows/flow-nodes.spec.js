@@ -223,12 +223,16 @@ async function roleGate(over, env) {
     return { outs, warnings: r.warnings };
 }
 
-test("role gate fn_role_gate: default requires ai_insight_consumer (all listed roles required)", async () => {
-    const ok = await roleGate({ identity: { sub: "s", roles: ["ai_insight_consumer"] } });
-    assert.ok(ok.outs[0] && !ok.outs[0].statusCode, "ai_insight_consumer passes");
-    const denied = await roleGate({ identity: { sub: "s", roles: ["data_analyst"] } });
+test("role gate fn_role_gate: default accepts any AI role (not all), others refused", async () => {
+    // any ONE of the default roles passes — requiring all of them would 403
+    // everybody once the chart default lists three roles
+    for (const role of ["administrator", "data_scientist", "data_analyst"]) {
+        const ok = await roleGate({ identity: { sub: "s", roles: [role] } });
+        assert.ok(ok.outs[0] && !ok.outs[0].statusCode, role + " passes");
+    }
+    const denied = await roleGate({ identity: { sub: "s", roles: ["ai_insight_consumer", "operator"] } });
     assert.equal(denied.outs[1] && denied.outs[1].statusCode, 403);
-    assert.match(denied.outs[1].payload.detail, /missing required role ai_insight_consumer/);
+    assert.match(denied.outs[1].payload.detail, /none of the required roles/);
 });
 
 test("role gate fn_role_gate: a configured list replaces the default", async () => {
