@@ -1,6 +1,6 @@
 {
   "name": "80-apisix-analyst-allow",
   "query": "facis/apisix/result",
-  "input": {"request": {"uri": "/lakehouse/data/dataset:facis:net-grid-hourly?token=abc", "method": "GET", "headers": {"authorization": "Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZWFsbV9hY2Nlc3MiOnsicm9sZXMiOlsiZGF0YV9hbmFseXN0Il19LCJvcmdfZGlkIjoiZGlkOndlYjpvcmcteC5leGFtcGxlLm9yZyJ9.fakesig"}}},
+  "input": {"request": {"path": "/lakehouse/data/dataset:facis:net-grid-hourly?token=abc", "method": "GET", "headers": {"authorization": "Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZWFsbV9hY2Nlc3MiOnsicm9sZXMiOlsiZGF0YV9hbmFseXN0Il19LCJvcmdfZGlkIjoiZGlkOndlYjpvcmcteC5leGFtcGxlLm9yZyJ9.fakesig"}}},
   "expect": "allow"
 }

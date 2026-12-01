@@ -4,23 +4,33 @@ Adds the API gateway that the SRS names as the lakehouse's REST interface
 (`IoT-AI FAP Specifications` §6.3.4: "Interface for REST protocol: API-Gateway
 (Apache Apisix)") and that the Change Request wires into the ICAM flow:
 
-- **Flow D step 1** — "Clients call APISIX or Trino with the Keycloak token":
-  the `openid-connect` plugin (bearer_only, Keycloak discovery) authenticates
-  every request; no valid token, no route (401).
+- **Flow D step 1** — "Clients call APISIX or Trino with the token": the
+  `openid-connect` plugin (bearer_only) authenticates every request; no valid
+  token, no route (401). **Trusted issuer is a deploy-time setting** in the
+  route manifest: default = the guard (PR #27 login provider, flat `roles`
+  claim — see `docs/architecture/icam-target-architecture.md` §5); point
+  `discovery` at the Keycloak realm to trust Keycloak instead.
 - **FR-IAM-009 (MUST)** — "OPA MUST evaluate VC-derived claims for … APISIX
-  routes": the `opa` plugin asks the policy engine (`policy-engine:8181`,
-  package `facis.apisix`) on every request; deny → 403 (TC-GOV-001: "denied
-  without VC").
+  routes": the `opa` plugin asks the policy engine (`policy-engine:8181`) at
+  `facis/apisix/result` (the plugin reads `allow` at the top of the path's
+  result) on every request; deny → 403 (TC-GOV-001: "denied without VC").
+  The plugin's input shape is `input.request.path` + `input.request.headers.authorization`.
 - **Row/column filtering (TC-GOV-001)** — `facis.lakehouse.row_filter` returns
   a SQL WHERE predicate taken only from the bundle vocabulary
   (`lakehouse.row_filters`, matched against the caller's verified `roles` /
-  `org_did` claims). The predicate is applied by the data plane, never taken
-  from the client. The role→rows mapping itself is pending the Principal's
-  answer to the open CR question.
+  `org_did` claims). The predicate is never taken from the client. **Until the
+  data plane forwards it to `/api/data/<assetId>`, the gateway DENIES any
+  request whose claims match a row filter** (`facis.apisix/result` allows only
+  an empty predicate) rather than serving the whole table. The role→rows
+  mapping itself is pending the Principal's answer to the open CR question.
+  Two filter entries matching the same caller are a contradictory
+  configuration and deny with an explicit reason (no eval conflict error).
 - **FR-IAM-010** — `http-logger` emits a structured JSON audit event per
   request to the log stack (Authorization/Cookie headers excluded).
 - **NF-12 follow-up (deviation D-2)** — `limit-count` externalizes rate
-  limiting at the gateway (10 req/min per client); the per-agreement HMAC
+  limiting at the gateway (10 req/min per client), keyed on
+  `$http_x_forwarded_for` — behind ingress-nginx `remote_addr` would be the
+  controller's address (one bucket for everybody). The per-agreement HMAC
   limiter stays at the DSP endpoint.
 
 ## Request path
@@ -38,7 +48,8 @@ client --Bearer <Keycloak token>--> https://fap-iotai.facis.cloud/lakehouse/data
 ```
 infrastructure/apisix/
 ├── README.md     (this file)
-└── apisix.yaml   Secret + ConfigMap (config.yaml + apisix.yaml) + Deployment + Service + NetworkPolicy
+└── apisix.yaml   ConfigMap (config.yaml + apisix.yaml) + Deployment + Service + NetworkPolicy
+                 (the OIDC client Secret is NOT here — created by the external secret store)
 ```
 
 Applied out of band like the other `infrastructure/` resources:
@@ -50,20 +61,21 @@ kubectl apply -f infrastructure/ingress/facis-ingress-apisix.yaml
 
 ## Deploy-time checklist (not verifiable from the repo)
 
-1. Populate `Secret/facis-apisix-oidc` (Keycloak client `facis-lakehouse-api`
-   secret) via External Secrets Operator / OpenBao — NFR-ICAM-01. The
-   committed value is a placeholder.
-2. Create the Keycloak client `facis-lakehouse-api` (public client, bearer-only
-   is fine since tokens come from Keycloak itself; enable introspection if the
-   discovery metadata requires it for `bearer_only`).
+1. Create `Secret/facis-apisix-oidc` (OIDC client `facis-lakehouse-api`
+   secret) via External Secrets Operator / OpenBao — NFR-ICAM-01. The Secret
+   is deliberately NOT in `apisix.yaml`: re-applying the manifest would reset
+   the real value (same external-store pattern as the helm charts, PR #30).
+2. Create the OIDC client `facis-lakehouse-api` at the trusted issuer (the
+   guard by default) and set the route's `discovery` URL accordingly.
 3. Pin `apache/apisix` by digest (wstack lock convention); APISIX >= 3.8 for
    the core `opa` plugin.
 4. Point `http-logger` at the real log-stack intake (`facis-log-intake` is a
    placeholder) and add the gateway's audit events to the same pipeline as
    the `ai_insight.opa_decision` events.
-5. Confirm the `opa` plugin's input shape against the deployed APISIX version
-   (expects `input.request.headers.authorization`, `input.request.uri`) — the
-   `facis.apisix` package reads exactly those.
+5. The `opa` plugin (APISIX 3.13) sends `input.request.path` and
+   `input.request.headers.authorization`, and reads `allow` at the top of the
+   configured policy path — the manifest uses `facis/apisix/result`, which the
+   `facis.apisix` package reads exactly.
 6. `policy-engine:8181` must resolve to the guard chart's policy engine (same
    convention as `AI_INSIGHT_POLICY__OPA_URL=http://policy-engine:8181`).
 7. Include the new `/lakehouse` endpoint in the TLS 1.3 evidence scan
@@ -77,5 +89,5 @@ kubectl apply -f infrastructure/ingress/facis-ingress-apisix.yaml
   combines `read` + `row_filter`).
 - Vocabulary: `lakehouse.row_filters` (empty by default = table-level access
   only) and `lakehouse.assets` (mirrors the DSP catalogue overlay).
-- Tests: `opa test infrastructure/opa/bundle` (74 passing) +
-  `infrastructure/opa/check-fixtures.sh` (33 fixtures).
+- Tests: `opa test infrastructure/opa/bundle` (69 passing) +
+  `infrastructure/opa/check-fixtures.sh` (32 fixtures).

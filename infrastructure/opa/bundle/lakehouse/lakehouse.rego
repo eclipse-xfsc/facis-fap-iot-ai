@@ -125,20 +125,46 @@ entry_org_ok(f) if {
 	object.get(f, "org_did", "") == object.get(input, "org_did", "")
 }
 
-row_filter := {"allow": true, "reason": sprintf("row filter on %s.%s", [input.layer, input.table]), "predicate": f.predicate} if {
-	read_gate.allow
-	row_did_ok
+# entries matching this caller's verified claims. More than one match means a
+# contradictory configuration: reject it (deny) instead of failing with a
+# Rego "multiple outputs" conflict error at eval time.
+matching_entries := [f |
 	some f in row_filter_entries(input.layer, input.table)
 	entry_role_ok(f)
 	entry_org_ok(f)
-} else := {"allow": true, "reason": sprintf("no row filter configured for %s.%s — full table within table policy", [input.layer, input.table]), "predicate": ""} if {
+]
+
+# All branches below are mutually exclusive, so exactly one fires (the old
+# else-chain let the conflict branch and the no-match branch fire together).
+row_filter := {"allow": false, "reason": sprintf("conflicting row-filter entries for %s.%s (%d match this caller) — fix the configuration", [input.layer, input.table, count(matching_entries)]), "predicate": ""} if {
+	read_gate.allow
+	row_did_ok
+	count(matching_entries) > 1
+}
+
+row_filter := {"allow": true, "reason": sprintf("row filter on %s.%s", [input.layer, input.table]), "predicate": matching_entries[0].predicate} if {
+	read_gate.allow
+	row_did_ok
+	count(matching_entries) == 1
+}
+
+row_filter := {"allow": true, "reason": sprintf("no row filter configured for %s.%s — full table within table policy", [input.layer, input.table]), "predicate": ""} if {
 	read_gate.allow
 	row_did_ok
 	count(row_filter_entries(input.layer, input.table)) == 0
-} else := {"allow": false, "reason": "no row-level filter matches this caller's claims", "predicate": ""} if {
+}
+
+row_filter := {"allow": false, "reason": "no row-level filter matches this caller's claims", "predicate": ""} if {
 	read_gate.allow
 	row_did_ok
 	count(row_filter_entries(input.layer, input.table)) > 0
-} else := {"allow": false, "reason": "invalid org_did claim (row-level identity)", "predicate": ""} if {
+	count(matching_entries) == 0
+}
+
+row_filter := {"allow": false, "reason": "invalid org_did claim (row-level identity)", "predicate": ""} if {
 	not row_did_ok
-} else := {"allow": false, "reason": read_gate.reason, "predicate": ""}
+}
+
+row_filter := {"allow": false, "reason": read_gate.reason, "predicate": ""} if {
+	not read_gate.allow
+}

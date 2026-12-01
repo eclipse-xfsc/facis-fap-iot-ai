@@ -128,3 +128,54 @@ test(`opa gate ${NODE}: AI_INSIGHT_POLICY__OPA_ENABLED=false keeps the local-onl
     assert.ok(outs[0] && !outs[0].statusCode, "local allow returns synchronously, no OPA call");
     assert.equal(calls.length, 0);
 });
+
+// Real client path: no msg._opaClient — the node's own libs (http/https)
+// must carry the call to a live HTTP stub (regression: the node used to
+// call http.request with "libs": [] and every request died with 503).
+test(`opa gate ${NODE}: real http/https client reaches a live OPA stub (no _opaClient)`, async () => {
+    const http = require("node:http");
+    const calls = [];
+    const stub = http.createServer((req, res) => {
+        let b = "";
+        req.on("data", (c) => { b += c; });
+        req.on("end", () => {
+            calls.push({ path: req.url, input: JSON.parse(b).input });
+            const allow = req.url.includes("ai_insight") || req.url.includes("lakehouse");
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({ result: { allow, reason: allow ? "ok" : "no", predicate: "" } }));
+        });
+    });
+    await new Promise((r) => stub.listen(0, "127.0.0.1", r));
+    try {
+        const port = stub.address().port;
+        const r = await runNode(FLOW, NODE, {
+            env: {
+                AI_INSIGHT_RATE_LIMIT__ENABLED: "false",
+                AI_INSIGHT_POLICY__BUNDLE_VERSION: "stub-1",
+                AI_INSIGHT_POLICY__OPA_URL: `http://127.0.0.1:${port}`,
+            },
+            globalCtx: new Map(),
+            msg: {
+                req: { headers: { ...SCOPE }, query: {}, params: {} },
+                headers: { ...SCOPE },
+                payload: {},
+                identity: IDENTITY,
+                authRejected: false,
+                _authCorrelationId: "corr-real-1",
+                _lakehouseReads: READS,
+                // no _opaClient on purpose
+            },
+        });
+        const outs = r.result != null ? (Array.isArray(r.result) ? r.result : [r.result])
+            : (Array.isArray(r.sent[0]) ? r.sent[0] : [r.sent[0]]);
+        assert.ok(outs[0] && !outs[0].statusCode, "allowed through the real HTTP client");
+        assert.deepEqual(calls.map((c) => c.path), ["/v1/data/facis/ai_insight/allow", "/v1/data/facis/lakehouse/read"]);
+        assert.deepEqual(calls[0].input, { roles: IDENTITY.roles, purpose: IDENTITY.purpose, org_did: IDENTITY.org_did });
+        const events = r.warnings.map((w) => { try { return JSON.parse(w); } catch { return null; } })
+            .filter((e) => e && e.event === "ai_insight.opa_decision");
+        assert.equal(events.length, 2);
+        assert.ok(events.every((e) => e.correlationId === "corr-real-1" && e.policyVersion === "stub-1"));
+    } finally {
+        stub.close();
+    }
+});

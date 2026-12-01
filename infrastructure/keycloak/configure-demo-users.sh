@@ -12,22 +12,26 @@
 #   and every ai_insight decision denies ("the ai_insight purpose must be
 #   declared"). AI_INSIGHT_AUTH__AUDIENCE needs an `aud` claim on the token.
 #
-# Personas (passwords via env, default DEMO_PASSWORD):
+# Personas (password via env DEMO_PASSWORD, required, no default):
 #   demo-scientist  role data_scientist  purpose ai_insight  -> 200 path (insight)
 #   demo-analyst    role data_analyst    purpose analytics   -> 403 (purpose) path
 #   demo-operator   role operator        purpose operations  -> 403 (no AI role) path
 #
 # Usage:
-#   KEYCLOAK_ADMIN_USER=admin KEYCLOAK_ADMIN_PASSWORD=... \
+#   KEYCLOAK_BASE=https://keycloak.internal.example KEYCLOAK_ADMIN_USER=admin \
+#     KEYCLOAK_ADMIN_PASSWORD=... DEMO_PASSWORD=... \
 #     bash infrastructure/keycloak/configure-demo-users.sh
 #
-# Env: KEYCLOAK_BASE (default https://identity.facis.cloud), KEYCLOAK_REALM
-#      (default facis), DEMO_PASSWORD (default demo-Passw0rd!), TRINO_CLIENT_SECRET.
+# Env: KEYCLOAK_BASE and DEMO_PASSWORD are REQUIRED, no defaults — this script
+#      must never point at a live identity server with a known password.
+#      KEYCLOAK_REALM (default facis), TRINO_CLIENT_SECRET.
 set -euo pipefail
 
-KC_BASE="${KEYCLOAK_BASE:-https://identity.facis.cloud}"
+: "${KEYCLOAK_BASE:?KEYCLOAK_BASE must be set explicitly (no default — never target a live server by default)}"
+: "${DEMO_PASSWORD:?DEMO_PASSWORD must be set explicitly (no default known password)}"
+KC_BASE="$KEYCLOAK_BASE"
 REALM="${KEYCLOAK_REALM:-facis}"
-DEMO_PASSWORD="${DEMO_PASSWORD:-demo-Passw0rd!}"
+DEMO_PASSWORD="$DEMO_PASSWORD"
 TRINO_CLIENT_SECRET="${TRINO_CLIENT_SECRET:-}"
 UI_CLIENT="${UI_CLIENT:-facis-ai-insight}"
 TRINO_CLIENT="${TRINO_CLIENT:-trino}"
