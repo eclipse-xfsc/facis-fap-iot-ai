@@ -75,8 +75,10 @@ minted token carries `roles: ["data_scientist"]`, `purpose:
 Keycloak persona gets on the cluster. The only config difference is the roles
 claim path: `AI_INSIGHT_AUTH__ROLES_CLAIM=roles` for the guard,
 `realm_access.roles` for Keycloak. Locally, `present.sh operator` is refused
-by the UI client's policy (deny case); for a purpose-deny case locally, present
-a role with a purpose set lacking `ai_insight`.
+by the UI client's policy (deny case); for a purpose-deny case locally, use
+`present.sh data_analyst` — it presents purpose `analytics` only (purposes
+follow the role, like the Keycloak personas), so OPA answers 403 on the AI
+path.
 
 ## Workflow
 
