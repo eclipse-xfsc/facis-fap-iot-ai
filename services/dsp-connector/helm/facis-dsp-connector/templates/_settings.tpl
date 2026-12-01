@@ -15,6 +15,8 @@ DSP_IAM_VP_TTL_SECONDS: {{ .Values.dsp.iam.vpTtlSeconds | quote }}
 DSP_STATUS_LIST_BIT_ORDER: {{ .Values.dsp.iam.statusListBitOrder | quote }}
 DSP_IAM_DISCLOSE: {{ .Values.dsp.iam.disclose | quote }}
 OCM_POLICY_URL: {{ .Values.dsp.iam.policyUrl | quote }}
+IAM_ISSUER_URL: {{ .Values.dsp.iam.issuerUrl | quote }}
+IAM_STATUS_URL: {{ .Values.dsp.iam.statusUrl | quote }}
 OCM_CRYPTO_URL: {{ .Values.dsp.iam.wallet.cryptoUrl | quote }}
 OCM_STORAGE_URL: {{ .Values.dsp.iam.wallet.storageUrl | quote }}
 OCM_RETRIEVAL_URL: {{ .Values.dsp.iam.wallet.retrievalUrl | quote }}
