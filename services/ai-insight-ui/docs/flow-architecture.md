@@ -163,7 +163,7 @@ services/reducers.ts:
 | Path | Purpose |
 |---|---|
 | `/api/v1/aiInsight/deploy` (POST) | Standard FAP zip-POST deploy mechanism — accepts a Vite-built bundle, extracts to `/data/uibuilder/aiInsight/src`, rewrites `/assets/` paths. |
-| `/orce/api/v1/_internal/connections` (GET) | Operator endpoint reporting live UIBUILDER connection count + per-socket session metadata. |
+| `/orce/api/v1/_internal/connections` (GET) | Operator endpoint reporting the live UIBUILDER connection count. |
 | `/orce/api/v1/health` | ORCE liveness. |
 | `/orce/api/v1/streetlights` / `/traffic` / `/events` / `/city-weather` (and per-id `/current` / `/history`) | Smart City HTTP shape consumed by the restored Vue views via `services/api.ts` simGet helpers. Backed by the same Trino queries as the FAP `smart-city.*` actions. |
 | `/orce/api/v1/meters/:id/history` / `/pv/:id/history` / `/weather/:id/history` | Analytics history endpoints (Trino-backed). |

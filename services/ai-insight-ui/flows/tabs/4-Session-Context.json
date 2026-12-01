@@ -4,7 +4,7 @@
         "type": "tab",
         "label": "Session Context",
         "disabled": false,
-        "info": "Per-client session lifecycle implemented per FAP §11 (refresh recovery rule). Receives UIBUILDER control events ('client connect' / 'client disconnect' / 'ready') via link-from-uib-control and maintains flow.context().get('sessions') keyed by _socketId. Each entry tracks connectedAt, conversationHistory (last 20 messages), and preferences.\n\nAlso implements:\n  - bootstrap.session FAP action — returns initial view-model on first command after connect.\n  - GET /api/v1/_internal/connections — operator endpoint reporting live connection count + per-session metadata. Used by smoke-browser-console.mjs and surfaced as the reviewer's 'real connection count' gate.\n  - 5-minute watchdog interval — prunes any session entry older than 1h (failsafe against missed disconnect events).\n\nFAP Guideline reference: §8 (sessionId state block), §11 (refresh and recovery), §19 (Refresh recovery works)."
+        "info": "Per-client session lifecycle implemented per FAP §11 (refresh recovery rule). Receives UIBUILDER control events ('client connect' / 'client disconnect' / 'ready') via link-from-uib-control and maintains flow.context().get('sessions') keyed by _socketId. Each entry tracks connectedAt, conversationHistory (last 20 messages), and preferences.\n\nAlso implements:\n  - bootstrap.session FAP action — returns initial view-model on first command after connect.\n  - GET /api/v1/_internal/connections — operator endpoint reporting the live connection count. Used by smoke-browser-console.mjs and surfaced as the reviewer's 'real connection count' gate.\n  - 5-minute watchdog interval — prunes any session entry older than 1h (failsafe against missed disconnect events).\n\nFAP Guideline reference: §8 (sessionId state block), §11 (refresh and recovery), §19 (Refresh recovery works)."
     },
     {
         "id": "link-from-uib-control",
@@ -83,8 +83,8 @@
         "id": "fn_internal_connections",
         "type": "function",
         "z": "tab-session",
-        "name": "build connections snapshot",
-        "func": "const sessions = flow.get('sessions') || {};\nconst rows = Object.entries(sessions).map(([socketId, s]) => ({\n    socketId,\n    connectedAt: s.connectedAt,\n    messageCount: s.messageCount || 0\n}));\nmsg.statusCode = 200;\nmsg.headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };\nmsg.payload = { count: rows.length, sessions: rows };\nreturn msg;\n",
+        "name": "build connections count",
+        "func": "const sessions = flow.get('sessions') || {};\nmsg.statusCode = 200;\nmsg.headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };\nmsg.payload = { count: Object.keys(sessions).length };\nreturn msg;\n",
         "outputs": 1,
         "noerr": 0,
         "initialize": "",

@@ -297,3 +297,12 @@ test('the socket is the one uibuilder reports, never the one the client names', 
     assert.deepEqual(nodes.filter((n) => JSON.stringify(n.wires || []).includes('"fn_dispatcher_auth"')).map((n) => n.id), ['fn_dispatcher_validate']);
     assert.deepEqual(nodes.filter((n) => JSON.stringify(n.wires || []).includes('"fn_dispatcher_validate"')).map((n) => n.id), ['fn_dispatcher_normalize']);
 });
+
+test('the connections endpoint returns a count, nothing about the connections', async () => {
+    for (const ids of [[], ['a', 'b']]) {
+        const flowCtx = new Map([['sessions', Object.fromEntries(ids.map((id) => [id, { connectedAt: 1, messageCount: 0 }]))]]);
+        const r = await runNode(TAB('4-Session-Context.json'), 'fn_internal_connections', { msg: {}, env: {}, flowCtx });
+        assert.deepEqual(r.errors, []);
+        assert.equal(JSON.stringify(r.result.payload), JSON.stringify({ count: ids.length }));
+    }
+});
