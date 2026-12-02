@@ -17,6 +17,8 @@ DSP_KAFKA_BOOTSTRAP: {{ .Values.dsp.kafkaBootstrap | quote }}
 DSP_IAM_ENFORCE: {{ .Values.dsp.iam.enforce | quote }}
 DSP_VP_AUDIENCE: {{ .Values.dsp.iam.vpAudience | quote }}
 DSP_TRUSTED_ISSUERS: {{ .Values.dsp.iam.trustedIssuers | quote }}
+IAM_ISSUER_URL: {{ .Values.dsp.iam.issuerUrl | quote }}
+IAM_STATUS_URL: {{ .Values.dsp.iam.statusUrl | quote }}
 DSP_IAM_JTI_TTL_SECONDS: {{ .Values.dsp.iam.jtiTtlSeconds | quote }}
 DSP_IAM_DID_CACHE_TTL_SECONDS: {{ .Values.dsp.iam.didCacheTtlSeconds | quote }}
 DSP_IAM_CATALOGUE: {{ .Values.dsp.iam.catalogueMode | quote }}
