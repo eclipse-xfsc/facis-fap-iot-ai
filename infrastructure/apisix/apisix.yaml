@@ -16,11 +16,12 @@
 #     real values.
 #   - pin the image by digest at deploy time (infrastructure/wstack convention).
 #   - APISIX >= 3.8 is required for the core `opa` plugin.
-#   - Trusted issuer (OIDC discovery URL below): the guard, since PR #27 made
-#     it the login provider for web applications (its tokens carry the flat
-#     `roles` claim, which facis.apisix understands). Point `discovery` at the
-#     Keycloak realm instead if the gateway must trust Keycloak directly.
-#     Recorded in docs/architecture*.md — see infrastructure/apisix/README.md.
+#   - Trusted issuer (OIDC discovery URL below): a deploy-time value with NO
+#     default. The guard is the intended issuer since PR #27 made it the login
+#     provider for web applications (its tokens carry the flat `roles` claim,
+#     which facis.apisix understands); the Keycloak realm URL works too. The
+#     egress NetworkPolicy has a matching rule for the guard namespace.
+#     Recorded in docs/architecture/icam-target-architecture.md §5.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -66,10 +67,11 @@ data:
           # bearer_only + discovery: signature checked against Keycloak's
           # JWKS; requests without a valid token are rejected with 401.
           openid-connect:
-            # Trusted issuer — deploy-time setting (see header comment):
-            # default = the guard (PR #27 login provider); use the Keycloak
-            # realm URL if the gateway must trust Keycloak tokens directly.
-            discovery: "http://guard-edge.guard-local.svc.cluster.local:8080/.well-known/openid-configuration"
+            # Trusted issuer — deploy-time value, NO default: set it to the
+            # guard's public endpoint (PR #27 login provider, flat `roles`
+            # claim which facis.apisix reads) or to the Keycloak realm URL.
+            # The egress NetworkPolicy below must allow this address.
+            discovery: "REPLACE-AT-DEPLOY: <trusted-issuer>/.well-known/openid-configuration"
             client_id: "facis-lakehouse-api"
             client_secret: "${APISIX_OIDC_CLIENT_SECRET}"
             bearer_only: true
@@ -92,7 +94,12 @@ data:
           limit-count:
             count: 10
             time_window: 60
-            key: "$http_x_forwarded_for"
+            # key_type defaults to "var": APISIX resolves the nginx variable
+            # named by `key` — "http_x_forwarded_for" (the X-Forwarded-For
+            # header), NOT "$http_x_forwarded_for" (a literal "$..." name is
+            # not found and limit-count falls back to remote_addr, i.e. one
+            # bucket for everybody behind ingress-nginx).
+            key: "http_x_forwarded_for"
             policy: "local"
             rejected_code: 429
           # /lakehouse/data/<assetId> -> GET /api/data/<assetId> (HMAC-signed
@@ -222,4 +229,12 @@ spec:
     - to:
         - ipBlock: { cidr: 0.0.0.0/0 }
       ports:
-        - { port: 443 }    # identity.facis.cloud (OIDC discovery / JWKS / introspection)
+        - { port: 443 }    # external OIDC issuer, e.g. identity.facis.cloud (Keycloak realm)
+    # In-cluster OIDC issuer (the guard, PR #27): allow egress to the
+    # namespace where the guard is deployed and to its HTTP port. Adjust the
+    # namespace label and port to the deploy-time `discovery` value above.
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: guard }
+      ports:
+        - { port: 8080 }   # guard public endpoint (discovery + JWKS)
