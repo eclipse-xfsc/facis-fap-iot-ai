@@ -101,8 +101,8 @@ test('issue: claims are validated against the role credential schema -> 422', as
 test('issue: the constants in the flow match the credential schema files (no drift)', () => {
     const flow = loadFlow(FLOW);
     const func = getNode(flow, 'dsp-iam-admin-auth').func;
-    const roleSchema = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'schemas', 'credentials', 'FapIotAiRoleCredential.schema.json'), 'utf8'));
-    const common = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'schemas', 'credentials', 'facis-common.schema.json'), 'utf8'));
+    const roleSchema = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', '..', 'schemas', 'credentials', 'FapIotAiRoleCredential.schema.json'), 'utf8'));
+    const common = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', '..', 'schemas', 'credentials', 'facis-common.schema.json'), 'utf8'));
     // allowed claims = credentialSubject properties minus the holder id
     const schemaClaims = Object.keys(roleSchema.properties.credentialSubject.properties).filter((k) => k !== 'id').sort();
     const schemaRoles = common.$defs.role.enum.slice().sort();
