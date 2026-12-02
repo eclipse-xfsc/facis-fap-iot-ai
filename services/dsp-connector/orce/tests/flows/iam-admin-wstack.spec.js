@@ -7,13 +7,17 @@
 // DELETE /iam/admin/credentials revokes a status list entry through the
 // statuslist-service's real route (POST /status/{tenantId}/{listId}/revoke/{index},
 // with the statusListUri host checked against DSP_TRUSTED_ISSUERS). Runs the
-// committed function nodes through harness/run-node.js; the storage, issuer and
-// status list answers are fed in as the http request nodes would.
+// committed function nodes through harness/run-node.js; the storage and issuer
+// answers are fed in as the http request nodes would, while the revoke status
+// call runs for real through the flow's own `http request` node against a
+// local http.createServer stub (last test, same pattern as
+// dsp-data-trino-harness.spec.js).
 //
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
+const http = require('node:http');
 const { runNode, loadFlow, getNode } = require('../harness/run-node.js');
 
 const FLOW = path.join(__dirname, '..', '..', 'flows', 'facis-dsp-iam-admin.json');
@@ -237,4 +241,62 @@ test('revoke: 200 (RevokeResult) -> revoked, else 502; the event is logged with 
     const bad = await step('dsp-iam-revoke-done', Object.assign(a.msg, { statusCode: 400, payload: { message: 'no such index', status: 400 } }));
     assert.equal(bad.msg.statusCode, 502);
     assert.equal(bad.msg.payload.error, 'revocation_failed');
+});
+
+test('revoke: the real http request node POSTs /status/{tenantId}/{listId}/revoke/{index} to a live stub on 127.0.0.1', async () => {
+    // The stub records every request; IAM_STATUS_URL points at it, so the
+    // flow's own `http request` node (dsp-iam-revoke-http, run through
+    // run-node.js) performs the actual wire call — the test covers the real
+    // method/path/empty-body, not a hand-built URL.
+    const seen = [];
+    let stubStatus = 200;
+    const server = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () => {
+            seen.push({ method: req.method, url: req.url, body });
+            res.setHeader('Content-Type', 'application/json');
+            if (stubStatus === 200) {
+                res.end(JSON.stringify({ tenantId: 'participant', listId: 123, index: 7, status: 'revoked' }));
+            } else {
+                res.statusCode = stubStatus;
+                res.end(JSON.stringify({ message: 'no such status entry' }));
+            }
+        });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const env = Object.assign({}, ENV, { IAM_STATUS_URL: 'http://127.0.0.1:' + server.address().port });
+    const body = { statusListUri: 'https://issuer.spec.local/api/status/123', index: 7 };
+    try {
+        // auth builds the revoke POST, the http request node performs it for real
+        const a = await step('dsp-iam-revoke-auth', post(body), env);
+        assert.equal(a.port, 0);
+        const h = await step('dsp-iam-revoke-http', a.msg, env);
+        assert.equal(h.port, 0);
+        assert.equal(h.msg.statusCode, 200);
+        assert.equal(seen.length, 1);
+        assert.equal(seen[0].method, 'POST');
+        assert.equal(seen[0].url, '/status/participant/123/revoke/7');
+        assert.equal(seen[0].body, '');
+        // the stub's 200 (RevokeResult) comes out as 200 {status:'revoked'}
+        const d = await step('dsp-iam-revoke-done', h.msg, env);
+        assert.equal(d.msg.statusCode, 200);
+        assert.equal(d.msg.payload.status, 'revoked');
+        assert.equal(d.msg.payload.id, '123');
+        assert.equal(d.msg.payload.index, 7);
+        assert.ok(d.msg.payload.correlationId);
+        // a 404 from the status list service comes out as 502 revocation_failed
+        stubStatus = 404;
+        const a2 = await step('dsp-iam-revoke-auth', post(body), env);
+        const h2 = await step('dsp-iam-revoke-http', a2.msg, env);
+        assert.equal(h2.msg.statusCode, 404);
+        const d2 = await step('dsp-iam-revoke-done', h2.msg, env);
+        assert.equal(d2.msg.statusCode, 502);
+        assert.equal(d2.msg.payload.error, 'revocation_failed');
+        assert.equal(seen.length, 2);
+        assert.equal(seen[1].method, 'POST');
+        assert.equal(seen[1].url, '/status/participant/123/revoke/7');
+    } finally {
+        server.close();
+    }
 });
