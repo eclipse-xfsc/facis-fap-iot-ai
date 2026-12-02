@@ -29,6 +29,11 @@ spec:
       labels:
         {{- include "facis-dsp-connector.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: dsp-orce
+      {{- if not .Values.dsp.renderSecret }}
+      annotations:
+        # the pod reads its settings at start: a changed setting restarts it
+        checksum/settings: {{ include "facis-dsp-connector.settings" . | sha256sum }}
+      {{- end }}
     spec:
       serviceAccountName: {{ include "facis-dsp-connector.serviceAccountName" . }}
       securityContext:
@@ -321,9 +326,16 @@ spec:
                   # pre-created keySecret (prod path).
                   name: {{ if .Values.dsp.iam.privateJwk }}{{ include "facis-dsp-connector.fullname" . }}-identity-key{{ else }}{{ .Values.dsp.iam.keySecret }}{{ end }}
                   key: privateJwk
+            {{- with .Values.dedicatedOrce.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           envFrom:
             - secretRef:
                 name: {{ include "facis-dsp-connector.fullname" . }}-dsp-secrets
+            {{- if not .Values.dsp.renderSecret }}
+            - configMapRef:
+                name: {{ include "facis-dsp-connector.fullname" . }}-dsp-settings
+            {{- end }}
           ports:
             - name: orce
               containerPort: 1880
