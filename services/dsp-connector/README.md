@@ -51,6 +51,8 @@ The identity settings, and a local check against a W-Stack, are in
 | `DSP_IAM_DID_CACHE_TTL_SECONDS` | `300` | No | Cache TTL for resolved did:web documents |
 | `DSP_IAM_DISCLOSE` | `legalName,participantRoles` | No | Claims presented when the credential holds them as disclosures |
 | `DSP_ADMIN_TOKEN` | — | For offers | Admin token of `POST /iam/credentials/offers`; empty refuses every call |
+| `IAM_ISSUER_URL` | — | For iam.admin | Issuing API base for role-credential offers (`POST /iam/admin/role-offers`); empty fails closed |
+| `IAM_STATUS_URL` | — | For iam.admin | Issuer's status list service base (`DELETE /iam/admin/credentials`, `POST /iam/admin/credentials/revoke`); empty fails closed |
 | `OCM_POLICY_URL` | — | **Yes** | Policy engine serving `infrastructure/opa/bundle` (negotiation permit) |
 | `OCM_CRYPTO_URL`, `OCM_STORAGE_URL`, `OCM_RETRIEVAL_URL` | — | **Yes** | The connector's W-Stack tenant: crypto provider, credential storage, retrieval service |
 | `OCM_TENANT`, `OCM_ACCOUNT`, `OCM_REGION`, `OCM_COUNTRY` | —, `default`, `EU`, `DE` | **Yes** | The tenant, and where its credentials are filed |
