@@ -110,8 +110,8 @@ test('issue: the constants in the flow match the credential schema files (no dri
     const schemaPurposePattern = common.$defs.purpose.pattern;
     const allowed = func.match(/const ALLOWED = \[([^\]]*)\]/)[1].split(',').map((s) => s.trim().replace(/['"]/g, '')).sort();
     const roles = func.match(/const ROLES = \[([^\]]*)\]/)[1].split(',').map((s) => s.trim().replace(/['"]/g, '')).sort();
-    const didMatch = func.match(/claims\.org_did[^;]*?\/(\^did:web:[^/]+)\/\.test/);
-    const purposeMatch = func.match(/\/(\^[a-z]\[[^/]+)\/\.test\(p\)/);
+    const didMatch = func.match(/\/(\^did:web:[^/]+)\/\.test\(claims\.org_did\)/);
+    const purposeMatch = func.match(/\/(\^[a-z][^/]+)\/\.test\(p\)/);
     assert.deepEqual(allowed, schemaClaims, 'ALLOWED must equal the schema credentialSubject properties (minus id)');
     assert.deepEqual(roles, schemaRoles, 'ROLES must equal facis-common $defs.role.enum');
     assert.equal(didMatch[1], schemaDidPattern, 'org_did pattern must equal facis-common $defs.didWeb.pattern');
