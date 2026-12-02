@@ -177,10 +177,12 @@ KEYCLOAK_ADMIN_PASSWORD='<master-realm-admin>' \
 # https://fap-iotai.facis.cloud to webOrigins. No-op on second run.
 ```
 
-Optional but recommended: **assign the `admin` realm role to the user
-that should access /admin/users etc.** The Phase-5 `tab_aiui_admin` flow
-verifies the caller's JWT via Keycloak `/userinfo` and requires
-`realm_access.roles ⊇ ['admin']`.
+`/admin/users` and the other administration pages need the credential role
+`administrator`, from the caller's verified token. The flow still reads the users
+and roles from Keycloak with its own credentials (`KEYCLOAK_ADMIN_*`).
+
+Every UIBUILDER action but `ping` needs a verified token: the ORCE needs the AI
+Insight service's `AI_INSIGHT_AUTH__ISSUER`, `__JWKS_URL` and `__AUDIENCE`.
 
 ---
 
@@ -240,7 +242,7 @@ curl -sS -o /dev/null -w 'GET /api/v1/admin/users (no auth)        %{http_code}\
 T=$(date -u +%Y-%m-%d)
 curl -sS -X POST -H 'Content-Type: application/json' \
   -H 'x-agreement-id: facis-ui' -H 'x-asset-id: facis-platform' \
-  -H 'x-user-roles: ai_insight_consumer' \
+  -H "Authorization: Bearer $TOKEN" \
   -d "{\"start_ts\":\"${T}T00:00:00Z\",\"end_ts\":\"${T}T23:59:59Z\",\"timezone\":\"UTC\"}" \
   https://fap-iotai.facis.cloud/api/v1/insights/energy-summary | jq '.summary'
 ```

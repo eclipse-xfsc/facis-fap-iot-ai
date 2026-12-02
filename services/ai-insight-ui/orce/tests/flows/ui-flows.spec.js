@@ -38,14 +38,6 @@ test('node ids are unique across the UI flow set (shared ORCE pod safety)', () =
     }
 });
 
-test('admin proxy verifies a Keycloak token and requires the admin role (NF-6)', () => {
-    const fn = readFlow('admin.json').find((n) => n.id === 'fn_admin_route');
-    assert.ok(fn, 'fn_admin_route missing');
-    assert.match(fn.func, /userinfo/, 'admin route must verify the caller token via Keycloak');
-    assert.match(fn.func, /realm_access/, 'roles must come from the verified token');
-    assert.match(fn.func, /admin/, 'admin role gate');
-});
-
 test('SPA fallback serves index.html and sets HTML headers', () => {
     const flow = readFlow('spa-fallback.json');
     const httpIn = flow.find((n) => n.type === 'http in');

@@ -39,6 +39,15 @@ else
   [[ -d "$APP_DIR/dist" ]] || { echo "dist/ missing; cannot --skip-build" >&2; exit 2; }
 fi
 
+# the guard's issuer is a setting of the deployment, not of the build
+if [[ -n "${OIDC_ISSUER:-}" ]]; then
+  case "$OIDC_ISSUER" in https://*) ;; *) echo "OIDC_ISSUER must be an https URL" >&2; exit 2 ;; esac
+  printf '{"issuer": "%s"}\n' "$OIDC_ISSUER" > "$APP_DIR/dist/auth-config.json"
+elif [[ ! -f "$APP_DIR/dist/auth-config.json" ]]; then
+  echo "OIDC_ISSUER is not set: the bundle would have no login service. Set the guard's issuer URL." >&2
+  exit 2
+fi
+
 echo "[2/3] Packaging bundle.zip"
 ZIP="$APP_DIR/bundle.zip"
 rm -f "$ZIP"
