@@ -31,10 +31,22 @@
 // that has actually caused bugs (business logic in function-node bodies),
 // without attempting a full embedded-Node-RED-runtime harness in one
 // sitting.
+//
+// `type:"http request"` nodes are also supported, emulated with a REAL HTTP
+// request issued from this test process (node:http/node:https — the vm
+// sandbox has no fetch, but this harness module runs in plain Node):
+// method "use" takes msg.method, an empty url takes msg.url, ret
+// "obj"/"bin"/"txt" shapes the response body, and the output msg is the
+// input msg with payload/statusCode/headers/responseUrl set. A spec can
+// therefore point e.g. IAM_STATUS_URL at a local http.createServer stub
+// (listen(0, '127.0.0.1'), same pattern as dsp-data-trino-harness.spec.js)
+// and exercise the actual wire call instead of hand-feeding the answer.
 
 const vm = require('vm');
 const util = require('util');
 const path = require('path');
+const http = require('node:http');
+const https = require('node:https');
 
 function loadFlow(flowPath) {
     // Fresh parse every call (not require()'s cached module) so a test
@@ -47,7 +59,7 @@ function loadFlow(flowPath) {
 function getNode(flowJson, nodeId) {
     const n = flowJson.find((x) => x.id === nodeId);
     if (!n) throw new Error('run-node: no node with id "' + nodeId + '" in this flow file');
-    if (n.type !== 'function') throw new Error('run-node: node "' + nodeId + '" is type "' + n.type + '", not "function" — only function nodes are supported');
+    if (n.type !== 'function' && n.type !== 'http request') throw new Error('run-node: node "' + nodeId + '" is type "' + n.type + '" — only function and http request nodes are supported');
     return n;
 }
 
@@ -59,8 +71,75 @@ function resolveLib(moduleName) {
     return require(moduleName);
 }
 
+// Emulates a Node-RED `http request` node with a REAL HTTP request issued
+// from this test process. Config semantics follow the node: method "use"
+// takes msg.method (default GET), an empty url takes msg.url, the node's
+// own headers merge over msg.headers, and ret "obj"/"bin"/"txt" shapes
+// the response body. The output is the input msg mutated the way the node
+// does in Node-RED: payload, statusCode, headers (response headers) and
+// responseUrl are set, every other property (e.g. _revoke) is preserved,
+// and result is [msg] (single output). A transport error is reported in
+// `errors` — in a real flow Node-RED would route it to a catch node.
+async function runHttpRequestNode(node, msg) {
+    try {
+        const method = String(node.method === 'use' ? (msg.method || 'GET') : (node.method || 'GET')).toUpperCase();
+        const urlStr = node.url || msg.url;
+        const headers = Object.assign({}, msg.headers);
+        for (const h of node.headers || []) {
+            if (!h) continue;
+            if (typeof h === 'string') {
+                const i = h.indexOf(':');
+                if (i > 0) headers[h.slice(0, i).trim()] = h.slice(i + 1).trim();
+            } else if (h.name) {
+                headers[h.name] = h.value;
+            }
+        }
+        let body;
+        if (method !== 'GET' && method !== 'HEAD' && msg.payload !== undefined && msg.payload !== null) {
+            if (Buffer.isBuffer(msg.payload)) body = msg.payload;
+            else if (typeof msg.payload === 'string') body = msg.payload;
+            else {
+                body = JSON.stringify(msg.payload);
+                if (!Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json';
+            }
+        }
+        const u = new URL(urlStr);
+        const mod = u.protocol === 'https:' ? https : http;
+        const res = await new Promise((resolve, reject) => {
+            const req = mod.request({
+                protocol: u.protocol,
+                hostname: u.hostname,
+                port: u.port || (u.protocol === 'https:' ? 443 : 80),
+                path: u.pathname + u.search,
+                method,
+                headers
+            }, resolve);
+            req.on('error', reject);
+            if (body !== undefined) req.write(body);
+            req.end();
+        });
+        const chunks = [];
+        for await (const c of res) chunks.push(c);
+        const raw = Buffer.concat(chunks);
+        let payload;
+        if (node.ret === 'bin') payload = raw;
+        else if (node.ret === 'obj') {
+            const txt = raw.toString('utf8');
+            try { payload = JSON.parse(txt); } catch (e) { payload = txt; }
+        } else payload = raw.toString('utf8');
+        msg.payload = payload;
+        msg.statusCode = res.statusCode;
+        msg.headers = res.headers;
+        msg.responseUrl = res.responseUrl || urlStr;
+        return { result: [msg], sent: [], warnings: [], errors: [], node };
+    } catch (err) {
+        return { result: null, sent: [], warnings: [], errors: [err], node };
+    }
+}
+
 /**
- * Run one function node's real `func` body from a flow JSON file.
+ * Run one node from a flow JSON file: a `function` node's real `func` body,
+ * or an `http request` node emulated with a real HTTP call.
  *
  * @param {string} flowPath - absolute or relative path to the flow JSON file
  * @param {string} nodeId - the node's id
@@ -85,6 +164,7 @@ async function runNode(flowPath, nodeId, opts) {
     const node = getNode(flowJson, nodeId);
 
     const msg = (opts && opts.msg) || {};
+    if (node.type === 'http request') return runHttpRequestNode(node, msg);
     const env = (opts && opts.env) || {};
     const globalCtx = (opts && opts.globalCtx) || new Map();
     const flowCtx = (opts && opts.flowCtx) || new Map();
