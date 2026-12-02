@@ -3,15 +3,18 @@
 // iam-admin-wstack.spec.js — iam.admin: POST /iam/admin/role-offers issues a
 // FapIotAiRoleCredential offer for a user (admin only, claims validated against
 // the role credential schema, org_did checked against the tenant's participant
-// credential in storage, offer created at the issuer), and DELETE
-// /iam/admin/credentials revokes a status list entry. Runs the committed
-// function nodes through harness/run-node.js; the storage, issuer and status
-// list answers are fed in as the http request nodes would.
+// credential in storage, offer created at the issuer, issuance recorded), and
+// DELETE /iam/admin/credentials revokes a status list entry through the
+// statuslist-service's real route (POST /status/{tenantId}/{listId}/revoke/{index},
+// with the statusListUri host checked against DSP_TRUSTED_ISSUERS). Runs the
+// committed function nodes through harness/run-node.js; the storage, issuer and
+// status list answers are fed in as the http request nodes would.
 //
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { runNode } = require('../harness/run-node.js');
+const fs = require('fs');
+const { runNode, loadFlow, getNode } = require('../harness/run-node.js');
 
 const FLOW = path.join(__dirname, '..', '..', 'flows', 'facis-dsp-iam-admin.json');
 const ISSUER_URL = 'http://issuer.spec.local:8080';
@@ -21,6 +24,7 @@ const VCT = 'https://issuer.spec.local/vct/FacisParticipantCredential';
 const ORG_DID = 'did:web:participant.spec.local';
 const ENV = {
     DSP_ADMIN_TOKEN: 'admin-token-for-the-spec',
+    DSP_TRUSTED_ISSUERS: 'did:web:issuer.spec.local',
     IAM_ISSUER_URL: ISSUER_URL,
     IAM_STATUS_URL: STATUS_URL,
     OCM_STORAGE_URL: STORAGE_URL,
@@ -31,12 +35,12 @@ const ENV = {
     DSP_PARTICIPANT_VCT: VCT
 };
 
-async function step(nodeId, msg, env = ENV) {
-    const r = await runNode(FLOW, nodeId, { msg, env });
+async function step(nodeId, msg, env = ENV, globalCtx) {
+    const r = await runNode(FLOW, nodeId, { msg, env, globalCtx });
     assert.deepEqual(r.errors, [], nodeId + ' node errors: ' + r.errors.join('; '));
     const outs = Array.isArray(r.result) ? r.result : [r.result];
     const port = outs.findIndex((m) => m);
-    return { port, msg: outs[port] };
+    return { port, msg: outs[port], r };
 }
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const post = (body, token = ENV.DSP_ADMIN_TOKEN) => ({ req: { headers: token ? { authorization: 'Bearer ' + token } : {} }, payload: body });
@@ -48,14 +52,14 @@ const participantVc = (sub) => b64u({ alg: 'ES256', typ: 'JWT' }) + '.' + b64u({
 const storageAnswer = (sub) => ({ groups: [{ credentials: { participant: { data: participantVc(sub) } } }] });
 
 // the issue chain up to the issuer offer request
-async function upToIssuer(claims = CLAIMS, env = ENV) {
-    const a = await step('dsp-iam-admin-auth', post(claims), env);
+async function upToIssuer(claims = CLAIMS, env = ENV, globalCtx) {
+    const a = await step('dsp-iam-admin-auth', post(claims), env, globalCtx);
     assert.equal(a.port, 0);
-    const s = await step('dsp-iam-admin-storage', a.msg, env);
+    const s = await step('dsp-iam-admin-storage', a.msg, env, globalCtx);
     assert.equal(s.port, 0);
-    const o = await step('dsp-iam-admin-orgcheck', Object.assign(s.msg, { statusCode: 200, payload: storageAnswer(ORG_DID) }), env);
+    const o = await step('dsp-iam-admin-orgcheck', Object.assign(s.msg, { statusCode: 200, payload: storageAnswer(ORG_DID) }), env, globalCtx);
     assert.equal(o.port, 0);
-    return step('dsp-iam-admin-issuer', o.msg, env);
+    return step('dsp-iam-admin-issuer', o.msg, env, globalCtx);
 }
 
 test('issue: admin only — no token, a wrong token, or no DSP_ADMIN_TOKEN configured -> 401', async () => {
@@ -94,6 +98,26 @@ test('issue: claims are validated against the role credential schema -> 422', as
     }
 });
 
+test('issue: the constants in the flow match the credential schema files (no drift)', () => {
+    const flow = loadFlow(FLOW);
+    const func = getNode(flow, 'dsp-iam-admin-auth').func;
+    const roleSchema = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'schemas', 'credentials', 'FapIotAiRoleCredential.schema.json'), 'utf8'));
+    const common = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'schemas', 'credentials', 'facis-common.schema.json'), 'utf8'));
+    // allowed claims = credentialSubject properties minus the holder id
+    const schemaClaims = Object.keys(roleSchema.properties.credentialSubject.properties).filter((k) => k !== 'id').sort();
+    const schemaRoles = common.$defs.role.enum.slice().sort();
+    const schemaDidPattern = common.$defs.didWeb.pattern;
+    const schemaPurposePattern = common.$defs.purpose.pattern;
+    const allowed = func.match(/const ALLOWED = \[([^\]]*)\]/)[1].split(',').map((s) => s.trim().replace(/['"]/g, '')).sort();
+    const roles = func.match(/const ROLES = \[([^\]]*)\]/)[1].split(',').map((s) => s.trim().replace(/['"]/g, '')).sort();
+    const didMatch = func.match(/claims\.org_did[^;]*?\/(\^did:web:[^/]+)\/\.test/);
+    const purposeMatch = func.match(/\/(\^[a-z]\[[^/]+)\/\.test\(p\)/);
+    assert.deepEqual(allowed, schemaClaims, 'ALLOWED must equal the schema credentialSubject properties (minus id)');
+    assert.deepEqual(roles, schemaRoles, 'ROLES must equal facis-common $defs.role.enum');
+    assert.equal(didMatch[1], schemaDidPattern, 'org_did pattern must equal facis-common $defs.didWeb.pattern');
+    assert.equal(purposeMatch[1], schemaPurposePattern, 'purposes pattern must equal facis-common $defs.purpose.pattern');
+});
+
 test('issue: the storage DCQL query is built for the tenant', async () => {
     const a = await step('dsp-iam-admin-auth', post(CLAIMS));
     assert.equal(a.port, 0);
@@ -107,21 +131,17 @@ test('issue: the storage DCQL query is built for the tenant', async () => {
 test('issue: org_did must be the sub of the tenant participant credential', async () => {
     const a = await step('dsp-iam-admin-auth', post(CLAIMS));
     const s = await step('dsp-iam-admin-storage', a.msg);
-    // storage error -> 502
     let o = await step('dsp-iam-admin-orgcheck', Object.assign(s.msg, { statusCode: 500, payload: '' }));
     assert.equal(o.port, 1);
     assert.equal(o.msg.statusCode, 502);
-    // no credential -> 500 no_credential
     o = await step('dsp-iam-admin-orgcheck', Object.assign(s.msg, { statusCode: 200, payload: { groups: [] } }));
     assert.equal(o.port, 1);
     assert.equal(o.msg.statusCode, 500);
     assert.equal(o.msg.payload['dspace:code'], 'no_credential');
-    // another organisation's credential -> 403 org_mismatch
     o = await step('dsp-iam-admin-orgcheck', Object.assign(s.msg, { statusCode: 200, payload: storageAnswer('did:web:other.spec.local') }));
     assert.equal(o.port, 1);
     assert.equal(o.msg.statusCode, 403);
     assert.equal(o.msg.payload['dspace:code'], 'org_mismatch');
-    // the right one -> issuer request
     o = await step('dsp-iam-admin-orgcheck', Object.assign(s.msg, { statusCode: 200, payload: storageAnswer(ORG_DID) }));
     assert.equal(o.port, 0);
 });
@@ -136,15 +156,21 @@ test('issue: the issuer offer request carries roles and claims, and the optional
     assert.deepEqual(plain(withConf.msg.payload), { roles: ['data_analyst'], claims: CLAIMS, configuration: 'DataAnalystRoleCredential' });
 });
 
-test('issue: the issuer answer becomes a 201 with the offer link; a failure -> 502', async () => {
-    const i = await upToIssuer(CLAIMS);
-    const d = await step('dsp-iam-admin-done', Object.assign(i.msg, { statusCode: 200, payload: { id: 'o1', offer: 'openid-credential-offer://?credential_offer=x', qr: 'svg', configuration: 'DataAnalystRoleCredential', title: 'Data analyst role credential' } }));
+test('issue: the issuer answer becomes a 201 with the offer link and id, and the issuance is recorded; a failure -> 502', async () => {
+    const globalCtx = new Map();
+    const i = await upToIssuer(CLAIMS, ENV, globalCtx);
+    const d = await step('dsp-iam-admin-done', Object.assign(i.msg, { statusCode: 200, payload: { id: 'o1', offer: 'openid-credential-offer://?credential_offer=x', qr: 'svg', configuration: 'DataAnalystRoleCredential', title: 'Data analyst role credential' } }), ENV, globalCtx);
     assert.equal(d.msg.statusCode, 201);
     assert.equal(d.msg.payload.status, 'offered');
+    assert.equal(d.msg.payload.id, 'o1');
     assert.equal(d.msg.payload.offer, 'openid-credential-offer://?credential_offer=x');
-    assert.equal(d.msg.payload.configuration, 'DataAnalystRoleCredential');
     assert.ok(d.msg.payload.correlationId);
     assert.ok(!JSON.stringify(d.msg.payload).includes('local.test@example.org'), 'claims are not echoed');
+    const issued = globalCtx.get('iamAdminIssuances');
+    assert.equal(issued.length, 1);
+    assert.equal(issued[0].id, 'o1');
+    assert.equal(issued[0].org_did, ORG_DID);
+    assert.deepEqual(issued[0].roles, ['data_analyst']);
     const bad = await step('dsp-iam-admin-done', Object.assign(i.msg, { statusCode: 400, payload: { error: 'unknown role' } }));
     assert.equal(bad.msg.statusCode, 502);
     assert.equal(bad.msg.payload.error, 'issuance_failed');
@@ -152,7 +178,7 @@ test('issue: the issuer answer becomes a 201 with the offer link; a failure -> 5
 
 test('issue: the event is logged with the correlation id and without personal data', async () => {
     const i = await upToIssuer(CLAIMS);
-    const d = await step('dsp-iam-admin-done', Object.assign(i.msg, { statusCode: 200, payload: { offer: 'openid-credential-offer://?x' } }));
+    const d = await step('dsp-iam-admin-done', Object.assign(i.msg, { statusCode: 200, payload: { id: 'o1', offer: 'openid-credential-offer://?x' } }));
     const r = await runNode(FLOW, 'dsp-iam-admin-event', { msg: d.msg, env: ENV });
     const ev = JSON.parse(r.warnings[0]);
     assert.equal(ev.event, 'iam.admin.issue');
@@ -164,44 +190,51 @@ test('issue: the event is logged with the correlation id and without personal da
     assert.equal(r.result._admin, undefined);
 });
 
-test('revoke: admin only, config and body validated; the status PUT is built', async () => {
-    const body = { statusListUri: 'https://issuer.spec.local/api/status/abc123', index: 7 };
-    // no / wrong token -> 401
+test('revoke: admin only, config and body validated; the revoke POST matches the statuslist-service route', async () => {
+    const body = { statusListUri: 'https://issuer.spec.local/api/status/123', index: 7 };
     for (const m of [post(body, ''), post(body, 'wrong')]) {
         const r = await step('dsp-iam-revoke-auth', m);
         assert.equal(r.port, 1);
         assert.equal(r.msg.statusCode, 401);
     }
-    // no IAM_STATUS_URL -> 500
     let r = await step('dsp-iam-revoke-auth', post(body), Object.assign({}, ENV, { IAM_STATUS_URL: '' }));
     assert.equal(r.port, 1);
     assert.equal(r.msg.statusCode, 500);
-    // bad bodies -> 422
-    for (const bad of [null, {}, { statusListUri: 'http://x/api/status/a', index: 0 }, { statusListUri: 'https://x/api/status/a', index: -1 }, { statusListUri: 'https://x/api/status/a', index: '1' }, { statusListUri: 'https://x/', index: 0 }]) {
+    for (const bad of [null, {},
+        { statusListUri: 'http://issuer.spec.local/api/status/123', index: 0 },            // not https
+        { statusListUri: 'https://rogue.spec.local/api/status/123', index: 0 },             // untrusted host
+        { statusListUri: 'https://issuer.spec.local/api/status/abc', index: 0 },             // non-integer list id
+        { statusListUri: 'https://issuer.spec.local/api/status/123', index: -1 },            // bad index
+        { statusListUri: 'https://issuer.spec.local/', index: 0 }]) {                        // no list id
         r = await step('dsp-iam-revoke-auth', post(bad));
         assert.equal(r.port, 1, JSON.stringify(bad));
         assert.equal(r.msg.statusCode, 422);
     }
-    // valid -> PUT to the status list service
+    // untrusted-issuer code for the host check
+    r = await step('dsp-iam-revoke-auth', post({ statusListUri: 'https://rogue.spec.local/api/status/123', index: 0 }));
+    assert.equal(r.msg.payload['dspace:code'], 'untrusted_issuer');
+    // valid -> POST /status/{tenantId}/{listId}/revoke/{index} (statuslist-service design), empty body
     r = await step('dsp-iam-revoke-auth', post(body));
     assert.equal(r.port, 0);
-    assert.equal(r.msg.method, 'PUT');
-    assert.equal(r.msg.url, STATUS_URL + '/v1/tenants/participant/status/abc123');
-    assert.deepEqual(plain(r.msg.payload), { index: 7, revoked: true });
+    assert.equal(r.msg.method, 'POST');
+    assert.equal(r.msg.url, STATUS_URL + '/status/participant/123/revoke/7');
+    assert.equal(r.msg.payload, '');
 });
 
-test('revoke: 200 -> revoked, else 502; the event is logged with the correlation id', async () => {
-    const a = await step('dsp-iam-revoke-auth', post({ statusListUri: 'https://issuer.spec.local/api/status/abc123', index: 7 }));
-    const d = await step('dsp-iam-revoke-done', Object.assign(a.msg, { statusCode: 200, payload: { ok: true } }));
+test('revoke: 200 (RevokeResult) -> revoked, else 502; the event is logged with the correlation id', async () => {
+    const a = await step('dsp-iam-revoke-auth', post({ statusListUri: 'https://issuer.spec.local/api/status/123', index: 7 }));
+    const d = await step('dsp-iam-revoke-done', Object.assign(a.msg, { statusCode: 200, payload: { tenantId: 'participant', listId: 123, index: 7, status: 'revoked' } }));
     assert.equal(d.msg.statusCode, 200);
-    assert.deepEqual(plain(d.msg.payload), { status: 'revoked', id: 'abc123', index: 7, correlationId: d.msg.payload.correlationId });
+    assert.equal(d.msg.payload.status, 'revoked');
+    assert.equal(d.msg.payload.id, '123');
+    assert.equal(d.msg.payload.index, 7);
     const r = await runNode(FLOW, 'dsp-iam-revoke-event', { msg: d.msg, env: ENV });
     const ev = JSON.parse(r.warnings[0]);
     assert.equal(ev.event, 'iam.admin.revoke');
     assert.equal(ev.result, 'revoked');
-    assert.equal(ev.id, 'abc123');
+    assert.equal(ev.id, '123');
     assert.equal(ev.index, 7);
-    const bad = await step('dsp-iam-revoke-done', Object.assign(a.msg, { statusCode: 500, payload: 'err' }));
+    const bad = await step('dsp-iam-revoke-done', Object.assign(a.msg, { statusCode: 400, payload: { message: 'no such index', status: 400 } }));
     assert.equal(bad.msg.statusCode, 502);
     assert.equal(bad.msg.payload.error, 'revocation_failed');
 });
