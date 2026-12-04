@@ -1,0 +1,23 @@
+# =============================================================================
+# Example: the platform's components run in the SAME cluster as the W-Stack.
+# The callers are then named by namespace and pod label, which is tighter than
+# an address range. Replace the namespaces with the ones of the installation.
+# =============================================================================
+
+callers:
+  # The guard's login provider (chart facis-guard).
+  - name: guard
+    to: [verifier]
+    from:
+      namespace: guard
+      podLabels:
+        app.kubernetes.io/name: facis-guard
+        app.kubernetes.io/component: login-provider
+  # The DSP connector's ORCE pod (chart facis-dsp-connector).
+  - name: dsp-connector
+    to: [signer, storage, retrieval]
+    from:
+      namespace: orce
+      podLabels:
+        app.kubernetes.io/name: facis-dsp-connector
+        app.kubernetes.io/component: dsp-orce

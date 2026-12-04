@@ -1,0 +1,105 @@
+name: W-Stack network policies
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "infrastructure/networkpolicy/**"
+      - ".github/workflows/networkpolicy.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "infrastructure/networkpolicy/**"
+      - ".github/workflows/networkpolicy.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # bash -e -o pipefail: a failing command inside a pipe fails the step
+    shell: bash
+
+jobs:
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Helm
+        # identity-ingress.yaml is checked against what this version renders
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      - name: Shell syntax
+        run: for f in infrastructure/networkpolicy/*.sh; do bash -n "$f"; done
+
+      - name: Chart renders with each values file
+        run: |
+          for values in infrastructure/networkpolicy/values-*.yaml; do
+            echo "== ${values}"
+            helm template wstack-policies infrastructure/networkpolicy/chart -f "${values}" >/dev/null
+          done
+
+      - name: The local file matches the chart
+        run: infrastructure/networkpolicy/render.sh --check
+
+      - name: A caller without a source is refused
+        run: |
+          if out="$(helm template wstack-policies infrastructure/networkpolicy/chart 2>&1)"; then
+            echo "the chart rendered although the callers have no source"; exit 1
+          fi
+          echo "${out}" | grep -q 'caller "guard": `from` is empty'
+
+      - name: A caller cannot name an unknown service
+        run: |
+          if out="$(helm template wstack-policies infrastructure/networkpolicy/chart -f infrastructure/networkpolicy/values-local.yaml --set 'callers[0].to[0]=nosuch' --set 'callers[0].name=guard' --set 'callers[0].from.ipBlocks[0]=10.0.0.1/32' 2>&1)"; then
+            echo "the chart rendered a rule for an unknown service"; exit 1
+          fi
+          echo "${out}" | grep -q 'not in .Values.services'
+
+      - name: Disabled renders nothing
+        run: |
+          out="$(helm template wstack-policies infrastructure/networkpolicy/chart --set networkPolicies.enabled=false)"
+          test -z "$(printf '%s\n' "${out}" | grep -v '^#' | grep -v '^---' | tr -d '[:space:]')"
+
+      - name: Unsafe sources are refused
+        run: |
+          check() { # check <expected message> <helm --set arguments...>
+            local want="$1"; shift
+            if out="$(helm template wstack-policies infrastructure/networkpolicy/chart -f infrastructure/networkpolicy/values-local.yaml "$@" 2>&1)"; then
+              echo "rendered although it should not: $*"; exit 1
+            fi
+            grep -qF -- "${want}" <<<"${out}" || { echo "unexpected error for $*: ${out}"; exit 1; }
+          }
+          check 'is too wide' --set 'callers[0].from.ipBlocks[0]=0.0.0.0/0'
+          check 'is too wide' --set 'callers[0].from.ipBlocks[0]=128.0.0.0/1'
+          check 'is too wide' --set 'callers[0].from.ipBlocks[0]=::/0'
+          check 'is not an address range' --set 'callers[0].from.ipBlocks[0]=everyone'
+          check 'is not an address range' --set 'callers[0].from.ipBlocks[0]=999.1.1.1/8'
+          check 'is not an address range' --set 'callers[0].from.ipBlocks[0]=10.0.0.0/40'
+          check 'is not an address range' --set 'callers[0].from.ipBlocks[0]=::ffff:0.0.0.0/96'
+          check 'enabled must be true or false' --set-string 'callers[0].enabled=no'
+          check 'is empty (disable the caller instead)' --set-json 'callers[0].to=[]'
+          check 'is not a port number' --set 'callers[0].ports[0]=0100'
+          check 'gateway.podLabels is empty' --set 'gateway.podLabels.app\.kubernetes\.io/name=null' --set 'gateway.podLabels.app\.kubernetes\.io/component=null'
+          check 'nats.podLabels is empty' --set 'nats.podLabels.app\.kubernetes\.io/name=null' --set 'nats.podLabels.app\.kubernetes\.io/component=null'
+          check 'a whole namespace is too wide' --set 'extraIngress[0].from.podLabels=null'
+          check 'a whole namespace is too wide' --set 'nats.clients[0].namespace=infrastructure'
+          check 'two rules render the policy name' --set 'callers[1].name=guard' --set 'callers[1].to[0]=verifier'
+          check 'out of range' --set 'callers[0].ports[0]=70000'
+
+      - name: The scan's options are checked
+        run: |
+          check_opts() { # check_opts <expected message> <arguments...>
+            local want="$1"; shift
+            set +e; err="$(timeout 10 infrastructure/networkpolicy/verify-deny.sh "$@" 2>&1 >/dev/null)"; rc=$?; set -e
+            [ "${rc}" = 2 ] || { echo "verify-deny.sh $*: exit ${rc}, expected 2"; exit 1; }
+            grep -qF -- "${want}" <<<"${err}" || { echo "verify-deny.sh $*: unexpected message: ${err}"; exit 1; }
+          }
+          check_opts '--context is required'
+          check_opts '--context needs a value' --context
+          check_opts '--timeout needs a value' --context x --timeout
+          check_opts '--timeout must be between' --context x --timeout 0
+          check_opts '--target must be NAME=HOST:PORT' --context x --target bad

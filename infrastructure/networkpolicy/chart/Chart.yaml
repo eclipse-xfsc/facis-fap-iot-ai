@@ -1,0 +1,6 @@
+apiVersion: v2
+name: facis-wstack-network-policies
+description: Ingress NetworkPolicies for the OCM W-Stack namespaces. They decide which pods and addresses reach the W-Stack's services and its NATS.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

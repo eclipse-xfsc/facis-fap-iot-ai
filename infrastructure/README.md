@@ -25,6 +25,9 @@ infrastructure/
 │   ├── kafka-certs-patch.yaml         volume mount: /etc/kafka-certs
 │   ├── kafka-broker-watcher-cronjob.yaml   NodePort drift detection
 │   └── kafka-cert-expiry-cronjob.yaml      mTLS cert expiry monitoring
+├── networkpolicy/                     Ingress NetworkPolicies of the W-Stack
+│                                      namespaces (chart, local file, evidence
+│                                      scan; see its README)
 └── wstack/                            OCM W-Stack baseline: lock of charts and
                                        images by digest, checks (see its README)
 ```

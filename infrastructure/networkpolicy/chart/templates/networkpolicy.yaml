@@ -1,0 +1,195 @@
+{{/*
+Ingress NetworkPolicies for the OCM W-Stack namespaces.
+
+They decide which pods and addresses reach the W-Stack's services and its NATS.
+
+The cluster's CNI enforces them (Calico here), so a wrong label CUTS a working
+connection. Every label comes from .Values.services and is the one the upstream
+chart sets; check a change with ../verify-deny.sh.
+
+INGRESS ONLY. A policy that selects a pod denies every ingress to it that no
+policy allows; egress is not touched. The first policy selects every pod of the
+W-Stack namespace, the others add what may come in:
+  - the namespace's own pods (the services call each other);
+  - the gateway's proxy pods, on the services the tenant's routes point at;
+  - the platform's callers, each on the services it uses;
+  - other named in-cluster sources.
+NATS, in its own namespace, accepts clients from the W-Stack namespace and the
+named pods only.
+
+A NetworkPolicy works on addresses and ports, not on HTTP paths or NATS
+subjects: a rule opens a service's port.
+
+Each policy carries its namespace: the chart writes into two namespaces, so the
+release namespace is not used.
+*/}}
+{{- if .Values.networkPolicies.enabled }}
+{{- $root := . }}
+{{- $names := dict }}
+{{- $ns := required "wstack.namespace is required" .Values.wstack.namespace }}
+{{- $prefix := required "namePrefix is required" .Values.namePrefix }}
+{{- if not .Values.gateway.podLabels }}
+{{- fail "gateway.podLabels is empty: every pod of the gateway's namespace would reach every backend" }}
+{{- end }}
+{{- if and .Values.nats.enabled (not .Values.nats.podLabels) }}
+{{- fail "nats.podLabels is empty: the NATS policy would select every pod of its namespace" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "facis-wstack-network-policies.policyName" (dict "names" $names "name" (printf "%s-default-deny" $prefix)) }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "facis-wstack-network-policies.labels" . | nindent 4 }}
+spec:
+  # Every pod of the namespace: nothing comes in unless a policy below allows it.
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "facis-wstack-network-policies.policyName" (dict "names" $names "name" (printf "%s-same-namespace" $prefix)) }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "facis-wstack-network-policies.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    # The W-Stack services call each other; the tenant's jobs call them too.
+    - from:
+        - podSelector: {}
+{{- $backends := list }}
+{{- range .Values.gateway.backends }}{{ $backends = append $backends (list . "gateway.backends") }}{{ end }}
+{{- range .Values.gateway.extraBackends }}{{ $backends = append $backends (list . "gateway.extraBackends") }}{{ end }}
+{{- range $entry := $backends }}
+{{- $name := index $entry 0 }}
+{{- $svc := include "facis-wstack-network-policies.service" (dict "root" $root "name" $name "where" (index $entry 1)) | fromYaml }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "facis-wstack-network-policies.policyName" (dict "names" $names "name" (printf "%s-gateway-%s" $prefix ($name | kebabcase))) }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "facis-wstack-network-policies.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $svc.podLabels | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    # The gateway's proxy pods: wallets and counterparties. The tenant's routes
+    # decide which paths they forward; the policy opens the service's port.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "gateway.namespace is required" $root.Values.gateway.namespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- required "gateway.podLabels is required: without it every pod of the gateway's namespace is allowed" $root.Values.gateway.podLabels | toYaml | nindent 14 }}
+      ports:
+        {{- include "facis-wstack-network-policies.ports" (dict "ports" nil "service" $svc "where" (printf "gateway backend %q" $name)) | trim | nindent 8 }}
+{{- end }}
+{{- range $rule := .Values.extraIngress }}
+{{- $where := printf "extraIngress %q" (required "every extraIngress entry needs a name" $rule.name) }}
+{{- if not $rule.to }}{{ fail (printf "%s: `to` is empty" $where) }}{{ end }}
+{{- range $name := $rule.to }}
+{{- $svc := include "facis-wstack-network-policies.service" (dict "root" $root "name" $name "where" $where) | fromYaml }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "facis-wstack-network-policies.policyName" (dict "names" $names "name" (printf "%s-edge-%s-%s" $prefix ($rule.name | kebabcase) ($name | kebabcase))) }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "facis-wstack-network-policies.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $svc.podLabels | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- include "facis-wstack-network-policies.from" (dict "from" $rule.from "where" $where "inClusterOnly" true) | trim | nindent 8 }}
+      ports:
+        {{- include "facis-wstack-network-policies.ports" (dict "ports" $rule.ports "service" $svc "where" $where) | trim | nindent 8 }}
+{{- end }}
+{{- end }}
+{{- range $caller := .Values.callers }}
+{{- $where := printf "caller %q" (required "every caller needs a name" $caller.name) }}
+{{- if not (has (toString $caller.enabled) (list "true" "false" "<nil>")) }}
+{{- fail (printf "%s: enabled must be true or false, not %q" $where (toString $caller.enabled)) }}
+{{- end }}
+{{- if ne (toString $caller.enabled) "false" }}
+{{- if not $caller.to }}{{ fail (printf "%s: `to` is empty (disable the caller instead)" $where) }}{{ end }}
+{{- range $name := $caller.to }}
+{{- $svc := include "facis-wstack-network-policies.service" (dict "root" $root "name" $name "where" $where) | fromYaml }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "facis-wstack-network-policies.policyName" (dict "names" $names "name" (printf "%s-caller-%s-%s" $prefix ($caller.name | kebabcase) ($name | kebabcase))) }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "facis-wstack-network-policies.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $svc.podLabels | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    # {{ $caller.name }}: a platform component allowed on this service's
+    # internal API (other policies may allow the gateway or an edge source).
+    - from:
+        {{- include "facis-wstack-network-policies.from" (dict "from" $caller.from "where" $where "inClusterOnly" false) | trim | nindent 8 }}
+      ports:
+        {{- include "facis-wstack-network-policies.ports" (dict "ports" $caller.ports "service" $svc "where" $where) | trim | nindent 8 }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.nats.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "facis-wstack-network-policies.policyName" (dict "names" $names "name" (printf "%s-nats-clients" $prefix)) }}
+  namespace: {{ required "nats.namespace is required" .Values.nats.namespace }}
+  labels:
+    {{- include "facis-wstack-network-policies.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- required "nats.podLabels is required" .Values.nats.podLabels | toYaml | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    # Clients: the W-Stack namespace and the pods named in values, on the
+    # client port.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $ns | quote }}
+        {{- range $i, $client := .Values.nats.clients }}
+        {{- include "facis-wstack-network-policies.from" (dict "from" $client "where" (printf "nats.clients[%d]" $i) "inClusterOnly" true) | trim | nindent 8 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ required "nats.clientPort is required" .Values.nats.clientPort }}
+    {{- with .Values.nats.monitoring }}
+    - from:
+        {{- range $i, $monitor := . }}
+        {{- include "facis-wstack-network-policies.from" (dict "from" $monitor "where" (printf "nats.monitoring[%d]" $i) "inClusterOnly" true) | trim | nindent 8 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ required "nats.monitoringPort is required" $root.Values.nats.monitoringPort }}
+    {{- end }}
+{{- end }}
+{{- end }}
