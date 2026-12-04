@@ -17,6 +17,7 @@
  * views that imported `type Foo` from this module.
  */
 
+import { auth } from '@/auth'
 import { submit } from './transport'
 import type {
   SimMeter,
@@ -163,23 +164,6 @@ async function uib<T>(action: string, payload: unknown = {}): Promise<T | null> 
   }
 }
 
-// FAP §9 with the user's Keycloak access token attached to the payload —
-// the way to carry credentials over a UIBUILDER WebSocket frame.
-async function uibAuthed<T>(action: string, payload: Record<string, unknown> = {}): Promise<T | null> {
-  try {
-    const { getAccessToken } = await import('@/auth')
-    const token = getAccessToken()
-    if (!token) {
-      console.warn(`[dispatch] UIB-AUTHED ${action} skipped: no access token`)
-      return null
-    }
-    return uib<T>(action, { ...payload, authToken: token })
-  } catch (err) {
-    console.warn(`[dispatch] UIB-AUTHED ${action} failed:`, err)
-    return null
-  }
-}
-
 // Sim runtime REST passthrough. Kept for the documented sim-runtime exception
 // (sim REST endpoints are not owned by the AI Insight UI's ORCE topology).
 async function simGet<T>(path: string): Promise<T | null> {
@@ -214,6 +198,8 @@ async function simPost<T>(path: string): Promise<T | null> {
 // the dispatcher proxies through 1-AI-Insight-Proxy.json. Eliminates the
 // previous direct HTTP path against VITE_AI_API_URL.
 async function aiInsight<T>(insightAction: string, params: Record<string, unknown> = {}): Promise<T | null> {
+  // the service refuses the other roles: don't ask
+  if (!auth.canUseInsights) return null
   return uib<T>('insight.request', { action: insightAction, params })
 }
 
@@ -521,13 +507,13 @@ export function describeSchemaTable(catalog: string, schema: string, table: stri
 }
 
 export function getAdminUsers(): Promise<{ users: AdminUser[]; count: number } | null> {
-  return uibAuthed('admin.users')
+  return uib('admin.users')
 }
 
 export function getAdminRoles(): Promise<{ roles: AdminRole[]; count: number } | null> {
-  return uibAuthed('admin.roles')
+  return uib('admin.roles')
 }
 
 export function getAdminAccess(): Promise<{ events: AdminAccessEvent[]; count: number } | null> {
-  return uibAuthed('admin.access')
+  return uib('admin.access')
 }

@@ -1,0 +1,10 @@
+{
+  "name": "facis-guard-vendor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The QR code library of the login page, bundled into one file (build.sh).",
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "qrcode": "1.5.4"
+  }
+}

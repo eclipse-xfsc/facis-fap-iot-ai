@@ -45,7 +45,7 @@ ORCE pod (Node-RED + UIBUILDER) — root dispatcher tab
                                                           ▼ each subflow writes msg._result = { ok, data?, errors? }
 [link-from-response] ─→ [fn_build_response] ─→ [merge-session-send] ─→ [uibuilder out]
                                                                               │
-                                                          ▼ broadcast events (no _socketId):
+                                                          ▼ events (no _socketId), to verified sockets only:
                                                             alerts.new (from fn_alerts_writer)
                                                             kpi.update (from trino tab)
 [link-from-broadcast] ─────────────────────────────────────→ [merge-session-send] ─→ [uibuilder out]
@@ -57,7 +57,7 @@ ORCE pod (Node-RED + UIBUILDER) — root dispatcher tab
 
 | Tab | File | Responsibility |
 |---|---|---|
-| Dispatcher | `0-Dispatcher.json` | Root dispatcher: normalize, validate, switch-by-action, build §9 response, merge-and-send. Owns the single `aiInsightUibuilder` node. |
+| Dispatcher | `0-Dispatcher.json` | Root dispatcher: normalize (a new message from the envelope and the socket uibuilder reports, nothing else the client sent), validate, verify the token, switch-by-action, build §9 response, merge-and-send. Owns the single `aiInsightUibuilder` node. |
 | AI Insight Proxy | `1-AI-Insight-Proxy.json` | Routes `insight.request` smart-prompt actions to the AI Insight backend (`/api/v1/insights/*`). Dual-shape adapter accepts both FAP `_req.payload` and legacy `data.recordDetails`. |
 | LLM Router | `2-LLM-Router.json` | Multi-provider LLM (OpenAI / Claude / Custom). Fetches Trino context, builds prompt, calls provider, normalises response. |
 | Trino Query | `3-Trino-Query.json` | Direct Trino client used by the AI Assistant for KPI snapshots and ad-hoc queries. |
@@ -111,7 +111,10 @@ ORCE pod (Node-RED + UIBUILDER) — root dispatcher tab
 }
 ```
 
-### Event (ORCE → browser, broadcast / push)
+### Event (ORCE → browser, push)
+
+Sent to each socket that has sent a verified token, until that token expires, and to no other. A page
+left idle gets no event after that: its next action logs in again.
 
 ```json
 {
@@ -160,7 +163,7 @@ services/reducers.ts:
 | Path | Purpose |
 |---|---|
 | `/api/v1/aiInsight/deploy` (POST) | Standard FAP zip-POST deploy mechanism — accepts a Vite-built bundle, extracts to `/data/uibuilder/aiInsight/src`, rewrites `/assets/` paths. |
-| `/orce/api/v1/_internal/connections` (GET) | Operator endpoint reporting live UIBUILDER connection count + per-socket session metadata. |
+| `/orce/api/v1/_internal/connections` (GET) | Operator endpoint reporting the live UIBUILDER connection count. |
 | `/orce/api/v1/health` | ORCE liveness. |
 | `/orce/api/v1/streetlights` / `/traffic` / `/events` / `/city-weather` (and per-id `/current` / `/history`) | Smart City HTTP shape consumed by the restored Vue views via `services/api.ts` simGet helpers. Backed by the same Trino queries as the FAP `smart-city.*` actions. |
 | `/orce/api/v1/meters/:id/history` / `/pv/:id/history` / `/weather/:id/history` | Analytics history endpoints (Trino-backed). |

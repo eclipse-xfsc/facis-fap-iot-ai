@@ -55,8 +55,9 @@ surfaces that survive on the SPA's served origin are:
    UIBUILDER bridge + ORCE backend orchestration + one stable message
    contract + centralised tokens.
 3. **Push-native for alerts** (reviewer C.1). Alerts emitted by the
-   `fn_alerts_writer` ring buffer are broadcast on UIBUILDER topic
-   `alerts.new` to all connected clients, eliminating polling.
+   `fn_alerts_writer` ring buffer are pushed on UIBUILDER topic
+   `alerts.new` to the connected clients, eliminating polling. They reach only the sockets
+   that have sent a verified token, until it expires.
 4. **Single mental model**. Engineers and reviewers do not have to know "is
    this feature REST or UIBUILDER?" — the answer is always UIBUILDER.
 
@@ -68,10 +69,12 @@ surfaces that survive on the SPA's served origin are:
   (b) the deploy mechanism is independent (HTTP), so updates can still ship
   even if WebSockets are blocked; (c) Hossein's standard FAP environment
   has WebSockets allowed.
-- **Auth in payload, not headers.** Admin actions need a Keycloak Bearer
-  token. Over UIBUILDER, the token travels as `payload.authToken` rather
-  than an `Authorization` header. Server-side validation (Keycloak userinfo
-  call) is identical; only the input source changes.
+- **Auth in the message, not headers.** Over UIBUILDER, the access token travels
+  in the envelope (`token`) rather than an `Authorization` header. The dispatcher
+  verifies it for every action but `ping`, as the AI Insight service does
+  (issuer, JWKS, audience, expiry, the `AI_INSIGHT_AUTH__*` settings), and gives
+  the verified caller to the subflows. Administration needs the credential role
+  `administrator`. (Until the guard, the admin flow asked Keycloak's userinfo.)
 - **Debugging via UIBUILDER inspector**, not browser DevTools Network tab.
   Engineers used to watching `/api/v1/*` requests in DevTools have to learn
   to watch the UIBUILDER socket in the inspector instead. Documented in
