@@ -45,6 +45,8 @@ Rendered into the ORCE pod's environment by the Helm chart's Secret
 | `DSP_IAM_ENFORCE` | `warn` | No | IAM verification mode: `off` (pre-NF-1 parity), `warn` (log violations), `enforce` (reject) |
 | `DSP_VP_AUDIENCE` | `did:web:fap-iotai.facis.cloud` | No | This connector's did:web identity for VP audience claim validation |
 | `DSP_TRUSTED_ISSUERS` | — | No | Comma-separated allowlist of trusted VC-issuer DIDs |
+| `IAM_ISSUER_URL` | — | For iam.admin | Issuing API base for role-credential offers (`POST /iam/admin/role-offers`); empty fails closed |
+| `IAM_STATUS_URL` | — | For iam.admin | Issuer's status list service base (`DELETE /iam/admin/credentials`); empty fails closed |
 | `DSP_IAM_JTI_TTL_SECONDS` | `300` | No | Cache TTL for JWT ID (jti) claim validation |
 | `DSP_IAM_DID_CACHE_TTL_SECONDS` | `300` | No | Cache TTL for resolved DIDs and VC documents |
 | `DSP_IAM_CATALOGUE` | `open` | No | Catalogue access mode: `open` (public), `verified` (gated to trusted issuers) |
