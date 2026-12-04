@@ -7,8 +7,8 @@
       "data_consumer"
     ],
     "offer_purpose": "analytics",
-    "offer_id": "offer-allowed-1",
-    "dataset": "dataset-1"
+    "offer_id": "offer:facis:net-grid-hourly:read",
+    "dataset": "dataset:facis:net-grid-hourly"
   },
   "expect": "deny"
 }

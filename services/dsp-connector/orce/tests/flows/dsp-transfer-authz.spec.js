@@ -121,3 +121,27 @@ test('authz: an unknown mutation route is rejected 404 (no silent pass-through)'
     assert.equal(r.result[5].statusCode, 404);
     assert.equal(r.result[5].payload.code, 'not_found');
 });
+
+// ── The agreement is for one dataset ──
+
+test('transfer create: the asset must be the agreement\'s dataset', async () => {
+    const negs = { n1: { id: 'n1', agreementId: 'agr-9', state: 'FINALIZED', counterparty: 'did:web:c.example', dataset: 'dataset:facis:a' },
+        n2: { id: 'n2', agreementId: 'agr-old', state: 'FINALIZED', counterparty: 'did:web:c.example' } };
+    const check = async (agreementId, assetId) => (await runNode(FLOW, 'dsp-tx-agreement-check', {
+        msg: { payload: { agreementId, assetId }, identity: { did: 'did:web:c.example' }, _iamMode: 'enforce' }, globalCtx: ctx({ negotiations: negs }) })).result;
+    assert.ok((await check('agr-9', 'dataset:facis:a'))[0]);
+    for (const [g, a] of [['agr-9', 'dataset:facis:b'], ['agr-9', undefined], ['agr-old', 'dataset:facis:a'], ['agr-old', undefined]]) {
+        const r = await check(g, a);
+        assert.equal(r[0], null);
+        assert.equal(r[1].payload.code, 'agreement_asset_mismatch');
+    }
+});
+
+test('transfer create: one decision event, with the request correlation id, after validation', async () => {
+    const create = (payload) => runNode(FLOW, 'dsp-tx-create', { msg: { payload, _iamCorrelationId: 'corr-1' }, env: { DSP_HMAC_SECRET: 's' }, globalCtx: new Map() });
+    const ok = await create({ agreementId: 'agr-9', assetId: 'dataset:facis:a' });
+    const events = ok.warnings.filter((w) => String(w).includes('dsp.transfer'));
+    assert.equal(events.length, 1);
+    assert.equal(JSON.parse(events[0]).correlationId, 'corr-1');
+    assert.equal((await create({})).warnings.filter((w) => String(w).includes('dsp.transfer')).length, 0);
+});
