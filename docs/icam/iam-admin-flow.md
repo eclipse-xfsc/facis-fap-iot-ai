@@ -58,10 +58,12 @@ directly and are unaffected.
   `POST {IAM_STATUS_URL}/status/{tenantId}/{listId}/revoke/{index}`
   (`eclipse-xfsc/statuslist-service`, `design/design.go`; the list id is an
   integer), and only after checking that the `statusListUri` host is a trusted
-  issuer (`DSP_TRUSTED_ISSUERS`). When an issuance record carries the status
-  entry, the requested list and index must match it (`422 index_mismatch`
-  otherwise) and the record is marked revoked on success; the tie is logged in
-  the `iam.admin.revoke` event (`issuance`, `statusEntryKnown`).
+  issuer (`DSP_TRUSTED_ISSUERS`). When issuance records carry status entries
+  for that list, the requested index must be one of them (`422
+  index_mismatch` otherwise); a status list holds many credentials, so several
+  records can share one list and each recorded index stays revocable on its
+  own. The matching record is marked revoked on success and the tie is logged
+  in the `iam.admin.revoke` event (`issuance`, `statusEntryKnown`).
 
 ## Known limits
 
