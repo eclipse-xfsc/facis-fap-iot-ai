@@ -114,6 +114,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'all',      name: 'AllProducts',    component: () => import('@/views/data-products/AllProductsView.vue'),    meta: { title: 'All Data Products' } },
       { path: 'energy',   name: 'EnergyProducts', component: () => import('@/views/data-products/EnergyProductsView.vue'), meta: { title: 'Energy Data Products' } },
       { path: 'city',     name: 'CityProducts',   component: () => import('@/views/data-products/CityProductsView.vue'),   meta: { title: 'City Data Products' } },
+      { path: 'filtered',  name: 'FilteredData',   component: () => import('@/views/data-products/FilteredDataView.vue'), meta: { title: 'Filtered Data', requiresAuth: true, roles: ['viewer', 'analyst', 'operator', 'admin'] } },
       { path: ':id',      name: 'ProductDetail',  component: () => import('@/views/data-products/ProductDetailView.vue'),  meta: { title: 'Product Detail' } }
     ]
   },

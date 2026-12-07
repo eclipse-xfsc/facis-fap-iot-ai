@@ -41,6 +41,7 @@ const SEARCH_INDEX: SearchResult[] = [
   { label: 'Raw Messages', description: 'Live raw telemetry message stream', path: '/data-sources/raw', icon: 'pi-code', category: 'Data Sources' },
 
   // Data Products
+  { label: 'Filtered Data', description: 'Lakehouse rows/columns filtered by your profile (ODRL contract)', path: '/data-products/filtered', icon: 'pi-filter', category: 'Data Products' },
 
   // Analytics
   { label: 'Analytics Overview', description: 'Cross-domain analytics summary', path: '/analytics/overview', icon: 'pi-chart-bar', category: 'Analytics' },
