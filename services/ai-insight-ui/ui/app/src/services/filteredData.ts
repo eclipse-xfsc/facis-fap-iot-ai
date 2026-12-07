@@ -40,14 +40,25 @@ export function describeFilter(predicate: string, columns: string[]): string {
   return `${rows} · columns: ${columns.join(', ') || '(all)'}`
 }
 
+/** Message when the browser itself has no usable access token. */
+export function noTokenMessage(isAuthenticated: boolean): string {
+  return isAuthenticated
+    ? 'Your session has expired (access tokens last 5 minutes, no refresh) — log in again.'
+    : 'Log in first: this view sends your access token so the policy engine can filter the data by your profile.'
+}
+
 /** User-facing message for a non-200 answer of /demo/data. */
 export function errorMessage(status: number, body: unknown): string {
-  const detail = (body as { detail?: string } | null)?.detail
-  if (status === 401) return 'Log in first: this view sends your access token so the policy engine can filter the data by your profile.'
-  if (status === 403) return `Policy denied for your profile: ${detail ?? 'role not admitted for this dataset'}`
-  if (status === 404) return detail ?? 'Unknown dataset.'
-  if (status === 503) return `${detail ?? 'Policy engine unavailable'} — is OPA running? (opa run --server --addr 127.0.0.1:8181 infrastructure/opa/bundle)`
-  return detail ?? `HTTP ${status}`
+  const detail = (body as { detail?: string } | null)?.detail ?? ''
+  if (status === 401) {
+    if (/token_expired/.test(detail)) return 'Your access token expired (5-minute tokens) — log in again.'
+    if (/invalid_token/.test(detail)) return 'The API rejected the access token — log in again.'
+    return 'Log in first: this view sends your access token so the policy engine can filter the data by your profile.'
+  }
+  if (status === 403) return `Policy denied for your profile: ${detail || 'role not admitted for this dataset'}`
+  if (status === 404) return detail || 'Unknown dataset.'
+  if (status === 503) return `${detail || 'Policy engine unavailable'} — is OPA running? (opa run --server --addr 127.0.0.1:8181 infrastructure/opa/bundle)`
+  return detail || `HTTP ${status}`
 }
 
 /** Message when fetch itself fails (vite proxy ECONNREFUSED when the mock on :8080 is down). */

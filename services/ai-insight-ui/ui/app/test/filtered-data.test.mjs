@@ -39,6 +39,17 @@ test('errorMessage: 401 asks for login, 403 explains the profile denial, others 
   assert.equal(m.errorMessage(500, null), 'HTTP 500')
 })
 
+test('errorMessage 401: distinguishes expired/rejected token from no session', () => {
+  assert.match(m.errorMessage(401, { detail: 'token_expired: ...' }), /expired.*log in again/i)
+  assert.match(m.errorMessage(401, { detail: 'invalid_token: ...' }), /rejected.*log in again/i)
+  assert.match(m.errorMessage(401, null), /Log in first/)
+})
+
+test('noTokenMessage: authenticated-but-expired vs not logged in', () => {
+  assert.match(m.noTokenMessage(true), /expired/i)
+  assert.match(m.noTokenMessage(false), /Log in first/)
+})
+
 test('networkErrorMessage: points at the local mock on :8080', () => {
   assert.match(m.networkErrorMessage(), /localhost:8080/)
   assert.match(m.networkErrorMessage(), /mock-insight-api\.js/)
