@@ -55,7 +55,15 @@ data:
         # FR-IAM-010 audit events — point at the existing log stack's HTTP
         # intake at deploy time. NEVER log the Authorization header.
         uri: "http://facis-log-intake.orce.svc.cluster.local:8080/apisix"
-        include_req_headers_except: ["authorization", "cookie"]
+        # APISIX 3.13 http-logger has no include_req_headers_except: an explicit
+        # log_format with only safe fields, so tokens/cookies are never logged.
+        log_format:
+          method: "$request_method"
+          uri: "$uri"
+          status: "$status"
+          latency: "$request_time"
+          route_id: "$route_id"
+          remote_addr: "$remote_addr"
         timeout: 5
   # Standalone route table (hot-reloaded every second).
   apisix.yaml: |
@@ -73,16 +81,24 @@ data:
             # The egress NetworkPolicy below must allow this address.
             discovery: "REPLACE-AT-DEPLOY: <trusted-issuer>/.well-known/openid-configuration"
             client_id: "facis-lakehouse-api"
-            client_secret: "${APISIX_OIDC_CLIENT_SECRET}"
+            client_secret: "${{APISIX_OIDC_CLIENT_SECRET}}"
             bearer_only: true
             scope: "openid profile"
-            token_signing_alg_values_expected: ["RS256"]
+            # verify the signature locally against the issuer's JWKS (the
+            # guard only serves JWKS on its admin port, so introspection
+            # would fail); audience + issuer are checked via claim_validator
+            use_jwks: true
+            claim_validator:
+              audience: ["facis-lakehouse-api"]
+              issuer:
+                valid_issuers: ["REPLACE-AT-DEPLOY: <trusted-issuer>"]
+            token_signing_alg_values_expected: "RS256"
             realm: "facis"
           # FR-IAM-009: OPA decides on the APISIX-verified token's claims
           # (facis.apisix decodes the bearer token in input.request.headers).
           # Deny -> 403. TC-GOV-001: denied without VC/token.
           opa:
-            host: "http://policy-engine:8181"
+            host: "http://guard-policy.guard-local.svc.cluster.local:8181"  # deploy-time: <guard-release>-policy.<guard-ns>:8181
             # the plugin reads `allow` at the top of what this path returns —
             # that is the `result` rule, not the whole package
             policy: "facis/apisix/result"
@@ -95,11 +111,11 @@ data:
             count: 10
             time_window: 60
             # key_type defaults to "var": APISIX resolves the nginx variable
-            # named by `key` — "http_x_forwarded_for" (the X-Forwarded-For
-            # header), NOT "$http_x_forwarded_for" (a literal "$..." name is
+            # named by `key` — "http_x_real_ip" (X-Real-IP, set by the ingress
+            # controller), NOT "$http_x_real_ip" (a literal "$..." name is
             # not found and limit-count falls back to remote_addr, i.e. one
             # bucket for everybody behind ingress-nginx).
-            key: "http_x_forwarded_for"
+            key: "http_x_real_ip"
             policy: "local"
             rejected_code: 429
           # /lakehouse/data/<assetId> -> GET /api/data/<assetId> (HMAC-signed
@@ -110,7 +126,15 @@ data:
           # (method, uri, status, latency, route id) to the log stack.
           http-logger:
             uri: "http://facis-log-intake.orce.svc.cluster.local:8080/apisix"
-            include_req_headers_except: ["authorization", "cookie"]
+            # APISIX 3.13 http-logger has no include_req_headers_except: an explicit
+            # log_format with only safe fields, so tokens/cookies are never logged.
+            log_format:
+              method: "$request_method"
+              uri: "$uri"
+              status: "$status"
+              latency: "$request_time"
+              route_id: "$route_id"
+              remote_addr: "$remote_addr"
             timeout: 5
         upstream:
           type: roundrobin
@@ -165,7 +189,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: [ALL] }
           volumeMounts:
-            - { name: config, mountPath: /usr/local/apisix/conf/config.yaml, subPath: config.yaml, readOnly: true }
+            - { name: config, mountPath: /usr/local/apisix/conf/config.yaml, subPath: config.yaml, readOnly: true }  # subPath: ConfigMap updates do NOT reach the pod; restart to reload config.yaml
             - { name: config, mountPath: /usr/local/apisix/conf/apisix.yaml, subPath: apisix.yaml, readOnly: true }
             - { name: logs, mountPath: /usr/local/apisix/logs }
           resources:
@@ -219,7 +243,11 @@ spec:
             matchLabels: { kubernetes.io/metadata.name: orce }
       ports:
         - { port: 1880 }   # facis-dsp-connector-orce (upstream /api/data)
-        - { port: 8181 }   # policy-engine (OPA data API)
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: guard-local }  # deploy-time: the guard's namespace
+      ports:
+        - { port: 8181 }   # guard-policy (OPA data API)
     - to:
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: kube-system }

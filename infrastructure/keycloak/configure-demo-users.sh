@@ -33,6 +33,8 @@ KC_BASE="$KEYCLOAK_BASE"
 REALM="${KEYCLOAK_REALM:-facis}"
 DEMO_PASSWORD="$DEMO_PASSWORD"
 TRINO_CLIENT_SECRET="${TRINO_CLIENT_SECRET:-}"
+# required: the trino client must not be created with an empty secret
+[ -n "$TRINO_CLIENT_SECRET" ] || { echo "TRINO_CLIENT_SECRET must be set (no empty trino client secret)" >&2; exit 1; }
 UI_CLIENT="${UI_CLIENT:-facis-ai-insight}"
 TRINO_CLIENT="${TRINO_CLIENT:-trino}"
 

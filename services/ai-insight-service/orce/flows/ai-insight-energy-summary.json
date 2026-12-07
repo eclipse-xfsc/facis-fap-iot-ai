@@ -279,7 +279,7 @@
     "y": 180,
     "wires": [
       [
-        "fn_declare_lakehouse_reads_energy"
+        "sw_auth_energy"
       ]
     ]
   },
@@ -315,16 +315,9 @@
     "y": 120,
     "wires": [
       [
-        "node_get_trino_token_energy"
-      ],
-      [
-        "http_resp_energy_403_json"
-      ],
-      [
-        "http_resp_energy_429_json"
+        "sw_gate_energy"
       ]
-    ],
-    "outputs": 3
+    ]
   },
   {
     "id": "node_get_trino_token_energy",
@@ -532,5 +525,57 @@
     "x": 1020,
     "y": 620,
     "wires": []
+  },
+  {
+    "id": "sw_auth_energy",
+    "type": "switch",
+    "z": "tab_ai_insight_energy_summary",
+    "name": "route on statusCode (auth)",
+    "property": "statusCode",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "gte",
+        "v": "400",
+        "vt": "num"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 2,
+    "wires": [
+      [
+        "http_resp_energy_403_json"
+      ],
+      [
+        "fn_declare_lakehouse_reads_energy"
+      ]
+    ]
+  },
+  {
+    "id": "sw_gate_energy",
+    "type": "switch",
+    "z": "tab_ai_insight_energy_summary",
+    "name": "route on statusCode (gate)",
+    "property": "statusCode",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "gte",
+        "v": "400",
+        "vt": "num"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 2,
+    "wires": [
+      [
+        "http_resp_energy_403_json"
+      ],
+      [
+        "node_get_trino_token_energy"
+      ]
+    ]
   }
 ]

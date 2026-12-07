@@ -39,7 +39,7 @@
     "y": 60,
     "wires": [
       [
-        "link_call_rolegate_outputs"
+        "sw_auth_outputs"
       ]
     ]
   },
@@ -54,13 +54,9 @@
     "timeout": "5",
     "x": 560,
     "y": 60,
-    "outputs": 2,
     "wires": [
       [
-        "fn_lookup_output_by_id"
-      ],
-      [
-        "http_resp_output_auth_json"
+        "sw_gate_outputs"
       ]
     ]
   },
@@ -187,5 +183,57 @@
     "x": 960,
     "y": 400,
     "wires": []
+  },
+  {
+    "id": "sw_auth_outputs",
+    "type": "switch",
+    "z": "tab_ai_insight_outputs",
+    "name": "route on statusCode (auth)",
+    "property": "statusCode",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "gte",
+        "v": "400",
+        "vt": "num"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 2,
+    "wires": [
+      [
+        "http_resp_output_auth_json"
+      ],
+      [
+        "link_call_rolegate_outputs"
+      ]
+    ]
+  },
+  {
+    "id": "sw_gate_outputs",
+    "type": "switch",
+    "z": "tab_ai_insight_outputs",
+    "name": "route on statusCode (gate)",
+    "property": "statusCode",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "gte",
+        "v": "400",
+        "vt": "num"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 2,
+    "wires": [
+      [
+        "http_resp_output_auth_json"
+      ],
+      [
+        "fn_lookup_output_by_id"
+      ]
+    ]
   }
 ]

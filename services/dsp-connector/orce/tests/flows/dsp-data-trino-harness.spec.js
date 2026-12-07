@@ -320,3 +320,64 @@ test('policy: OPA answers non-JSON -> 503 policy_engine_unavailable, Trino is ne
         server.close();
     }
 });
+
+// --- the negotiated ODRL agreement bounds the pull (CR Flow D / TC-GOV-001) --
+// agreementId -> finalized negotiation -> offer -> contractType: the data
+// plane clamps the requested window to the contract's date window and asks
+// facis.contract.enforce instead of a bare role lookup.
+
+const CONTRACTS_PATH = require('path').join(__dirname, '..', '..', 'config', 'contracts.json');
+const NEGOTIATIONS = {
+    'neg-1': { id: 'neg-1', state: 'FINALIZED', agreementId: 'agr-1', offerId: 'offer:facis:net-grid-hourly:read' }
+};
+const CATALOGUE = [{
+    id: 'dataset:facis:net-grid-hourly',
+    offers: [{ id: 'offer:facis:net-grid-hourly:read', contractType: 'urn:facis:contract:net-grid-hourly:analytics-h1-2026' }]
+}];
+
+test('agreement: known agreement -> facis.contract.enforce called, window clamped to the contract', async () => {
+    const captured = {};
+    const server = stubOpaAndTrino(
+        { allow: true, reason: 'ok', predicate: "hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00'", columns: ['hour', 'net_grid_kw'] },
+        { columns: [{ name: 'hour' }, { name: 'net_grid_kw' }], data: [] },
+        captured
+    );
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const globalCtx = new Map([['negotiations', NEGOTIATIONS], ['dspCatalogue', CATALOGUE]]);
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, DSP_CONTRACTS_PATH: CONTRACTS_PATH },
+            globalCtx,
+            // the consumer asks for a full-year window; the contract clamps it to H1 2026
+            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-1', from: '2026-01-01T00:00:00Z', to: '2027-01-01T00:00:00Z' }) }
+        });
+        assert.equal(r.sent[0].statusCode, 200);
+        assert.equal(captured.opaInput.contract_type, 'urn:facis:contract:net-grid-hourly:analytics-h1-2026');
+        // window clamped to the contract's date_to (2026-07-01)
+        assert.ok(captured.sql.includes("hour BETWEEN TIMESTAMP '2026-01-01 00:00:00' AND TIMESTAMP '2026-07-01 00:00:00'"), captured.sql);
+    } finally {
+        server.close();
+    }
+});
+
+test('agreement: unknown agreementId -> 403 agreement_not_found, OPA and Trino never called', async () => {
+    let hits = 0;
+    const server = http.createServer((req, res) => {
+        hits++;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ result: { allow: true }, columns: [], data: [] }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            globalCtx: new Map([['negotiations', NEGOTIATIONS], ['dspCatalogue', CATALOGUE]]),
+            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-unknown' }) }
+        });
+        assert.equal(r.sent[0].statusCode, 403);
+        assert.equal(r.sent[0].payload['dspace:code'], 'agreement_not_found');
+        assert.equal(hits, 0);
+    } finally {
+        server.close();
+    }
+});

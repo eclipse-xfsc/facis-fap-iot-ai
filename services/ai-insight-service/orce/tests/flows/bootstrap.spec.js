@@ -87,7 +87,14 @@ test("anomaly flow calls the shared policy gate, which holds the rate-limit cont
     const call = flow.find((n) => n.id === "link_call_policy_anomaly");
     assert.ok(call && call.type === "link call", "missing link call to aiinsight.policy");
     assert.deepEqual(call.links, ["aiinsight_policy_gate_in"]);
-    assert.equal(call.outputs, 3, "continue / deny / rate-limited returns");
+    // a link call node has a SINGLE output at run time, whatever `outputs`
+    // says: the returned message is routed by the switch on msg.statusCode
+    assert.equal(call.wires.length, 1, "link call returns on one wire only");
+    assert.equal(call.wires[0][0].startsWith("sw_gate_"), true, "wired to the statusCode switch");
+    const sw = flow.find((n) => n.id === call.wires[0][0]);
+    assert.equal(sw.type, "switch");
+    assert.equal(sw.property, "statusCode");
+    assert.deepEqual(sw.rules, [{ t: "gte", v: "400", vt: "num" }]);
     assert.ok(flow.find((n) => n.id === "fn_declare_lakehouse_reads_anomaly"), "missing lakehouse reads declaration");
 
     const policyFlow = readJson(path.join("flows", "ai-insight-policy.json"));
@@ -277,7 +284,11 @@ test("latest and outputs flows call the shared role gate", () => {
         const call = flow.find((n) => n.id === callId);
         assert.ok(call && call.type === "link call", `missing link call to aiinsight.rolegate in ${file}`);
         assert.deepEqual(call.links, ["aiinsight_role_gate_in"]);
-        assert.equal(call.outputs, 2, "continue / deny returns");
+        assert.equal(call.wires.length, 1, "link call returns on one wire only");
+        const sw = flow.find((n) => n.id === call.wires[0][0]);
+        assert.equal(sw && sw.type, "switch", "routed by a statusCode switch");
+        assert.equal(sw.property, "statusCode");
+        assert.deepEqual(sw.rules, [{ t: "gte", v: "400", vt: "num" }]);
     }
 
     const roleFlow = readJson(path.join("flows", "ai-insight-role-gate.json"));
