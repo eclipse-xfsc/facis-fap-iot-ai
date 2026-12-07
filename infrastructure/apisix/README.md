@@ -30,13 +30,13 @@ Adds the API gateway that the SRS names as the lakehouse's REST interface
   DSP-negotiated ODRL contracts (see `facis.contract`). Two filter entries
   matching the same caller are a contradictory configuration and deny with an
   explicit reason (no eval conflict error).
-- **ODRL contract enforcement** — tokens carrying a `contract_type` claim
+- **ODRL contract enforcement**: tokens carrying a `contract_type` claim
   (the `odrl:Agreement` @id finalized by the DSP negotiation) are decided by
   `facis.contract.enforce`: user profile verification against the contract's
   admitted roles, the contract's date window combined with the row filter,
   and the role's column allow-list, in one decision.
 - **FR-IAM-010** — `http-logger` emits a structured JSON audit event per
-  request to the log stack (log_format lists only method/uri/status/latency/route_id/remote_addr — the Authorization and Cookie headers are never logged).
+  request to the log stack (log_format lists only method/uri/status/latency/route_id/remote_addr; the Authorization and Cookie headers are never logged).
 - **NF-12 follow-up (deviation D-2)** — `limit-count` externalizes rate
   limiting at the gateway (10 req/min per client), keyed on the nginx variable
   `http_x_forwarded_for` (with the default `key_type: var`, the `$`-prefixed

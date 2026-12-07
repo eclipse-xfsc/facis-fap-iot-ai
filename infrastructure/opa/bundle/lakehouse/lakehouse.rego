@@ -192,7 +192,7 @@ matching_entries := [f |
 # administrator takes precedence over any row-filter entry: full table, no
 # predicate (and no conflict error when the caller also carries another
 # filtered role). This branch must stay before the conflict/match branches.
-row_filter := {"allow": true, "reason": sprintf("administrator precedence on %s.%s — no row filter", [input.layer, input.table]), "predicate": ""} if {
+row_filter := {"allow": true, "reason": sprintf("administrator precedence on %s.%s: no row filter", [input.layer, input.table]), "predicate": ""} if {
 	read_gate.allow
 	row_did_ok
 	"administrator" in data.facis.common.effective_roles(input.roles)

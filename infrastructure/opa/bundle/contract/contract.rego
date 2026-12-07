@@ -1,4 +1,4 @@
-# contract.rego — package facis.contract: enforcement of DSP-negotiated ODRL
+# contract.rego: package facis.contract, enforcement of DSP-negotiated ODRL
 # contracts (CR Flow D / TC-GOV-001). The contracts themselves live in
 # data.facis.vocabulary.contracts, keyed by contract type (the odrl:Agreement
 # @id finalized by the DSP negotiation, see
@@ -8,14 +8,14 @@
 # Two queries:
 #   POST /v1/data/facis/contract/profile
 #     {"input": {"contract_type": "...", "roles": [...], "org_did": "..."}}
-#     -> {"allow": bool, "reason": str} — user profile verification: the
+#     -> {"allow": bool, "reason": str}: user profile verification: the
 #        caller's VERIFIED claims must match the contract (at least one role
 #        admitted by the contract, well-formed org_did).
 #   POST /v1/data/facis/contract/enforce
 #     {"input": {"contract_type": "...", "roles": [...], "org_did": "...",
 #                "columns": [...] (optional)}}
 #     -> {"allow": bool, "reason": str, "predicate": str, "columns": [...]}
-#        — full enforcement: profile verification + table/column gate +
+#        full enforcement: profile verification + table/column gate +
 #          row predicate composed of the contract's date window AND the
 #          role-matching lakehouse row filter + column selection.
 #

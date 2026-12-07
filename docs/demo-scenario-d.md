@@ -276,7 +276,7 @@ Flow D locally, step by step:
    analyst hides `cost_eur`, operator sees only `hour/zone_id/net_grid_kw`),
    and `facis.contract/enforce` for the two ODRL contract types (profile
    verification + date window + columns).
-3b. **Filtered data preview** — `POST /demo/data` (Bearer required) asks OPA
+3b. **Filtered data preview**: `POST /demo/data` (Bearer required) asks OPA
    `facis.lakehouse.enforce` with the token's verified claims, then applies
    the returned row predicate and column projection to the canned
    `gold.net_grid_hourly` rows and renders them as a table: `data_analyst`
@@ -291,7 +291,7 @@ Flow D locally, step by step:
 The panel is also scriptable: `POST /demo/login` `{role}` mints a token
 (server-side guard login), `POST /demo/opa` `{query, input}` evaluates any OPA
 path (optional `put: {path, value}` writes a document into the local OPA
-in-memory store first — the shipped vocabulary already carries the
+in-memory store first: the shipped vocabulary already carries the
 TC-GOV-001 row filters and column policy), `POST /demo/data` `{assetId}`
 returns the profile-filtered rows, and `GET /demo/events` returns the
 journal. Gotcha: (re)start the local OPA
@@ -304,7 +304,7 @@ via the guard, then open the sidebar entry **My Data**
 (`/data-products/my-data`). The view POSTs the access token to
 `/demo/data`; OPA answers with the row predicate (ODRL date window for the
 role) and the column allow-list, and the view renders exactly those rows and
-columns — `data_analyst` vs `administrator` show visibly different row
+columns: `data_analyst` vs `administrator` show visibly different row
 ranges and column sets of `gold.net_grid_hourly`.
 
 #### Test scenario: filtered list in the UI (3 steps)

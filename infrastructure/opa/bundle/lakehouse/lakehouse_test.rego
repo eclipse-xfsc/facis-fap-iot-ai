@@ -178,7 +178,7 @@ test_rowfilter_table_deny_still_denies if {
 }
 
 # administrator takes precedence over row-filter entries: no predicate (all
-# rows), and the column default list (including cost_eur) — the unfiltered
+# rows), and the column default list (including cost_eur): the unfiltered
 # contrast for the demo
 test_rowfilter_admin_full_access if {
 	d := row_filter with input as {"roles": ["administrator"], "layer": "gold", "table": "net_grid_hourly"}

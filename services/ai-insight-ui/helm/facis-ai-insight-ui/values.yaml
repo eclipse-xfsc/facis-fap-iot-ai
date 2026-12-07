@@ -141,7 +141,7 @@ aiInsight:
     # -- allow-lists; the UI proxy (1-AI-Insight-Proxy) sends agreement-ui / asset-ui
     allowedAgreementIds: ["agreement-ui"]
     allowedAssetIds: ["asset-ui"]
-    # -- AI_INSIGHT_POLICY__OPA_URL — policy engine serving infrastructure/opa/bundle:
+    # -- AI_INSIGHT_POLICY__OPA_URL: policy engine serving infrastructure/opa/bundle:
     #    the guard chart's policy-engine Service (<guard-release>-policy in the
     #    guard's namespace; release "guard", namespace "guard-local" in the local
     #    wstack), or `opa run --server --addr :8181` for a bare local OPA.

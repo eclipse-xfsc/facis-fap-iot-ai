@@ -313,10 +313,10 @@ const DEMO_HTML = `<!DOCTYPE html>
 <button onclick="opaApisix()">route APISIX facis.apisix (/lakehouse/data/…)</button>
 <pre id="opa">—</pre>
 
-<h2>3b · Filtered data preview — rows AND columns per profile (TC-GOV-001)</h2>
+<h2>3b · Filtered data preview: rows AND columns per profile (TC-GOV-001)</h2>
 <button class="primary" onclick="previewData()">Preview gold.net_grid_hourly as my profile</button>
 <div>Compare personas: <b>data_analyst</b> (H1 2026 rows, no cost_eur), <b>administrator</b> (all 9 rows, all columns — the unfiltered contrast), <b>data_scientist</b> (expect 403: no row filter for that role).</div>
-<pre id="preview">—</pre>
+<pre id="preview">-</pre>
 <div id="table"></div>
 
 <h2>4 · Decision journal (ai_insight.* events, credential-free)</h2>
@@ -384,7 +384,7 @@ async function opaApisix() {
 async function previewData() {
   var r = await req('/demo/data', { method: 'POST', body: JSON.stringify({ assetId: 'dataset:facis:net-grid-hourly' }) });
   if (r.status !== 200) {
-    show('preview', 'HTTP ' + r.status + ' — ' + JSON.stringify(r.body), 'ko');
+    show('preview', 'HTTP ' + r.status + ': ' + JSON.stringify(r.body), 'ko');
     document.getElementById('table').innerHTML = '';
     return;
   }
@@ -591,7 +591,7 @@ async function verify(req) {
             ({ payload } = await verifyToken(m[1]));
         } catch (e) {
             // not an expiry problem: the guard may have been restarted with
-            // new signing keys while our JWKS cache (5 min) is stale — drop it
+            // new signing keys while our JWKS cache (5 min) is stale: drop it
             // and retry once against fresh keys before rejecting
             if (e && e.code === "ERR_JWT_EXPIRED") throw e;
             jwksCache = null;
