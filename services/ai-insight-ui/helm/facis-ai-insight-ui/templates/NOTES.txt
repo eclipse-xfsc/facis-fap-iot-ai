@@ -4,7 +4,7 @@ Release:   {{ .Release.Name }}
 Namespace: {{ .Release.Namespace }}
 Version:   {{ .Chart.AppVersion }}
 
-This chart creates ConfigMaps and Secrets only.
+This chart creates ConfigMaps and Secrets (or ExternalSecrets) only.
 The UI runs inside the existing ORCE (Node-RED) deployment.
 
 ╔══════════════════════════════════════════════════════════════════════════════╗
@@ -67,10 +67,21 @@ After saving, ORCE will restart and serve the Vue.js dashboard at:
 ╔══════════════════════════════════════════════════════════════════════════════╗
 ║  STEP 3 — Inject LLM environment variables into ORCE                       ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
-{{- if .Values.llmSecret.create }}
+{{- $fromStore := (.Values.externalSecrets | default dict).enabled }}
+{{- if or .Values.llmSecret.create $fromStore }}
+{{- if $fromStore }}
+
+An ExternalSecret creates the Secret '{{ include "facis-ai-insight-ui.llmSecretName" . }}' from the secret store.
+Check it before ORCE restarts:
+
+  kubectl get externalsecret {{ include "facis-ai-insight-ui.llmSecretName" . }} -n {{ .Release.Namespace }}
+
+Then apply the following patch to add the required env vars to ORCE:
+{{- else }}
 
 The Secret '{{ include "facis-ai-insight-ui.llmSecretName" . }}' has been created.
 Apply the following patch to add the required env vars to ORCE:
+{{- end }}
 
   kubectl patch deployment {{ .Values.orce.deploymentName }} -n {{ .Release.Namespace }} \
     --type=json -p='[
@@ -87,6 +98,10 @@ Apply the following patch to add the required env vars to ORCE:
       {"op":"add","path":"/spec/template/spec/containers/0/env/-","value":{"name":"FACIS_TRINO_CATALOG","value":"{{ .Values.trino.catalog }}"}},
       {"op":"add","path":"/spec/template/spec/containers/0/env/-","value":{"name":"FACIS_TRINO_SCHEMA","value":"{{ .Values.trino.schema }}"}}
     ]'
+{{- if $fromStore }}
+
+  To change the LLM keys, change them in the secret store, then restart ORCE.
+{{- else }}
 
   To set LLM keys after installation:
     kubectl create secret generic {{ include "facis-ai-insight-ui.llmSecretName" . }} \
@@ -94,6 +109,7 @@ Apply the following patch to add the required env vars to ORCE:
       --from-literal=anthropic-api-key=sk-ant-... \
       -n {{ .Release.Namespace }} \
       --dry-run=client -o yaml | kubectl apply -f -
+{{- end }}
 
 {{- else }}
 

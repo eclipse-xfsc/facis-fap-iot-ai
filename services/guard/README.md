@@ -66,7 +66,8 @@ creates a presentation request differs. `loginProvider.verifier.api` selects it:
    ```
 2. **Secrets.** Either let the chart render them from values (`hydra.systemSecret`,
    `postgres.password`, `loginProvider.adminToken`), or create them and name them in
-   `existingSecrets` (keys in `values.yaml`).
+   `existingSecrets` (keys in `values.yaml`), or take them from a secret store with
+   `externalSecrets` ([chart README](helm/facis-guard/README.md#secrets-from-an-external-store)).
 3. **Install.** Sync the flow into the chart, then install with your values:
    ```bash
    services/guard/helm/facis-guard/sync-flows.sh

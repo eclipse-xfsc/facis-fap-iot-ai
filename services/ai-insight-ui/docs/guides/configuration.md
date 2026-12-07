@@ -351,6 +351,9 @@ The Helm chart (`helm/facis-ai-insight-ui/`) uses a `values.yaml` file to config
 | `llmSecret.name` | `orce-llm-secrets` | Secret name for API keys |
 | `llmSecret.openaiApiKey` | — | OpenAI API key (set via --set) |
 | `llmSecret.anthropicApiKey` | — | Anthropic API key (set via --set) |
+| `externalSecrets.enabled` | `false` | Render an ExternalSecret for the LLM secrets (needs `llmSecret.create=false`; see the chart README) |
+| `externalSecrets.secretStoreRef.name` | — | The SecretStore or ClusterSecretStore to read from |
+| `externalSecrets.llm.remoteKey` | — | Store key holding the LLM API keys |
 | `llm.openaiModel` | `gpt-4.1-mini` | OpenAI model identifier |
 | `llm.anthropicModel` | `claude-sonnet-4-20250514` | Anthropic model identifier |
 | `llm.customLlmUrl` | — | Custom LLM endpoint (leave empty to disable) |
@@ -404,7 +407,7 @@ These are injected as environment variables into the ORCE Deployment.
     -n facis
   ```
 
-- **Use External Secrets Operator** for enterprise secret management (HashiCorp Vault, AWS Secrets Manager, etc.)
+- **Use External Secrets Operator** for enterprise secret management (HashiCorp Vault, AWS Secrets Manager, etc.): the chart renders the ExternalSecret with `externalSecrets.enabled` (see the chart README, "Secrets from an external store")
 
 ### 8.2 Transport Security
 
