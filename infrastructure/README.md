@@ -16,8 +16,7 @@ infrastructure/
 ├── README.md                          (this file)
 ├── ingress/
 │   ├── facis-ingress.yaml             nginx Ingress: /orce, /ai, /dsp, /api/v1
-│   └── facis-ingress-apisix.yaml      nginx Ingress /lakehouse -> APISIX (CR Flow D)
-├── apisix/                            Apache APISIX REST data gateway (standalone mode)
+│   └── facis-ingress-iam-admin-block.yaml  blocks /iam/admin/* on the public ingress (403)
 ├── monitoring/
 │   ├── values-kube-prometheus.yaml    kube-prometheus-stack values
 │   └── alerts/
@@ -27,12 +26,6 @@ infrastructure/
 │   ├── kafka-certs-patch.yaml         volume mount: /etc/kafka-certs
 │   ├── kafka-broker-watcher-cronjob.yaml   NodePort drift detection
 │   └── kafka-cert-expiry-cronjob.yaml      mTLS cert expiry monitoring
-├── networkpolicy/                     Ingress NetworkPolicies of the W-Stack
-│                                      namespaces (chart, local file, evidence
-│                                      scan; see its README)
-├── secrets/                           ExternalSecrets for the platform Secrets
-│                                      no service chart owns (chart, example
-│                                      values; see its README)
 └── wstack/                            OCM W-Stack baseline: lock of charts and
                                        images by digest, checks (see its README)
 ```
@@ -62,9 +55,7 @@ kubectl create namespace facis     --dry-run=client -o yaml | kubectl apply -f -
 kubectl create namespace ingress-nginx --dry-run=client -o yaml | kubectl apply -f -
 kubectl create namespace monitoring    --dry-run=client -o yaml | kubectl apply -f -
 
-# 2. ORCE-side prerequisite Secrets (out-of-band, never committed).
-#    With External Secrets Operator and a secret store, install
-#    secrets/chart instead (secrets/README.md) and skip these two commands.
+# 2. ORCE-side prerequisite Secrets (out-of-band, never committed)
 kubectl create secret generic facis-orce-admin -n orce \
   --from-literal=token="$(< /path/to/orce-admin-token.txt)"
 
@@ -209,9 +200,7 @@ cron's pushed metric.
   safe. If it isn't, fix the file. Patches must check before mutating
   (e.g., the init-deps script greps before installing).
 - **No secrets in source.** TLS certs, bearer tokens, and admin keys are
-  created out-of-band via `kubectl create secret`, or, for the platform
-  Secrets [`secrets/`](secrets/README.md) lists, taken from the secret store
-  through External Secrets Operator where the cluster has one. The YAML files
+  always created out-of-band via `kubectl create secret`. The YAML files
   here only reference secrets by name.
 - **Roll-forward-only.** When something needs changing, edit the source
   file and re-apply. Don't `kubectl edit` against a live cluster.
