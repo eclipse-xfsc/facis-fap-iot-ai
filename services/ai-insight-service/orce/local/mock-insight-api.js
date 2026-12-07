@@ -24,6 +24,10 @@
 //   POST /demo/opa     {query, input, put?} -> OPA /v1/data/<query>; optional "put"
 //                                           writes a doc into the local OPA store first
 //                                           (used to inject the TC-GOV-001 example row filter)
+//   POST /demo/data    {assetId} + Bearer -> OPA facis.lakehouse.enforce with the token's
+//                                           verified claims, then applies the returned row
+//                                           predicate + column projection to the canned
+//                                           net_grid_hourly rows (profile-filtered preview)
 //   GET  /demo/events                    -> last decision events (ai_insight.*, demo.*)
 // Note: restart the local OPA after pulling the APISIX merge, otherwise
 // facis.apisix and facis.lakehouse.row_filter are absent from the bundle store.
@@ -197,6 +201,68 @@ const CANNED = {
     },
 };
 
+// --- canned lakehouse rows + profile-filtered preview helpers ----------------
+// Canned gold.net_grid_hourly rows (the real Trino read is mocked locally).
+// Dates deliberately span the two ODRL contract windows: 4 rows in H1 2026
+// (analytics contract, data_analyst), 1 row in Aug 2026 (neither contract),
+// 4 rows from 2026-10-01 (operations contract, operator).
+const NET_GRID_ASSETS = {
+    "dataset:facis:net-grid-hourly": { layer: "gold", table: "net_grid_hourly", timeColumn: "hour" },
+};
+const NET_GRID_ROWS = [
+    { hour: "2026-03-10T08:00:00Z", zone_id: "north", consumption_kw: 12.4, generation_kw: 3.1, net_grid_kw: 9.3, cost_eur: 2.48 },
+    { hour: "2026-03-10T13:00:00Z", zone_id: "south", consumption_kw: 21.7, generation_kw: 14.2, net_grid_kw: 7.5, cost_eur: 4.11 },
+    { hour: "2026-05-21T03:00:00Z", zone_id: "north", consumption_kw: 4.1, generation_kw: 0.0, net_grid_kw: 4.1, cost_eur: 0.82 },
+    { hour: "2026-06-30T23:00:00Z", zone_id: "east", consumption_kw: 9.8, generation_kw: 1.2, net_grid_kw: 8.6, cost_eur: 1.96 },
+    { hour: "2026-08-15T12:00:00Z", zone_id: "south", consumption_kw: 15.2, generation_kw: 8.4, net_grid_kw: 6.8, cost_eur: 3.04 },
+    { hour: "2026-10-05T09:00:00Z", zone_id: "north", consumption_kw: 11.0, generation_kw: 2.2, net_grid_kw: 8.8, cost_eur: 2.20 },
+    { hour: "2026-10-05T18:00:00Z", zone_id: "east", consumption_kw: 18.9, generation_kw: 0.4, net_grid_kw: 18.5, cost_eur: 3.78 },
+    { hour: "2026-11-02T07:00:00Z", zone_id: "south", consumption_kw: 10.6, generation_kw: 1.8, net_grid_kw: 8.8, cost_eur: 2.12 },
+    { hour: "2026-11-30T22:00:00Z", zone_id: "north", consumption_kw: 6.4, generation_kw: 0.0, net_grid_kw: 6.4, cost_eur: 1.28 },
+];
+
+// normalize '2026-01-01 00:00:00' / '2026-01-01T00:00:00Z' to a comparable ISO string
+function normTs(s) {
+    s = String(s).trim();
+    if (s.endsWith("Z")) return s;
+    return s.replace(" ", "T") + "Z";
+}
+
+// evaluate ONE predicate term: <col> <op> TIMESTAMP '<lit>' (op in >= <= != = > <).
+// The predicate always comes from OPA (vocabulary), never from the client.
+function evalTerm(term, row) {
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*(>=|<=|!=|=|>|<)\s*TIMESTAMP\s+'([^']+)'$/i.exec(term.trim());
+    if (!m) throw new Error("unsupported predicate term: " + term);
+    const a = normTs(row[m[1]]);
+    const b = normTs(m[3]);
+    switch (m[2]) {
+        case ">=": return a >= b;
+        case "<=": return a <= b;
+        case "!=": return a !== b;
+        case "=": return a === b;
+        case ">": return a > b;
+        case "<": return a < b;
+    }
+    return false;
+}
+
+// apply a SQL WHERE fragment (AND of comparison terms) to the canned rows
+function applyRowPredicate(rows, predicate) {
+    if (!predicate) return rows.slice();
+    const terms = predicate.split(/\s+AND\s+/i).map((t) => t.trim().replace(/^\(+|\)+$/g, "").trim());
+    return rows.filter((row) => terms.every((t) => evalTerm(t, row)));
+}
+
+// project exactly the allowed columns
+function projectColumns(rows, columns) {
+    if (!Array.isArray(columns) || columns.length === 0) return rows.map((r) => Object.assign({}, r));
+    return rows.map((r) => {
+        const o = {};
+        for (const c of columns) o[c] = r[c];
+        return o;
+    });
+}
+
 function readBody(req) {
     return new Promise((resolve, reject) => {
         let b = "";
@@ -246,6 +312,12 @@ const DEMO_HTML = `<!DOCTYPE html>
 <button onclick="opaRowFilter('did:web:org-b.local.test')">row_filter other org (expect deny)</button>
 <button onclick="opaApisix()">route APISIX facis.apisix (/lakehouse/data/…)</button>
 <pre id="opa">—</pre>
+
+<h2>3b · Filtered data preview — rows AND columns per profile (TC-GOV-001)</h2>
+<button class="primary" onclick="previewData()">Preview gold.net_grid_hourly as my profile</button>
+<div>Compare personas: log in as <b>data_analyst</b> (H1 2026 rows, no cost_eur), then <b>operator</b> (from 2026-10-01, 3 columns), then <b>data_scientist</b> (expect 403).</div>
+<pre id="preview">—</pre>
+<div id="table"></div>
 
 <h2>4 · Decision journal (ai_insight.* events, credential-free)</h2>
 <pre id="events">—</pre>
@@ -310,6 +382,24 @@ async function opaApisix() {
   })});
   show('opa', 'facis/apisix/result (route /lakehouse/data/dataset:facis:net-grid-hourly) → HTTP ' + r.status + '\\n' + JSON.stringify(r.body && r.body.result, null, 1), r.body && r.body.result && r.body.result.allow ? 'ok' : 'ko');
 }
+async function previewData() {
+  var r = await req('/demo/data', { method: 'POST', body: JSON.stringify({ assetId: 'dataset:facis:net-grid-hourly' }) });
+  if (r.status !== 200) {
+    show('preview', 'HTTP ' + r.status + ' — ' + JSON.stringify(r.body), 'ko');
+    document.getElementById('table').innerHTML = '';
+    return;
+  }
+  var b = r.body;
+  show('preview', 'profile roles=' + JSON.stringify(claims.roles) + '\nrow predicate: ' + (b.predicate || '(none)') + '\ncolumns: ' + b.columns.join(', ') + '\nrows: ' + b.rowCount + ' of ' + 9 + ' canned', 'ok');
+  var t = document.getElementById('table');
+  if (!b.rows.length) { t.innerHTML = ''; return; }
+  var cols = b.columns;
+  var html = '<table style="border-collapse:collapse;font-size:12px"><tr>' + cols.map(function(c){ return '<th style="border:1px solid #30363d;padding:3px 8px;background:#161b22">' + c + '</th>'; }).join('') + '</tr>';
+  for (var row of b.rows) {
+    html += '<tr>' + cols.map(function(c){ return '<td style="border:1px solid #30363d;padding:3px 8px">' + (row[c] === undefined ? '' : row[c]) + '</td>'; }).join('') + '</tr>';
+  }
+  t.innerHTML = html + '</table>';
+}
 async function pollEvents() {
   try { var r = await req('/demo/events', { noAuth: true }); show('events', r.body.events.join('\\n')); } catch (e) {}
   setTimeout(pollEvents, 1000);
@@ -366,6 +456,39 @@ const server = http.createServer(async (req, res) => {
                 return send(res, 200, { result: d });
             } catch (e) {
                 return send(res, 503, { detail: String(e.message || e) });
+            }
+        }
+        if (req.method === "POST" && path === "/demo/data") {
+            // Profile-filtered data preview: verified token -> OPA enforce ->
+            // apply the returned row predicate + column projection to the
+            // canned rows. Same policy path as the real data plane.
+            const auth = await verify(req);
+            if (auth.error) return send(res, auth.error.status, { detail: auth.error.detail }, { "www-authenticate": "Bearer" });
+            const { assetId } = await readBody(req);
+            const asset = NET_GRID_ASSETS[String(assetId || "dataset:facis:net-grid-hourly")];
+            if (!asset) return send(res, 404, { detail: "unknown assetId (mocked assets: " + Object.keys(NET_GRID_ASSETS).join(", ") + ")" });
+            let d;
+            try {
+                d = await opaEval("facis/lakehouse/enforce", {
+                    roles: auth.identity.roles, org_did: auth.identity.org_did || "",
+                    layer: asset.layer, table: asset.table, columns: [],
+                });
+            } catch (e) {
+                log("ai_insight.opa_decision", { correlationId, query: "facis/lakehouse/enforce", result: "denied", reason: String(e.message || e), policyVersion: POLICY_VERSION, sub: auth.identity.sub });
+                return send(res, 503, { detail: "policy engine unavailable (fail closed)" });
+            }
+            log("ai_insight.opa_decision", { correlationId, query: "facis/lakehouse/enforce", result: d.allow ? "allowed" : "denied", reason: d.reason, predicate: d.predicate || "", policyVersion: POLICY_VERSION, sub: auth.identity.sub, roles: auth.identity.roles });
+            if (!d.allow) return send(res, 403, { detail: "Policy engine denied: " + d.reason });
+            try {
+                const filtered = applyRowPredicate(NET_GRID_ROWS, d.predicate || "");
+                const rows = projectColumns(filtered, d.columns);
+                log("demo.data", { correlationId, assetId: assetId || "dataset:facis:net-grid-hourly", roles: auth.identity.roles, predicate: d.predicate || "", columns: d.columns, rowCount: rows.length });
+                return send(res, 200, {
+                    assetId: assetId || "dataset:facis:net-grid-hourly", layer: asset.layer, table: asset.table,
+                    predicate: d.predicate || "", columns: d.columns || [], rowCount: rows.length, rows,
+                });
+            } catch (e) {
+                return send(res, 502, { detail: "row predicate not applicable locally: " + String(e.message || e) });
             }
         }
         if (req.method === "GET" && path === "/api/v1/insights/latest") {
@@ -479,9 +602,14 @@ async function verify(req) {
     }
 }
 
-server.listen(PORT, "127.0.0.1", () => {
-    process.stdout.write(JSON.stringify({
-        event: "mock_insight_api.listening", port: PORT, issuer: ISSUER, audience: AUDIENCE,
-        opa: OPA_URL, policyVersion: POLICY_VERSION, rpm: RPM, note: "Trino/LLM mocked; auth+OPA real",
-    }) + "\n");
-});
+// start the server only when run directly, so tests can require the helpers
+if (require.main === module) {
+    server.listen(PORT, "127.0.0.1", () => {
+        process.stdout.write(JSON.stringify({
+            event: "mock_insight_api.listening", port: PORT, issuer: ISSUER, audience: AUDIENCE,
+            opa: OPA_URL, policyVersion: POLICY_VERSION, rpm: RPM, note: "Trino/LLM mocked; auth+OPA real",
+        }) + "\n");
+    });
+}
+
+module.exports = { NET_GRID_ROWS, NET_GRID_ASSETS, applyRowPredicate, projectColumns, evalTerm, normTs };
