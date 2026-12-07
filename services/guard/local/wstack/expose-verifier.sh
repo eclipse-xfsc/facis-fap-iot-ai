@@ -5,9 +5,9 @@
 #
 #   - Service cvs-internal-for-fap: a NodePort (default 32093) -> the verifier's port 8080,
 #     externalTrafficPolicy Local so the verifier sees the caller's address;
-#   - NetworkPolicy cvs-ingress: the verifier accepts its own namespace, the
-#     gateway's proxy pods (the wallets' presentation routes) and, on its port
-#     only, the FAP node's address (connect-clusters.sh prints it). Nothing else:
+#   - NetworkPolicy cvs-ingress: the verifier accepts its own namespace and, on
+#     its port only, the gateway's proxy pods (the wallets' presentation routes)
+#     and the FAP node's address (connect-clusters.sh prints it). Nothing else:
 #     no ingress rule points at the verifier. With the repository's policies
 #     (infrastructure/networkpolicy) it adds nothing they don't already allow.
 #
@@ -47,10 +47,10 @@ jq -n --argjson sel "${sel}" --arg port "${port}" --arg ip "${ip}" --arg np "${n
    metadata: {name: "cvs-ingress", labels: {"app.kubernetes.io/part-of": "guard-local"}},
    spec: {podSelector: {matchLabels: $sel}, policyTypes: ["Ingress"],
           ingress: [
+            {from: [{namespaceSelector: {matchLabels: {"kubernetes.io/metadata.name": $ns}}}]},
             {from: [
-              {namespaceSelector: {matchLabels: {"kubernetes.io/metadata.name": $ns}}},
               {namespaceSelector: {matchLabels: {"kubernetes.io/metadata.name": $gwns}},
-               podSelector: {matchLabels: {"app.kubernetes.io/name": "envoy", "app.kubernetes.io/component": "proxy"}}}]},
-            {from: [{ipBlock: {cidr: ($ip + "/32")}}],
+               podSelector: {matchLabels: {"app.kubernetes.io/name": "envoy", "app.kubernetes.io/component": "proxy"}}},
+              {ipBlock: {cidr: ($ip + "/32")}}],
              ports: [{protocol: "TCP", port: ($port | tonumber? // $port)}]}]}}]}' | k apply -f -
 echo "verifier internal API for the FAP node ${ip}: http://<W-Stack node address>:${np}"
