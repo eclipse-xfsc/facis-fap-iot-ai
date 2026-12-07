@@ -52,7 +52,7 @@ test('finalized negotiation carries an odrl:Agreement with date + role constrain
     assert.equal(perm['odrl:target'], 'dataset:facis:net-grid-hourly');
     const constraints = perm['odrl:constraint'];
     const gte = constraints.find((c) => c['odrl:operator'] === 'odrl:gteq' && c['odrl:leftOperand'] === 'odrl:dateTime');
-    const lte = constraints.find((c) => c['odrl:operator'] === 'odrl:lteq' && c['odrl:leftOperand'] === 'odrl:dateTime');
+    const lte = constraints.find((c) => c['odrl:operator'] === 'odrl:lt' && c['odrl:leftOperand'] === 'odrl:dateTime');
     assert.equal(gte['odrl:rightOperand'], '2026-01-01T00:00:00Z');
     assert.equal(lte['odrl:rightOperand'], '2026-07-01T00:00:00Z');
     const role = constraints.find((c) => String(c['odrl:leftOperand']).endsWith('/role'));

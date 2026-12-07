@@ -41,7 +41,11 @@ const SEARCH_INDEX: SearchResult[] = [
   { label: 'Raw Messages', description: 'Live raw telemetry message stream', path: '/data-sources/raw', icon: 'pi-code', category: 'Data Sources' },
 
   // Data Products
-  { label: 'My Data (filtered)', description: 'Lakehouse rows/columns your profile may see (ODRL contract: date window + role)', path: '/data-products/my-data', icon: 'pi-filter', category: 'Data Products' },
+  // "My Data (filtered)" posts to /demo/data, which exists only on the local
+  // mock (:8080) — dev builds only, kept out of the production bundle.
+  ...(import.meta.env.DEV ? [
+    { label: 'My Data (filtered)', description: 'Lakehouse rows/columns your profile may see (ODRL contract: date window + role)', path: '/data-products/my-data', icon: 'pi-filter', category: 'Data Products' },
+  ] : []),
 
   // Analytics
   { label: 'Analytics Overview', description: 'Cross-domain analytics summary', path: '/analytics/overview', icon: 'pi-chart-bar', category: 'Analytics' },
@@ -194,7 +198,10 @@ const navItems: NavItem[] = [
   },
   { label: 'Data Sources',  icon: 'pi-database',     to: '/data-sources/all' },
   { label: 'Data Products', icon: 'pi-box',          to: '/data-products/all' },
-  { label: 'My Data',       icon: 'pi-filter',        to: '/data-products/my-data' },
+  // dev-only: backed by the local mock's /demo/data endpoint
+  ...(import.meta.env.DEV ? [
+    { label: 'My Data',       icon: 'pi-filter',        to: '/data-products/my-data' },
+  ] : []),
   { label: 'Analytics', icon: 'pi-chart-bar', to: '/analytics/overview' },
   { label: 'Alerts & Events', icon: 'pi-bell', to: '/alerts/all' },
   { label: 'Integrations', icon: 'pi-link', to: '/integrations/overview', roles: ['analyst', 'operator', 'admin'] },

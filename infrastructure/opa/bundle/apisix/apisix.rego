@@ -93,7 +93,20 @@ contract_decision := d if {
 	}
 }
 
-result := {"allow": true, "reason": contract_decision.reason, "predicate": contract_decision.predicate, "columns": contract_decision.columns} if {
+# A contract only vouches for its own dataset: the asset in the request path
+# must be the contract's dataset, otherwise the contract decision does not
+# apply to this request and the request is denied (a contract_type claim must
+# never open assets outside the negotiated contract).
+contract_asset_mismatch if {
+	contract_type != ""
+	c := object.get(data.facis.vocabulary.contracts, contract_type, null)
+	c != null
+	asset_id != c.dataset
+}
+
+result := {"allow": false, "reason": sprintf("contract %s does not cover requested asset %s", [contract_type, asset_id]), "predicate": "", "columns": []} if {
+	contract_asset_mismatch
+} else := {"allow": true, "reason": contract_decision.reason, "predicate": contract_decision.predicate, "columns": contract_decision.columns} if {
 	contract_decision.allow
 } else := {"allow": false, "reason": contract_decision.reason, "predicate": "", "columns": []} if {
 	contract_type != ""

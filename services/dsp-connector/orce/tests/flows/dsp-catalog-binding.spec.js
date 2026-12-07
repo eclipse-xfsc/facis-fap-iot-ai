@@ -115,7 +115,7 @@ test('offer with contractType publishes the ODRL agreement constraints (date win
     assert.equal(perm['odrl:action'], 'odrl:use');
     const constraints = perm['odrl:constraint'];
     const dateOps = constraints.filter((c) => c['odrl:leftOperand'] === 'odrl:dateTime').map((c) => c['odrl:operator']);
-    assert.equal(JSON.stringify(dateOps.sort()), JSON.stringify(['odrl:gteq', 'odrl:lteq']));
+    assert.equal(JSON.stringify(dateOps.sort()), JSON.stringify(['odrl:gteq', 'odrl:lt']));
     const roleC = constraints.find((c) => String(c['odrl:leftOperand']).endsWith('/role'));
     assert.equal(roleC['odrl:operator'], 'odrl:eq');
     assert.equal(roleC['odrl:rightOperand'], 'data_analyst');

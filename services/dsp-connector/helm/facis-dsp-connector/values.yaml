@@ -202,6 +202,13 @@ dsp:
     #    Left blank by default — set via --set or a values override file,
     #    never commit the real value here.
     password: ""
+  # -- Policy engine (OPA) the data-serving flow calls for row/column
+  #    enforcement (facis.lakehouse.enforce) before querying Trino.
+  #    Default: the guard chart's policy-engine service. The data plane
+  #    fails closed when this is unset (OCM_ENFORCEMENT_OPTIONAL=true is the
+  #    local-dev-only escape hatch, not set by this chart).
+  policy:
+    url: http://policy-engine:8181
   # -- Kafka topic this connector's consumer-side ingest flow (NF-2,
   #    facis-dsp-consumer.json) publishes Bronze envelopes to.
   ingestTopic: dsp.ingest.raw

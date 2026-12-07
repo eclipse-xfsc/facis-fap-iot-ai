@@ -72,7 +72,7 @@ test('trino: single-page result is returned as {assetId, schema, table, columns,
     const port = server.address().port;
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + port, DSP_TRINO_USER: 'admin', DSP_TRINO_PASSWORD: 'x', DSP_TRINO_CATALOG: 'fap-iotai-stackable' },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + port, DSP_TRINO_USER: 'admin', DSP_TRINO_PASSWORD: 'x', DSP_TRINO_CATALOG: 'fap-iotai-stackable', OCM_ENFORCEMENT_OPTIONAL: 'true' },
             msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour' }) }
         });
         const out = r.sent[0];
@@ -109,7 +109,7 @@ test('trino: follows nextUri across two pages and concatenates rows', async () =
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_ENFORCEMENT_OPTIONAL: 'true' },
             msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: null }) }
         });
         assert.equal(r.sent[0].payload.rowCount, 2);
@@ -127,7 +127,7 @@ test('trino: Trino error response → 502 data_source_unavailable', async () => 
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_ENFORCEMENT_OPTIONAL: 'true' },
             msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'missing_table', timeColumn: null }) }
         });
         assert.equal(r.sent[0].statusCode, 502);
@@ -139,7 +139,7 @@ test('trino: Trino error response → 502 data_source_unavailable', async () => 
 
 test('trino: malformed from/to → 400 invalid_window, no request sent', async () => {
     const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-        env: { DSP_TRINO_URL: 'http://127.0.0.1:1' },
+        env: { DSP_TRINO_URL: 'http://127.0.0.1:1', OCM_ENFORCEMENT_OPTIONAL: 'true' },
         msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', from: 'not-a-date', to: '2026-04-01T00:00:00Z' }) }
     });
     assert.equal(r.sent[0].statusCode, 400);
@@ -224,7 +224,28 @@ test('policy: OPA deny -> 403 policy_denied and Trino is never called', async ()
     }
 });
 
-test('policy: OCM_POLICY_URL unset -> signed window only, SELECT * (legacy behaviour)', async () => {
+test('policy: OCM_POLICY_URL unset -> fail closed 503, Trino is never called', async () => {
+    let trinoHits = 0;
+    const server = http.createServer((req, res) => {
+        trinoHits++;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ columns: [], data: [] }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port },
+            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'weather_hourly', timeColumn: 'hour', from: '2026-04-01T00:00:00Z', to: '2026-04-02T00:00:00Z' }) }
+        });
+        assert.equal(r.sent[0].statusCode, 503);
+        assert.equal(r.sent[0].payload['dspace:code'], 'policy_engine_not_configured');
+        assert.equal(trinoHits, 0);
+    } finally {
+        server.close();
+    }
+});
+
+test('policy: OCM_POLICY_URL unset + OCM_ENFORCEMENT_OPTIONAL=true -> signed window only, SELECT * (local dev opt-in)', async () => {
     const captured = {};
     const server = http.createServer((req, res) => {
         res.setHeader('Content-Type', 'application/json');
@@ -235,12 +256,66 @@ test('policy: OCM_POLICY_URL unset -> signed window only, SELECT * (legacy behav
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_ENFORCEMENT_OPTIONAL: 'true' },
             msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'weather_hourly', timeColumn: 'hour', from: '2026-04-01T00:00:00Z', to: '2026-04-02T00:00:00Z' }) }
         });
         assert.equal(r.sent[0].statusCode, 200);
         assert.ok(captured.sql.startsWith('SELECT * FROM'), captured.sql);
         assert.ok(captured.sql.includes('WHERE hour BETWEEN'), captured.sql);
+    } finally {
+        server.close();
+    }
+});
+
+test('policy: OPA unreachable (connection refused) -> 503 policy_engine_unavailable, Trino is never called', async () => {
+    let trinoHits = 0;
+    const server = http.createServer((req, res) => {
+        trinoHits++;
+        res.end(JSON.stringify({ columns: [], data: [] }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const deadPort = server.address().port;
+    server.close();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Trino stub stays up on another port so only the OPA call can fail
+    const trino = http.createServer((req, res) => {
+        trinoHits++;
+        res.end(JSON.stringify({ columns: [], data: [] }));
+    });
+    await new Promise((resolve) => trino.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + trino.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + deadPort },
+            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' }) }
+        });
+        assert.equal(r.sent[0].statusCode, 503);
+        assert.equal(r.sent[0].payload['dspace:code'], 'policy_engine_unavailable');
+        assert.equal(trinoHits, 0);
+    } finally {
+        trino.close();
+    }
+});
+
+test('policy: OPA answers non-JSON -> 503 policy_engine_unavailable, Trino is never called', async () => {
+    let trinoHits = 0;
+    const server = http.createServer((req, res) => {
+        if (req.url.startsWith('/v1/data/')) {
+            res.setHeader('Content-Type', 'text/html');
+            res.end('<html>gateway error</html>');
+            return;
+        }
+        trinoHits++;
+        res.end(JSON.stringify({ columns: [], data: [] }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' }) }
+        });
+        assert.equal(r.sent[0].statusCode, 503);
+        assert.equal(r.sent[0].payload['dspace:code'], 'policy_engine_unavailable');
+        assert.equal(trinoHits, 0);
     } finally {
         server.close();
     }

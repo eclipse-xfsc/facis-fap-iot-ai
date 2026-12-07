@@ -69,3 +69,18 @@ test_contract_token_wrong_role_denies if {
 }
 
 analyst_contract_token := "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZWFsbV9hY2Nlc3MiOnsicm9sZXMiOlsiZGF0YV9hbmFseXN0Il19LCJvcmdfZGlkIjoiZGlkOndlYjpvcmcteC5leGFtcGxlLm9yZyIsImNvbnRyYWN0X3R5cGUiOiJ1cm46ZmFjaXM6Y29udHJhY3Q6bmV0LWdyaWQtaG91cmx5Om9wZXJhdGlvbnMtcmVjZW50In0.fakesig"
+
+# a contract_type claim must NOT open assets outside the contract's own
+# dataset: the operations-recent contract covers only net-grid-hourly
+test_contract_token_other_asset_denies if {
+	r := result with input as req("/lakehouse/data/dataset:facis:energy-balance-hourly", contract_token)
+	r.allow == false
+	contains(r.reason, "does not cover requested asset")
+}
+
+# unknown asset id with a contract_type claim -> deny as well (the contract
+# cannot vouch for an asset the vocabulary does not know)
+test_contract_token_unknown_asset_denies if {
+	r := result with input as req("/lakehouse/data/dataset:facis:does-not-exist", contract_token)
+	r.allow == false
+}
