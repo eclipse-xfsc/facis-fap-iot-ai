@@ -1,0 +1,6 @@
+{
+  "name": "90-contract-enforce-admin-full-access",
+  "query": "facis/contract/enforce",
+  "input": {"contract_type": "urn:facis:contract:net-grid-hourly:admin-full-access", "roles": ["administrator"], "org_did": "did:web:facis.city.example"},
+  "expect": "allow"
+}

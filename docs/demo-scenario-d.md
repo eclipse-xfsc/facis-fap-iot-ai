@@ -280,9 +280,10 @@ Flow D locally, step by step:
    `facis.lakehouse.enforce` with the token's verified claims, then applies
    the returned row predicate and column projection to the canned
    `gold.net_grid_hourly` rows and renders them as a table: `data_analyst`
-   sees the 4 H1-2026 rows without `cost_eur`, `operator` sees the 4 rows
-   from 2026-10-01 with only `hour/zone_id/net_grid_kw`, any other role gets
-   403. The predicate and column list shown are the ones OPA returned.
+   sees the 4 H1-2026 rows without `cost_eur`, `administrator` sees all 9
+   rows with all columns (the unfiltered contrast), `data_scientist` gets
+   403 (no row filter for that role). The predicate and column list shown
+   are the ones OPA returned.
 4. **Decision journal** — live poll of `/demo/events`: every
    `ai_insight.auth` / `.decision` / `.opa_decision` / `demo.data` event with
    correlationId and policyVersion, credential-free (Flow D step 3).

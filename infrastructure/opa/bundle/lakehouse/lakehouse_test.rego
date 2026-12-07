@@ -176,3 +176,17 @@ test_rowfilter_table_deny_still_denies if {
 	d := row_filter with input as {"roles": ["data_analyst"], "layer": "bronze", "table": "consumer"}
 	d.allow == false
 }
+
+# administrator has a full-access row filter (tautology): all rows, and the
+# column default list (including cost_eur) — the unfiltered contrast for the demo
+test_rowfilter_admin_full_access if {
+	d := row_filter with input as {"roles": ["administrator"], "layer": "gold", "table": "net_grid_hourly"}
+	d.allow == true
+	d.predicate == "hour >= TIMESTAMP '2000-01-01 00:00:00'"
+}
+
+test_columns_admin_gets_default_list if {
+	d := read with input as {"roles": ["administrator"], "layer": "gold", "table": "net_grid_hourly", "columns": []}
+	d.allow == true
+	d.columns == ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw", "cost_eur"]
+}

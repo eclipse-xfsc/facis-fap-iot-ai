@@ -75,3 +75,16 @@ test_enforce_requested_columns_intersected if {
 	d.allow == true
 	d.columns == ["hour", "zone_id"]
 }
+
+# the admin full-access contract admits administrator with no date bound
+test_enforce_admin_full_access if {
+	d := enforce with input as {"contract_type": "urn:facis:contract:net-grid-hourly:admin-full-access", "roles": ["administrator"], "org_did": "did:web:facis.city.example"}
+	d.allow == true
+	d.columns == ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw", "cost_eur"]
+}
+
+# ... and still refuses data_analyst (profile verification)
+test_enforce_admin_contract_analyst_denied if {
+	d := enforce with input as {"contract_type": "urn:facis:contract:net-grid-hourly:admin-full-access", "roles": ["data_analyst"], "org_did": "did:web:org-x.example.org"}
+	d.allow == false
+}

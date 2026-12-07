@@ -1,0 +1,6 @@
+{
+  "name": "89-lakehouse-rowfilter-admin-full-access",
+  "query": "facis/lakehouse/row_filter",
+  "input": {"roles": ["administrator"], "layer": "gold", "table": "net_grid_hourly"},
+  "expect": "allow"
+}

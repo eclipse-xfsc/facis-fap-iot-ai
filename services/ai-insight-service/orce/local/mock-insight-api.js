@@ -315,7 +315,7 @@ const DEMO_HTML = `<!DOCTYPE html>
 
 <h2>3b · Filtered data preview — rows AND columns per profile (TC-GOV-001)</h2>
 <button class="primary" onclick="previewData()">Preview gold.net_grid_hourly as my profile</button>
-<div>Compare personas: log in as <b>data_analyst</b> (H1 2026 rows, no cost_eur), then <b>operator</b> (from 2026-10-01, 3 columns), then <b>data_scientist</b> (expect 403).</div>
+<div>Compare personas: <b>data_analyst</b> (H1 2026 rows, no cost_eur), <b>administrator</b> (all 9 rows, all columns — the unfiltered contrast), <b>data_scientist</b> (expect 403: no row filter for that role).</div>
 <pre id="preview">—</pre>
 <div id="table"></div>
 
