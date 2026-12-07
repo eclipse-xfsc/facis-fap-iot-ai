@@ -78,7 +78,7 @@ row_decision := d if {
 	}
 }
 
-# Contract-carrying tokens: one decision from facis.contract.enforce — user
+# Contract-carrying tokens: one decision from facis.contract.enforce; user
 # profile verification against the contract, date window, row predicate and
 # column selection. The data plane re-enforces the same policy itself (it
 # calls facis.lakehouse.enforce before querying Trino), so the gateway may

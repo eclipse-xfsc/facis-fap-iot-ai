@@ -48,7 +48,7 @@ test_enforce_analyst_date_window_and_columns if {
 }
 
 # operator under the operations contract: open-ended date window from
-# 2026-10-01, narrower column set — the two roles see different rows AND
+# 2026-10-01, narrower column set: the two roles see different rows AND
 # different columns of the same table
 test_enforce_operator_different_rows_and_columns if {
 	d := enforce with input as operator_input

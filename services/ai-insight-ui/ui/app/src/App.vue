@@ -42,7 +42,7 @@ const SEARCH_INDEX: SearchResult[] = [
 
   // Data Products
   // "My Data (filtered)" posts to /demo/data, which exists only on the local
-  // mock (:8080) — dev builds only, kept out of the production bundle.
+  // mock (:8080): dev builds only, kept out of the production bundle.
   ...(import.meta.env.DEV ? [
     { label: 'My Data (filtered)', description: 'Lakehouse rows/columns your profile may see (ODRL contract: date window + role)', path: '/data-products/my-data', icon: 'pi-filter', category: 'Data Products' },
   ] : []),

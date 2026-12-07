@@ -88,7 +88,7 @@ for ct in $(jq -r '.contracts | keys[]' "${vocab}"); do
     [ "$v_from" = "$o_from" ]; drift_check "$ct date_from matches ODRL gteq" $?
     [ "$v_to" = "$o_to" ]; drift_check "$ct date_to matches ODRL lt" $?
     # the ODRL date_to must be a strict bound (odrl:lt), matching the SQL
-    # predicate's "<" — a lteq here would drift from the enforced predicate
+    # predicate's "<": a lteq here would drift from the enforced predicate
     lteq="$(jq --arg ct "$ct" '[.contracts[] | select(.contractType == $ct) | ."odrl:permission"[]."odrl:constraint"[] | select(."odrl:leftOperand" == "odrl:dateTime" and ."odrl:operator" == "odrl:lteq")] | length' "${odrl}")"
     [ "$lteq" = "0" ]; drift_check "$ct ODRL date bound is strict (odrl:lt, not lteq)" $?
 done

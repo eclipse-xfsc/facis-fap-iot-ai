@@ -1,6 +1,6 @@
 /* eslint-disable */
 //
-// mock-demo-data.spec.js — the profile-filtered preview helpers of the local
+// mock-demo-data.spec.js: the profile-filtered preview helpers of the local
 // demo mock (orce/local/mock-insight-api.js): applyRowPredicate applies the
 // OPA row predicate (date window per role) to the canned net_grid_hourly rows,
 // projectColumns keeps exactly the role's allowed columns. The mock only

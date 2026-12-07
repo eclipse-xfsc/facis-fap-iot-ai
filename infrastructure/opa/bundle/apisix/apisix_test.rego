@@ -11,7 +11,7 @@ req(path, token) := {"request": {"path": path, "method": "GET", "headers": {"aut
 
 # data_analyst may read gold.net_grid_hourly through the gateway; the row
 # filter for that role is a date window, returned in the decision (the data
-# plane applies it — see facis.lakehouse.enforce)
+# plane applies it, see facis.lakehouse.enforce)
 test_allow_analyst_gold if {
 	r := result with input as req("/lakehouse/data/dataset:facis:net-grid-hourly?token=abc", analyst_token)
 	r.allow == true

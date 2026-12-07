@@ -1,6 +1,6 @@
 /* eslint-disable */
 //
-// negotiation-odrl-agreement.spec.js — CR Flow D / TC-GOV-001: finalizing a
+// negotiation-odrl-agreement.spec.js: CR Flow D / TC-GOV-001, finalizing a
 // DSP negotiation produces an odrl:Agreement instance built from the
 // contract template in orce/config/contracts.json (matched via the offer's
 // contractType), with the counterparty as odrl:assignee and the date-window

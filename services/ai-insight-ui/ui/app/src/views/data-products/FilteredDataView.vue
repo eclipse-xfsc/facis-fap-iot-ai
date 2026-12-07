@@ -9,7 +9,7 @@ import { toColumnDefs, describeFilter, errorMessage, noTokenMessage, networkErro
 
 // CR Flow D / TC-GOV-001: profile-filtered preview of a lakehouse table. The
 // rows/columns are decided by OPA from the verified token claims (date window
-// + role row filter, per-role column allow-list) — the UI only displays what
+// + role row filter, per-role column allow-list): the UI only displays what
 // the policy returned. Local dev: POST /demo/data on the mock (:8080, proxied
 // by vite); in cluster: the APISIX /lakehouse/data/<assetId> route.
 const ASSET_ID = 'dataset:facis:net-grid-hourly'
@@ -23,7 +23,7 @@ const result = ref<FilteredDataResponse | null>(null)
 const columnDefs = computed(() => toColumnDefs(result.value?.columns ?? []))
 const rows = computed<Record<string, unknown>[]>(() => result.value?.rows ?? [])
 const filterInfo = computed(() => result.value
-  ? `${describeFilter(result.value.predicate, result.value.columns)} — ${result.value.assetId} (${result.value.layer}.${result.value.table}), ${result.value.rowCount} rows`
+  ? `${describeFilter(result.value.predicate, result.value.columns)}: ${result.value.assetId} (${result.value.layer}.${result.value.table}), ${result.value.rowCount} rows`
   : '')
 
 async function load(): Promise<void> {
@@ -62,7 +62,7 @@ onMounted(load)
 <template>
   <div>
     <PageHeader
-      :title="`My Data — ${ASSET_LABEL}`"
+      :title="`My Data: ${ASSET_LABEL}`"
       subtitle="Only the rows and columns your profile may see, per the negotiated ODRL contract (date window + role), enforced by the policy engine"
       :breadcrumbs="[{ label: 'Data Products', to: '/data-products/all' }, { label: 'My Data' }]"
     />

@@ -111,7 +111,7 @@ data:
             count: 10
             time_window: 60
             # key_type defaults to "var": APISIX resolves the nginx variable
-            # named by `key` — "http_x_real_ip" (X-Real-IP, set by the ingress
+            # named by `key`: "http_x_real_ip" (X-Real-IP, set by the ingress
             # controller), NOT "$http_x_real_ip" (a literal "$..." name is
             # not found and limit-count falls back to remote_addr, i.e. one
             # bucket for everybody behind ingress-nginx).
