@@ -5,7 +5,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import DataTablePage from '@/components/common/DataTablePage.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { auth, getAccessToken } from '@/auth'
-import { toColumnDefs, describeFilter, errorMessage, networkErrorMessage, type FilteredDataResponse } from '@/services/filteredData'
+import { toColumnDefs, describeFilter, errorMessage, noTokenMessage, networkErrorMessage, type FilteredDataResponse } from '@/services/filteredData'
 
 // CR Flow D / TC-GOV-001: profile-filtered preview of a lakehouse table. The
 // rows/columns are decided by OPA from the verified token claims (date window
@@ -32,7 +32,7 @@ async function load(): Promise<void> {
   result.value = null
   const token = getAccessToken()
   if (!token) {
-    error.value = errorMessage(401, null)
+    error.value = noTokenMessage(auth.isAuthenticated)
     loading.value = false
     return
   }
