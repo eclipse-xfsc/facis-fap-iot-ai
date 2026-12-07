@@ -297,6 +297,15 @@ journal. Gotcha: (re)start the local OPA
 *after* pulling the APISIX merge, otherwise `facis.apisix` and
 `facis.lakehouse.row_filter` are missing from its store.
 
+The same filtered preview exists in the real UI on :3000: with the mock
+running on :8080, `cd services/ai-insight-ui/ui/app && npm run dev`, log in
+via the guard, then open the sidebar entry **My Data**
+(`/data-products/my-data`). The view POSTs the access token to
+`/demo/data`; OPA answers with the row predicate (ODRL date window for the
+role) and the column allow-list, and the view renders exactly those rows and
+columns — `data_analyst` vs `operator` show visibly different row ranges and
+column sets of `gold.net_grid_hourly`.
+
 API-level checks against the mock (token from the guard):
 ```bash
 TOK=$(services/guard/local/e2e.sh --token data_scientist | tail -1)

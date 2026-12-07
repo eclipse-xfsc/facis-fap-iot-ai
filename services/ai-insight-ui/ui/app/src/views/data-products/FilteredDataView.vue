@@ -57,9 +57,9 @@ onMounted(load)
 <template>
   <div>
     <PageHeader
-      title="Filtered data — gold.net_grid_hourly"
-      subtitle="Rows and columns filtered by the policy engine according to your profile (ODRL contract: date window + role)"
-      :breadcrumbs="[{ label: 'Data Products', to: '/data-products/all' }, { label: 'Filtered Data' }]"
+      title="My Data — gold.net_grid_hourly"
+      subtitle="Only the rows and columns your profile may see, per the negotiated ODRL contract (date window + role), enforced by the policy engine"
+      :breadcrumbs="[{ label: 'Data Products', to: '/data-products/all' }, { label: 'My Data' }]"
     />
 
     <div class="filtered-toolbar">
