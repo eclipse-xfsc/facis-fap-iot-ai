@@ -580,17 +580,34 @@ const server = http.createServer(async (req, res) => {
     }
 });
 
+async function verifyToken(token) {
+    const keys = await jwks();
+    // createLocalJWKSet over the fetched keys (not createRemoteJWKSet, which
+    // has its own cache): the retry below must really refetch after a guard
+    // restart rotated the signing keys.
+    return jose.jwtVerify(token, jose.createLocalJWKSet({ keys }), {
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        clockTolerance: 5,
+    });
+}
+
 async function verify(req) {
     const h = String(req.headers.authorization || "");
     const m = /^Bearer\s+(.+)$/i.exec(h.trim());
     if (!m) return { error: { status: 401, detail: "Authorization: Bearer <access token> is required" } };
     try {
-        const keys = await jwks();
-        const { payload } = await jose.jwtVerify(m[1], jose.createRemoteJWKSet(new URL(JWKS_URL)), {
-            issuer: ISSUER,
-            audience: AUDIENCE,
-            clockTolerance: 5,
-        });
+        let payload;
+        try {
+            ({ payload } = await verifyToken(m[1]));
+        } catch (e) {
+            // not an expiry problem: the guard may have been restarted with
+            // new signing keys while our JWKS cache (5 min) is stale — drop it
+            // and retry once against fresh keys before rejecting
+            if (e && e.code === "ERR_JWT_EXPIRED") throw e;
+            jwksCache = null;
+            ({ payload } = await verifyToken(m[1]));
+        }
         const rolesValue = ROLES_CLAIM.split(".").reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), payload);
         const roles = Array.isArray(rolesValue) ? rolesValue.filter((r) => typeof r === "string") : [];
         const pv = payload.purpose;
