@@ -59,14 +59,68 @@ did_ok if {
 	data.facis.common.valid_did(input.org_did)
 }
 
-# on allow, the decision echoes the permitted columns so the caller can project
-# exactly those in its query (F7: "allow with the permitted columns")
-read := {"allow": true, "reason": sprintf("role may read %s.%s", [input.layer, input.table]), "columns": object.get(input, "columns", [])} if {
+# --- column level -----------------------------------------------------------
+# Query input "columns" is the caller's wish list; the decision returns the
+# columns the table's column_policy actually grants this caller (role-specific
+# entry wins over the table default; no policy -> the requested columns pass
+# through, previous behaviour). The data plane projects exactly the returned
+# columns in its SQL SELECT.
+column_policy_entry(layer, table) := e if {
+	key := sprintf("%s.%s", [layer, table])
+	e := object.get(data.facis.vocabulary.lakehouse.column_policy, key, {})
+}
+
+role_column_lists(layer, table, roles) := lists if {
+	roles_map := object.get(column_policy_entry(layer, table), "roles", {})
+	lists := [l |
+		some r in data.facis.common.effective_roles(roles)
+		l := object.get(roles_map, r, null)
+	]
+}
+
+column_policy_conflict(layer, table, roles) if {
+	count(role_column_lists(layer, table, roles)) > 1
+}
+
+# the column list granted to this caller, before intersecting the request;
+# null when the table has no column policy
+granted_columns(layer, table, roles) := cols if {
+	lists := role_column_lists(layer, table, roles)
+	count(lists) == 1
+	cols := lists[0]
+} else := cols if {
+	count(role_column_lists(layer, table, roles)) == 0
+	cols := object.get(column_policy_entry(layer, table), "default", null)
+} else := null
+
+allowed_columns(layer, table, roles, requested) := cols if {
+	g := granted_columns(layer, table, roles)
+	g == null
+	cols := requested
+} else := cols if {
+	g := granted_columns(layer, table, roles)
+	g != null
+	count(requested) == 0
+	cols := g
+} else := cols if {
+	g := granted_columns(layer, table, roles)
+	g != null
+	count(requested) > 0
+	cols := [c | some c in requested; c in g]
+}
+
+# on allow, the decision returns the permitted columns so the caller can
+# project exactly those in its query (F7: "allow with the permitted columns")
+read := {"allow": true, "reason": sprintf("role may read %s.%s", [input.layer, input.table]), "columns": allowed_columns(input.layer, input.table, input.roles, object.get(input, "columns", []))} if {
 	layer_known(input.layer)
 	role_allowed_on(input.layer, input.roles)
 	table_allowed(input.layer, input.table, input.roles)
 	table_unrestricted(input.layer, input.table, input.roles)
 	did_ok
+	not column_policy_conflict(input.layer, input.table, input.roles)
+} else := {"allow": false, "reason": sprintf("conflicting column-policy entries for %s.%s — fix the configuration", [input.layer, input.table])} if {
+	layer_known(input.layer)
+	column_policy_conflict(input.layer, input.table, input.roles)
 } else := {"allow": false, "reason": "invalid org_did claim (row-level identity)"} if {
 	object.get(input, "org_did", "") != ""
 	not data.facis.common.valid_did(input.org_did)
@@ -167,4 +221,27 @@ row_filter := {"allow": false, "reason": "invalid org_did claim (row-level ident
 
 row_filter := {"allow": false, "reason": read_gate.reason, "predicate": ""} if {
 	not read_gate.allow
+}
+
+# --- combined enforcement ---------------------------------------------------
+# Query: POST /v1/data/facis/lakehouse/enforce
+#   {"input": {"roles": [...], "org_did": "did:web:...", "layer": "gold",
+#              "table": "net_grid_hourly", "columns": [...]}}
+# One decision carrying the table/column verdict AND the row predicate, for
+# callers that enforce in a single round trip (the DSP data plane applies the
+# returned predicate in its SQL WHERE and projects the returned columns).
+
+default enforce := {"allow": false, "reason": "deny by default", "predicate": "", "columns": []}
+
+enforce := {"allow": true, "reason": sprintf("enforced read of %s.%s", [input.layer, input.table]), "predicate": f.predicate, "columns": r.columns} if {
+	r := read
+	f := row_filter
+	r.allow
+	f.allow
+} else := {"allow": false, "reason": r.reason, "predicate": "", "columns": []} if {
+	r := read
+	not r.allow
+} else := {"allow": false, "reason": f.reason, "predicate": "", "columns": []} if {
+	f := row_filter
+	not f.allow
 }

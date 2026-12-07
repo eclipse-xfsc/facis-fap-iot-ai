@@ -26,7 +26,8 @@ orce/
     facis-dsp-data.json         — GET /api/data/:assetId (NF-2 provider-side data serving)
     facis-dsp-consumer.json     — POST /dsp/ingest (NF-2 consumer-side Bronze ingest)
   config/
-    datasets.json               — static FACIS_DATASETS mirror (mounted as ConfigMap)
+    datasets.json               — static FACIS_DATASETS mirror (mounted as ConfigMap); an offer's `contractType` references a template below
+    contracts.json              — ODRL agreement templates negotiated over DSP (date-window + role constraints); the catalogue publishes them as `odrl:hasPolicy`, the negotiation finalizes an `odrl:Agreement` instance from them (CR Flow D / TC-GOV-001)
   tests/
     flows/                      — node --test specs
     fixtures/iam/               — golden VP/VC keys + vectors

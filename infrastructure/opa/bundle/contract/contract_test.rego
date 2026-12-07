@@ -1,0 +1,77 @@
+package facis.contract
+
+# vocabulary contracts (data.facis.vocabulary.contracts):
+#   urn:facis:contract:net-grid-hourly:analytics-h1-2026 -> data_analyst, H1 2026
+#   urn:facis:contract:net-grid-hourly:operations-recent  -> operator, from 2026-10-01
+
+analyst_input := {"contract_type": "urn:facis:contract:net-grid-hourly:analytics-h1-2026", "roles": ["data_analyst"], "org_did": "did:web:org-x.example.org"}
+operator_input := {"contract_type": "urn:facis:contract:net-grid-hourly:operations-recent", "roles": ["operator"], "org_did": "did:web:facis.city.example"}
+
+# --- profile verification ----------------------------------------------------
+
+test_profile_analyst_allow if {
+	profile.allow == true with input as analyst_input
+}
+
+test_profile_operator_allow if {
+	profile.allow == true with input as operator_input
+}
+
+# a role the contract does not admit fails profile verification
+test_profile_wrong_role_denies if {
+	d := profile with input as {"contract_type": "urn:facis:contract:net-grid-hourly:analytics-h1-2026", "roles": ["operator"], "org_did": "did:web:org-x.example.org"}
+	d.allow == false
+	d.reason == "no caller role is admitted by contract urn:facis:contract:net-grid-hourly:analytics-h1-2026"
+}
+
+test_profile_unknown_contract_denies if {
+	d := profile with input as {"contract_type": "urn:facis:contract:nope", "roles": ["data_analyst"]}
+	d.allow == false
+	startswith(d.reason, "unknown contract type")
+}
+
+test_profile_bad_did_denies if {
+	d := profile with input as {"contract_type": "urn:facis:contract:net-grid-hourly:analytics-h1-2026", "roles": ["data_analyst"], "org_did": "pas-un-did"}
+	d.allow == false
+	d.reason == "invalid org_did claim (profile verification)"
+}
+
+# --- enforcement -------------------------------------------------------------
+
+# data_analyst under the analytics contract: date window H1 2026 AND the
+# role's row filter, columns restricted to the analyst allow-list
+test_enforce_analyst_date_window_and_columns if {
+	d := enforce with input as analyst_input
+	d.allow == true
+	d.predicate == "(hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00') AND (hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00')"
+	d.columns == ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw"]
+}
+
+# operator under the operations contract: open-ended date window from
+# 2026-10-01, narrower column set — the two roles see different rows AND
+# different columns of the same table
+test_enforce_operator_different_rows_and_columns if {
+	d := enforce with input as operator_input
+	d.allow == true
+	d.predicate == "(hour >= TIMESTAMP '2026-10-01 00:00:00') AND (hour >= TIMESTAMP '2026-10-01 00:00:00')"
+	d.columns == ["hour", "zone_id", "net_grid_kw"]
+}
+
+# the analyst is NOT admitted by the operations contract (profile verification)
+test_enforce_cross_contract_role_denies if {
+	d := enforce with input as {"contract_type": "urn:facis:contract:net-grid-hourly:operations-recent", "roles": ["data_analyst"], "org_did": "did:web:org-x.example.org"}
+	d.allow == false
+}
+
+test_enforce_unknown_contract_denies if {
+	d := enforce with input as {"contract_type": "urn:facis:contract:nope", "roles": ["data_analyst"]}
+	d.allow == false
+	startswith(d.reason, "unknown contract type")
+}
+
+# requested columns are intersected with the contract/role allow-list
+test_enforce_requested_columns_intersected if {
+	d := enforce with input as object.union(analyst_input, {"columns": ["hour", "cost_eur", "zone_id"]})
+	d.allow == true
+	d.columns == ["hour", "zone_id"]
+}

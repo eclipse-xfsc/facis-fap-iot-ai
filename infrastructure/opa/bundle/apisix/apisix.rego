@@ -41,6 +41,12 @@ org_did := d if {
 	d := claims.org_did
 } else := ""
 
+# Tokens minted under a DSP-negotiated ODRL contract carry the contract type
+# (the odrl:Agreement @id); such requests are enforced against that contract.
+contract_type := c if {
+	c := claims.contract_type
+} else := ""
+
 request_path := p if {
 	p := split(input.request.path, "?")[0]
 }
@@ -72,18 +78,29 @@ row_decision := d if {
 	}
 }
 
-# Row level: the predicate is decided here but NOT yet applied by the data
-# plane (nothing forwards it to /api/data/<assetId>). Until it is, a caller
-# whose claims match a row filter is DENIED rather than served the whole
-# table — see infrastructure/apisix/README.md.
-result := {"allow": true, "reason": read_decision.reason, "predicate": ""} if {
+# Contract-carrying tokens: one decision from facis.contract.enforce — user
+# profile verification against the contract, date window, row predicate and
+# column selection. The data plane re-enforces the same policy itself (it
+# calls facis.lakehouse.enforce before querying Trino), so the gateway may
+# allow here and still never serve more than the contract grants.
+contract_decision := d if {
+	contract_type != ""
+	d := data.facis.contract.enforce with input as {
+		"contract_type": contract_type,
+		"roles": token_roles,
+		"org_did": org_did,
+		"columns": [],
+	}
+}
+
+result := {"allow": true, "reason": contract_decision.reason, "predicate": contract_decision.predicate, "columns": contract_decision.columns} if {
+	contract_decision.allow
+} else := {"allow": false, "reason": contract_decision.reason, "predicate": "", "columns": []} if {
+	contract_type != ""
+	not contract_decision.allow
+} else := {"allow": true, "reason": read_decision.reason, "predicate": row_decision.predicate, "columns": read_decision.columns} if {
 	read_decision.allow
 	row_decision.allow
-	row_decision.predicate == ""
 } else := {"allow": false, "reason": read_decision.reason, "predicate": ""} if {
 	not read_decision.allow
-} else := {"allow": false, "reason": sprintf("row-level filter matches but is not applied by the data plane yet: %s", [row_decision.predicate]), "predicate": row_decision.predicate} if {
-	read_decision.allow
-	row_decision.allow
-	row_decision.predicate != ""
 } else := {"allow": false, "reason": row_decision.reason, "predicate": ""}

@@ -20,13 +20,21 @@ Adds the API gateway that the SRS names as the lakehouse's REST interface
 - **Row/column filtering (TC-GOV-001)** — `facis.lakehouse.row_filter` returns
   a SQL WHERE predicate taken only from the bundle vocabulary
   (`lakehouse.row_filters`, matched against the caller's verified `roles` /
-  `org_did` claims). The predicate is never taken from the client. **Until the
-  data plane forwards it to `/api/data/<assetId>`, the gateway DENIES any
-  request whose claims match a row filter** (`facis.apisix/result` allows only
-  an empty predicate) rather than serving the whole table. The role→rows
-  mapping itself is pending the Principal's answer to the open CR question.
-  Two filter entries matching the same caller are a contradictory
-  configuration and deny with an explicit reason (no eval conflict error).
+  `org_did` claims). The predicate is never taken from the client. The data
+  plane re-enforces the same policy itself: `dsp-data-trino-fn` calls
+  `facis.lakehouse.enforce` with the roles bound into the HMAC-signed URL and
+  applies the returned predicate in its SQL WHERE and projects exactly the
+  returned columns (SELECT list), so a non-empty predicate at the gateway is
+  allowed and still never serves more than the policy grants. The
+  role→rows mapping carries role-scoped date windows mirroring the two
+  DSP-negotiated ODRL contracts (see `facis.contract`). Two filter entries
+  matching the same caller are a contradictory configuration and deny with an
+  explicit reason (no eval conflict error).
+- **ODRL contract enforcement** — tokens carrying a `contract_type` claim
+  (the `odrl:Agreement` @id finalized by the DSP negotiation) are decided by
+  `facis.contract.enforce`: user profile verification against the contract's
+  admitted roles, the contract's date window combined with the row filter,
+  and the role's column allow-list, in one decision.
 - **FR-IAM-010** — `http-logger` emits a structured JSON audit event per
   request to the log stack (Authorization/Cookie headers excluded).
 - **NF-12 follow-up (deviation D-2)** — `limit-count` externalizes rate
