@@ -5,7 +5,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import DataTablePage from '@/components/common/DataTablePage.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { auth, getAccessToken } from '@/auth'
-import { toColumnDefs, describeFilter, errorMessage, type FilteredDataResponse } from '@/services/filteredData'
+import { toColumnDefs, describeFilter, errorMessage, networkErrorMessage, type FilteredDataResponse } from '@/services/filteredData'
 
 // CR Flow D / TC-GOV-001: profile-filtered preview of a lakehouse table. The
 // rows/columns are decided by OPA from the verified token claims (date window
@@ -13,6 +13,8 @@ import { toColumnDefs, describeFilter, errorMessage, type FilteredDataResponse }
 // the policy returned. Local dev: POST /demo/data on the mock (:8080, proxied
 // by vite); in cluster: the APISIX /lakehouse/data/<assetId> route.
 const ASSET_ID = 'dataset:facis:net-grid-hourly'
+// human label of the asset (metadata.title in services/dsp-connector/orce/config/datasets.json)
+const ASSET_LABEL = 'Net Grid Hourly KPIs'
 
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -20,7 +22,9 @@ const result = ref<FilteredDataResponse | null>(null)
 
 const columnDefs = computed(() => toColumnDefs(result.value?.columns ?? []))
 const rows = computed<Record<string, unknown>[]>(() => result.value?.rows ?? [])
-const filterInfo = computed(() => result.value ? describeFilter(result.value.predicate, result.value.columns) : '')
+const filterInfo = computed(() => result.value
+  ? `${describeFilter(result.value.predicate, result.value.columns)} — ${result.value.assetId} (${result.value.layer}.${result.value.table}), ${result.value.rowCount} rows`
+  : '')
 
 async function load(): Promise<void> {
   loading.value = true
@@ -44,8 +48,9 @@ async function load(): Promise<void> {
       return
     }
     result.value = body as FilteredDataResponse
-  } catch (e) {
-    error.value = String(e)
+  } catch {
+    // fetch itself failed: vite proxy could not reach the mock on :8080
+    error.value = networkErrorMessage()
   } finally {
     loading.value = false
   }
@@ -57,7 +62,7 @@ onMounted(load)
 <template>
   <div>
     <PageHeader
-      title="My Data — gold.net_grid_hourly"
+      :title="`My Data — ${ASSET_LABEL}`"
       subtitle="Only the rows and columns your profile may see, per the negotiated ODRL contract (date window + role), enforced by the policy engine"
       :breadcrumbs="[{ label: 'Data Products', to: '/data-products/all' }, { label: 'My Data' }]"
     />

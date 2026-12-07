@@ -35,5 +35,11 @@ test('errorMessage: 401 asks for login, 403 explains the profile denial, others 
   assert.match(m.errorMessage(403, { detail: 'no row-level filter matches' }), /Policy denied for your profile: no row-level filter matches/)
   assert.match(m.errorMessage(403, null), /role not admitted/)
   assert.equal(m.errorMessage(404, { detail: 'unknown assetId' }), 'unknown assetId')
-  assert.equal(m.errorMessage(503, null), 'HTTP 503')
+  assert.match(m.errorMessage(503, { detail: 'policy engine unavailable (fail closed)' }), /policy engine unavailable.*opa run/s)
+  assert.equal(m.errorMessage(500, null), 'HTTP 500')
+})
+
+test('networkErrorMessage: points at the local mock on :8080', () => {
+  assert.match(m.networkErrorMessage(), /localhost:8080/)
+  assert.match(m.networkErrorMessage(), /mock-insight-api\.js/)
 })

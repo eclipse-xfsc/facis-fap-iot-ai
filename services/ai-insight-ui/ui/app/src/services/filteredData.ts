@@ -46,5 +46,11 @@ export function errorMessage(status: number, body: unknown): string {
   if (status === 401) return 'Log in first: this view sends your access token so the policy engine can filter the data by your profile.'
   if (status === 403) return `Policy denied for your profile: ${detail ?? 'role not admitted for this dataset'}`
   if (status === 404) return detail ?? 'Unknown dataset.'
+  if (status === 503) return `${detail ?? 'Policy engine unavailable'} — is OPA running? (opa run --server --addr 127.0.0.1:8181 infrastructure/opa/bundle)`
   return detail ?? `HTTP ${status}`
+}
+
+/** Message when fetch itself fails (vite proxy ECONNREFUSED when the mock on :8080 is down). */
+export function networkErrorMessage(): string {
+  return 'Cannot reach the API (proxied to localhost:8080) — is the local mock running? (node services/ai-insight-service/orce/local/mock-insight-api.js)'
 }
