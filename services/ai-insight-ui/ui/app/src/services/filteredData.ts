@@ -52,7 +52,7 @@ export function errorMessage(status: number, body: unknown): string {
   const detail = (body as { detail?: string } | null)?.detail ?? ''
   if (status === 401) {
     if (/token_expired/.test(detail)) return 'Your access token expired (5-minute tokens) — log in again.'
-    if (/invalid_token/.test(detail)) return 'The API rejected the access token — log in again.'
+    if (/invalid_token/.test(detail)) return `The API rejected the access token (${detail}) — if the guard was restarted, restart the mock on :8080 too; otherwise log in again.`
     return 'Log in first: this view sends your access token so the policy engine can filter the data by your profile.'
   }
   if (status === 403) return `Policy denied for your profile: ${detail || 'role not admitted for this dataset'}`
