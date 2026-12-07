@@ -304,8 +304,26 @@ via the guard, then open the sidebar entry **My Data**
 (`/data-products/my-data`). The view POSTs the access token to
 `/demo/data`; OPA answers with the row predicate (ODRL date window for the
 role) and the column allow-list, and the view renders exactly those rows and
-columns — `data_analyst` vs `operator` show visibly different row ranges and
-column sets of `gold.net_grid_hourly`.
+columns — `data_analyst` vs `administrator` show visibly different row
+ranges and column sets of `gold.net_grid_hourly`.
+
+#### Test scenario: filtered list in the UI (3 steps)
+
+With the guard on :8444, OPA on :8181 (bundle including `facis.contract`),
+the mock on :8080 and the UI on :3000 running:
+
+1. **Login as `data_analyst`** in the UI, open **My Data**: the list shows
+   exactly the 4 rows of `gold.net_grid_hourly` in the H1 2026 window, and
+   the `cost_eur` column is absent (column allow-list of the ODRL contract
+   `urn:facis:contract:net-grid-hourly:analytics-h1-2026`).
+2. **Log out, login as `administrator`**, open **My Data** again: all 9
+   rows and all 6 columns are shown, because the contract
+   `urn:facis:contract:net-grid-hourly:admin-full-access` has no date bound.
+   This is the unfiltered contrast that makes the row/column filter visible.
+3. **Log out, login as `data_scientist`**, open **My Data**: HTTP 403 with
+   "no row-level filter matches this caller's claims" (no ODRL contract for
+   that role on this asset), while the AI insight endpoint still answers 200:
+   the denial is specific to the filtered data list, not to insights.
 
 API-level checks against the mock (token from the guard):
 ```bash
