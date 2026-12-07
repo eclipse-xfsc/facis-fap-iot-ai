@@ -25,7 +25,7 @@
             {
               "@type": "odrl:Constraint",
               "odrl:leftOperand": "odrl:dateTime",
-              "odrl:operator": "odrl:lteq",
+              "odrl:operator": "odrl:lt",
               "odrl:rightOperand": "2026-07-01T00:00:00Z"
             },
             {

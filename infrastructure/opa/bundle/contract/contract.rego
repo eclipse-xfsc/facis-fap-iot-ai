@@ -41,11 +41,18 @@ ts_literal(iso) := s if {
 }
 
 # the contract's date window as a SQL WHERE fragment on the table's time
-# column; an empty date_to means open-ended
+# column; an empty date_to means open-ended, an empty date_from means the
+# contract carries no date bound at all (e.g. the admin full-access contract)
+date_predicate(c) := "" if {
+	object.get(c, "date_from", "") == ""
+}
+
 date_predicate(c) := p if {
+	object.get(c, "date_from", "") != ""
 	object.get(c, "date_to", "") != ""
 	p := sprintf("%s >= TIMESTAMP '%s' AND %s < TIMESTAMP '%s'", [c.time_column, ts_literal(c.date_from), c.time_column, ts_literal(c.date_to)])
 } else := p if {
+	object.get(c, "date_from", "") != ""
 	p := sprintf("%s >= TIMESTAMP '%s'", [c.time_column, ts_literal(c.date_from)])
 }
 

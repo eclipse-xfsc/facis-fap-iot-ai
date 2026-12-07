@@ -189,29 +189,42 @@ matching_entries := [f |
 	entry_org_ok(f)
 ]
 
+# administrator takes precedence over any row-filter entry: full table, no
+# predicate (and no conflict error when the caller also carries another
+# filtered role). This branch must stay before the conflict/match branches.
+row_filter := {"allow": true, "reason": sprintf("administrator precedence on %s.%s — no row filter", [input.layer, input.table]), "predicate": ""} if {
+	read_gate.allow
+	row_did_ok
+	"administrator" in data.facis.common.effective_roles(input.roles)
+}
+
 # All branches below are mutually exclusive, so exactly one fires (the old
 # else-chain let the conflict branch and the no-match branch fire together).
 row_filter := {"allow": false, "reason": sprintf("conflicting row-filter entries for %s.%s (%d match this caller) — fix the configuration", [input.layer, input.table, count(matching_entries)]), "predicate": ""} if {
 	read_gate.allow
 	row_did_ok
+	not "administrator" in data.facis.common.effective_roles(input.roles)
 	count(matching_entries) > 1
 }
 
 row_filter := {"allow": true, "reason": sprintf("row filter on %s.%s", [input.layer, input.table]), "predicate": matching_entries[0].predicate} if {
 	read_gate.allow
 	row_did_ok
+	not "administrator" in data.facis.common.effective_roles(input.roles)
 	count(matching_entries) == 1
 }
 
 row_filter := {"allow": true, "reason": sprintf("no row filter configured for %s.%s — full table within table policy", [input.layer, input.table]), "predicate": ""} if {
 	read_gate.allow
 	row_did_ok
+	not "administrator" in data.facis.common.effective_roles(input.roles)
 	count(row_filter_entries(input.layer, input.table)) == 0
 }
 
 row_filter := {"allow": false, "reason": "no row-level filter matches this caller's claims", "predicate": ""} if {
 	read_gate.allow
 	row_did_ok
+	not "administrator" in data.facis.common.effective_roles(input.roles)
 	count(row_filter_entries(input.layer, input.table)) > 0
 	count(matching_entries) == 0
 }

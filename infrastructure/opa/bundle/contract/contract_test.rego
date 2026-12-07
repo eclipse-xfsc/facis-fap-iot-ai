@@ -76,10 +76,12 @@ test_enforce_requested_columns_intersected if {
 	d.columns == ["hour", "zone_id"]
 }
 
-# the admin full-access contract admits administrator with no date bound
+# the admin full-access contract admits administrator with no date bound and
+# no row predicate (administrator precedence in the row filter)
 test_enforce_admin_full_access if {
 	d := enforce with input as {"contract_type": "urn:facis:contract:net-grid-hourly:admin-full-access", "roles": ["administrator"], "org_did": "did:web:facis.city.example"}
 	d.allow == true
+	d.predicate == ""
 	d.columns == ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw", "cost_eur"]
 }
 

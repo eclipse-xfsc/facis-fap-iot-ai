@@ -29,6 +29,15 @@
           "rate_limit": "10 req/min",
           "ttl": "PT1H"
         }
+      },
+      {
+        "id": "offer:facis:net-grid-hourly:admin-full",
+        "contractType": "urn:facis:contract:net-grid-hourly:admin-full-access",
+        "policySummary": {
+          "purpose": "administration",
+          "rate_limit": "10 req/min",
+          "ttl": "PT1H"
+        }
       }
     ]
   },

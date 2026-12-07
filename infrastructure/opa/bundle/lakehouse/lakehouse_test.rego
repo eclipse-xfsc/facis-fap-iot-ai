@@ -177,12 +177,21 @@ test_rowfilter_table_deny_still_denies if {
 	d.allow == false
 }
 
-# administrator has a full-access row filter (tautology): all rows, and the
-# column default list (including cost_eur) — the unfiltered contrast for the demo
+# administrator takes precedence over row-filter entries: no predicate (all
+# rows), and the column default list (including cost_eur) — the unfiltered
+# contrast for the demo
 test_rowfilter_admin_full_access if {
 	d := row_filter with input as {"roles": ["administrator"], "layer": "gold", "table": "net_grid_hourly"}
 	d.allow == true
-	d.predicate == "hour >= TIMESTAMP '2000-01-01 00:00:00'"
+	d.predicate == ""
+	contains(d.reason, "administrator precedence")
+}
+
+# administrator + data_analyst: precedence, not a conflict error
+test_rowfilter_admin_plus_analyst_no_conflict if {
+	d := row_filter with input as {"roles": ["administrator", "data_analyst"], "layer": "gold", "table": "net_grid_hourly"}
+	d.allow == true
+	d.predicate == ""
 }
 
 test_columns_admin_gets_default_list if {
