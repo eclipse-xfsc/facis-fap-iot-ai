@@ -75,6 +75,7 @@ role_column_lists(layer, table, roles) := lists if {
 	lists := [l |
 		some r in data.facis.common.effective_roles(roles)
 		l := object.get(roles_map, r, null)
+		l != null
 	]
 }
 

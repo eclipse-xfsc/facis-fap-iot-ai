@@ -2,7 +2,10 @@
   "comment": "ODRL contract templates negotiated over DSP (CR Flow D / TC-GOV-001). Each entry is an odrl:Agreement template keyed by contract type; the catalogue publishes the matching odrl:hasPolicy on each offer (offer.contractType in datasets.json), and the negotiation finalizes an agreement instance from the template (assignee = counterparty DID, @id = agr-...). The policy engine enforces the same contract type: data.facis.vocabulary.contracts in infrastructure/opa/bundle mirrors these entries. Constraints: odrl:dateTime window (row-level date filtering) + facis role (profile verification / row-level role filtering).",
   "contracts": [
     {
-      "@context": ["https://www.w3.org/ns/odrl/2/", "https://w3id.org/dspace/2025/1/context.jsonld"],
+      "@context": [
+        "https://www.w3.org/ns/odrl/2/",
+        "https://w3id.org/dspace/2025/1/context.jsonld"
+      ],
       "@type": "odrl:Agreement",
       "@id": "urn:facis:contract:net-grid-hourly:analytics-h1-2026",
       "contractType": "urn:facis:contract:net-grid-hourly:analytics-h1-2026",
@@ -36,7 +39,10 @@
       ]
     },
     {
-      "@context": ["https://www.w3.org/ns/odrl/2/", "https://w3id.org/dspace/2025/1/context.jsonld"],
+      "@context": [
+        "https://www.w3.org/ns/odrl/2/",
+        "https://w3id.org/dspace/2025/1/context.jsonld"
+      ],
       "@type": "odrl:Agreement",
       "@id": "urn:facis:contract:net-grid-hourly:operations-recent",
       "contractType": "urn:facis:contract:net-grid-hourly:operations-recent",
@@ -58,6 +64,31 @@
               "odrl:leftOperand": "https://facis.example/odrl/role",
               "odrl:operator": "odrl:eq",
               "odrl:rightOperand": "operator"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "@context": [
+        "https://www.w3.org/ns/odrl/2/",
+        "https://w3id.org/dspace/2025/1/context.jsonld"
+      ],
+      "@type": "odrl:Agreement",
+      "@id": "urn:facis:contract:net-grid-hourly:admin-full-access",
+      "contractType": "urn:facis:contract:net-grid-hourly:admin-full-access",
+      "dataset": "dataset:facis:net-grid-hourly",
+      "odrl:assigner": "did:web:facis.city.example",
+      "odrl:permission": [
+        {
+          "odrl:target": "dataset:facis:net-grid-hourly",
+          "odrl:action": "odrl:use",
+          "odrl:constraint": [
+            {
+              "@type": "odrl:Constraint",
+              "odrl:leftOperand": "https://facis.example/odrl/role",
+              "odrl:operator": "odrl:eq",
+              "odrl:rightOperand": "administrator"
             }
           ]
         }

@@ -51,7 +51,8 @@
       }
     },
     "allowed_offers": [
-      "offer-allowed-1"
+      "offer-allowed-1",
+      "offer:facis:net-grid-hourly:admin-full"
     ],
     "allowed_datasets": [
       "dataset-1"
@@ -76,22 +77,49 @@
     "row_filters": {
       "gold.net_grid_hourly": [
         {
-          "roles": ["data_analyst"],
+          "roles": [
+            "data_analyst"
+          ],
           "predicate": "hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00'"
         },
         {
-          "roles": ["operator"],
+          "roles": [
+            "operator"
+          ],
           "predicate": "hour >= TIMESTAMP '2026-10-01 00:00:00'"
+        },
+        {
+          "roles": [
+            "administrator"
+          ],
+          "predicate": "hour >= TIMESTAMP '2000-01-01 00:00:00'"
         }
       ]
     },
     "comment_row_filters": "Row-level filters per table, key \"<layer>.<table>\": a list of {\"roles\": [...], \"org_did\": \"did:web:...\" (optional), \"predicate\": \"SQL WHERE fragment\"}. An empty list means table-level access only (no row filtering). Entries are matched against the caller's VERIFIED claims (roles, org_did); the predicate is applied by the data plane (Trino WHERE), never taken from the client. TC-GOV-001: gold.net_grid_hourly carries two role-scoped date windows mirroring the two DSP-negotiated ODRL contracts (see .contracts): data_analyst reads H1 2026, operator reads from 2026-10-01.",
     "column_policy": {
       "gold.net_grid_hourly": {
-        "default": ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw", "cost_eur"],
+        "default": [
+          "hour",
+          "zone_id",
+          "consumption_kw",
+          "generation_kw",
+          "net_grid_kw",
+          "cost_eur"
+        ],
         "roles": {
-          "data_analyst": ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw"],
-          "operator": ["hour", "zone_id", "net_grid_kw"]
+          "data_analyst": [
+            "hour",
+            "zone_id",
+            "consumption_kw",
+            "generation_kw",
+            "net_grid_kw"
+          ],
+          "operator": [
+            "hour",
+            "zone_id",
+            "net_grid_kw"
+          ]
         }
       }
     },
@@ -140,7 +168,9 @@
       "layer": "gold",
       "table": "net_grid_hourly",
       "time_column": "hour",
-      "roles": ["data_analyst"],
+      "roles": [
+        "data_analyst"
+      ],
       "date_from": "2026-01-01T00:00:00Z",
       "date_to": "2026-07-01T00:00:00Z"
     },
@@ -150,8 +180,22 @@
       "layer": "gold",
       "table": "net_grid_hourly",
       "time_column": "hour",
-      "roles": ["operator"],
+      "roles": [
+        "operator"
+      ],
       "date_from": "2026-10-01T00:00:00Z",
+      "date_to": ""
+    },
+    "urn:facis:contract:net-grid-hourly:admin-full-access": {
+      "type": "odrl:Agreement",
+      "dataset": "dataset:facis:net-grid-hourly",
+      "layer": "gold",
+      "table": "net_grid_hourly",
+      "time_column": "hour",
+      "roles": [
+        "administrator"
+      ],
+      "date_from": "2000-01-01T00:00:00Z",
       "date_to": ""
     }
   },
