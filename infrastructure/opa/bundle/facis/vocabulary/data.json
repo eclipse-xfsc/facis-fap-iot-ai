@@ -73,8 +73,29 @@
         ]
       }
     },
-    "row_filters": {},
-    "comment_row_filters": "Row-level filters per table, key \"<layer>.<table>\": a list of {\"roles\": [...], \"org_did\": \"did:web:...\" (optional), \"predicate\": \"SQL WHERE fragment, e.g. zone_id = 'north'\"}. An empty list means table-level access only (no row filtering). Entries are matched against the caller's VERIFIED claims (roles, org_did); the predicate is applied by the data plane (Trino WHERE), never taken from the client. Populated per the CR acceptance criterion TC-GOV-001 (row/column filtering matches role) once the Principal provides the role->rows mapping. Example: \"gold.net_grid_hourly\": [{\"roles\": [\"data_analyst\"], \"org_did\": \"did:web:org-x.example.org\", \"predicate\": \"zone_id IN ('north','south')\"}]",
+    "row_filters": {
+      "gold.net_grid_hourly": [
+        {
+          "roles": ["data_analyst"],
+          "predicate": "hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00'"
+        },
+        {
+          "roles": ["operator"],
+          "predicate": "hour >= TIMESTAMP '2026-10-01 00:00:00'"
+        }
+      ]
+    },
+    "comment_row_filters": "Row-level filters per table, key \"<layer>.<table>\": a list of {\"roles\": [...], \"org_did\": \"did:web:...\" (optional), \"predicate\": \"SQL WHERE fragment\"}. An empty list means table-level access only (no row filtering). Entries are matched against the caller's VERIFIED claims (roles, org_did); the predicate is applied by the data plane (Trino WHERE), never taken from the client. TC-GOV-001: gold.net_grid_hourly carries two role-scoped date windows mirroring the two DSP-negotiated ODRL contracts (see .contracts): data_analyst reads H1 2026, operator reads from 2026-10-01.",
+    "column_policy": {
+      "gold.net_grid_hourly": {
+        "default": ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw", "cost_eur"],
+        "roles": {
+          "data_analyst": ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw"],
+          "operator": ["hour", "zone_id", "net_grid_kw"]
+        }
+      }
+    },
+    "comment_column_policy": "Per-table column allow-lists, key \"<layer>.<table>\": \"default\" applies when no role-specific entry matches; \"roles\" maps a role to the exact columns that role may read (column-level enforcement, TC-GOV-001). A table without an entry has no column restriction. The read decision returns the selected columns; the data plane projects exactly those in its SQL SELECT.",
     "assets": {
       "dataset:facis:net-grid-hourly": {
         "layer": "gold",
@@ -112,6 +133,29 @@
     "comment_assets": "DSP asset id -> {layer, table} for the APISIX /lakehouse/data/<assetId> route. Mirrors services/dsp-connector/orce/config/datasets.json (metadata.schema/table); an asset missing here is denied by facis.apisix.",
     "comment_columns": "consumer-level identifiers hidden from everyone but administrator/data_engineer (check the table names against the deployed lakehouse tables)"
   },
+  "contracts": {
+    "urn:facis:contract:net-grid-hourly:analytics-h1-2026": {
+      "type": "odrl:Agreement",
+      "dataset": "dataset:facis:net-grid-hourly",
+      "layer": "gold",
+      "table": "net_grid_hourly",
+      "time_column": "hour",
+      "roles": ["data_analyst"],
+      "date_from": "2026-01-01T00:00:00Z",
+      "date_to": "2026-07-01T00:00:00Z"
+    },
+    "urn:facis:contract:net-grid-hourly:operations-recent": {
+      "type": "odrl:Agreement",
+      "dataset": "dataset:facis:net-grid-hourly",
+      "layer": "gold",
+      "table": "net_grid_hourly",
+      "time_column": "hour",
+      "roles": ["operator"],
+      "date_from": "2026-10-01T00:00:00Z",
+      "date_to": ""
+    }
+  },
+  "comment_contracts": "DSP-negotiated ODRL contracts the policy engine can enforce (facis.contract.enforce). Keyed by contract type (the odrl:Agreement @id the DSP negotiation finalizes, see services/dsp-connector/orce/config/contracts.json). Each entry pins the dataset/layer/table, the time column for the date window, the roles the contract admits (profile verification), and the date range (row-level date filtering). date_to \"\" means open-ended. The row predicate is composed from this date window AND the matching lakehouse.row_filters entry; the selected columns come from lakehouse.column_policy.",
   "participant": {
     "admin_actions": [
       "issue",

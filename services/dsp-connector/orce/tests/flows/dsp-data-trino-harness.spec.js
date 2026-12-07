@@ -145,3 +145,103 @@ test('trino: malformed from/to → 400 invalid_window, no request sent', async (
     assert.equal(r.sent[0].statusCode, 400);
     assert.equal(r.sent[0].payload['dspace:code'], 'invalid_window');
 });
+
+// --- policy enforcement at the data plane (CR Flow D / TC-GOV-001) ----------
+// The trino fn first POSTs the signed roles to OPA facis.lakehouse.enforce;
+// the returned row predicate and column projection must land in the SQL.
+
+function stubOpaAndTrino(opaResult, trinoReply, captured) {
+    return http.createServer((req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url.startsWith('/v1/data/')) {
+            let body = '';
+            req.on('data', (c) => { body += c; });
+            req.on('end', () => {
+                captured.opaInput = JSON.parse(body).input;
+                res.end(JSON.stringify({ result: opaResult }));
+            });
+            return;
+        }
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () => {
+            captured.sql = body;
+            res.end(JSON.stringify(trinoReply));
+        });
+    });
+}
+
+test('policy: OPA allow -> predicate applied and columns projected in the SQL', async () => {
+    const captured = {};
+    const server = stubOpaAndTrino(
+        { allow: true, reason: 'ok', predicate: "hour >= TIMESTAMP '2026-01-01 00:00:00'", columns: ['hour', 'net_grid_kw'] },
+        { columns: [{ name: 'hour' }, { name: 'net_grid_kw' }], data: [['2026-04-01T00:00:00.000Z', 1.5]] },
+        captured
+    );
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst', from: '2026-04-01T00:00:00Z', to: '2026-04-02T00:00:00Z' }) }
+        });
+        assert.equal(r.sent[0].statusCode, 200);
+        // roles from the signed URL are what OPA is asked about
+        assert.equal(JSON.stringify(captured.opaInput.roles), JSON.stringify(['data_analyst']));
+        assert.equal(captured.opaInput.layer, 'gold');
+        assert.equal(captured.opaInput.table, 'net_grid_hourly');
+        // column projection + time window + row predicate in one SELECT
+        assert.ok(captured.sql.startsWith('SELECT "hour", "net_grid_kw" FROM'), captured.sql);
+        assert.ok(captured.sql.includes("hour BETWEEN TIMESTAMP '2026-04-01 00:00:00' AND TIMESTAMP '2026-04-02 00:00:00'"), captured.sql);
+        assert.ok(captured.sql.includes("(hour >= TIMESTAMP '2026-01-01 00:00:00')"), captured.sql);
+    } finally {
+        server.close();
+    }
+});
+
+test('policy: OPA deny -> 403 policy_denied and Trino is never called', async () => {
+    const captured = {};
+    let trinoHits = 0;
+    const server = http.createServer((req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url.startsWith('/v1/data/')) {
+            res.end(JSON.stringify({ result: { allow: false, reason: "no row-level filter matches this caller's claims", predicate: '', columns: [] } }));
+            return;
+        }
+        trinoHits++;
+        res.end(JSON.stringify({ columns: [], data: [] }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_scientist' }) }
+        });
+        assert.equal(r.sent[0].statusCode, 403);
+        assert.equal(r.sent[0].payload['dspace:code'], 'policy_denied');
+        assert.equal(trinoHits, 0);
+    } finally {
+        server.close();
+    }
+});
+
+test('policy: OCM_POLICY_URL unset -> signed window only, SELECT * (legacy behaviour)', async () => {
+    const captured = {};
+    const server = http.createServer((req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () => { captured.sql = body; res.end(JSON.stringify({ columns: [{ name: 'hour' }], data: [] })); });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port },
+            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'weather_hourly', timeColumn: 'hour', from: '2026-04-01T00:00:00Z', to: '2026-04-02T00:00:00Z' }) }
+        });
+        assert.equal(r.sent[0].statusCode, 200);
+        assert.ok(captured.sql.startsWith('SELECT * FROM'), captured.sql);
+        assert.ok(captured.sql.includes('WHERE hour BETWEEN'), captured.sql);
+    } finally {
+        server.close();
+    }
+});

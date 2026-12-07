@@ -46,11 +46,75 @@ test_unknown_layer_deny if {
 
 # --- row level --------------------------------------------------------------
 
-# no row filter configured -> table policy applies, empty predicate
+# no row filter configured (gold.weather_hourly) -> table policy applies, empty predicate
 test_rowfilter_no_config_allows_full_table if {
-	d := row_filter with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly"}
+	d := row_filter with input as {"roles": ["data_analyst"], "layer": "gold", "table": "weather_hourly"}
 	d.allow == true
 	d.predicate == ""
+}
+
+# gold.net_grid_hourly has role-scoped DATE windows configured (TC-GOV-001):
+# data_analyst gets H1 2026, operator gets from 2026-10-01, anyone else denied
+test_rowfilter_analyst_date_window if {
+	d := row_filter with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly"}
+	d.allow == true
+	d.predicate == "hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00'"
+}
+
+test_rowfilter_operator_recent_window if {
+	d := row_filter with input as {"roles": ["operator"], "layer": "gold", "table": "net_grid_hourly"}
+	d.allow == true
+	d.predicate == "hour >= TIMESTAMP '2026-10-01 00:00:00'"
+}
+
+test_rowfilter_unlisted_role_denies if {
+	d := row_filter with input as {"roles": ["data_scientist"], "layer": "gold", "table": "net_grid_hourly"}
+	d.allow == false
+	d.reason == "no row-level filter matches this caller's claims"
+}
+
+# --- column policy ------------------------------------------------------------
+
+# gold.net_grid_hourly has a column policy: the analyst allow-list hides
+# cost_eur; operator gets an even narrower list
+test_columns_analyst_allow_list if {
+	d := read with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly", "columns": []}
+	d.allow == true
+	d.columns == ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw"]
+}
+
+test_columns_operator_narrower_list if {
+	d := read with input as {"roles": ["operator"], "layer": "gold", "table": "net_grid_hourly", "columns": []}
+	d.allow == true
+	d.columns == ["hour", "zone_id", "net_grid_kw"]
+}
+
+# requested columns are intersected with the granted list
+test_columns_requested_intersected if {
+	d := read with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly", "columns": ["hour", "cost_eur"]}
+	d.allow == true
+	d.columns == ["hour"]
+}
+
+# a table without column policy passes the requested columns through
+test_columns_no_policy_echoes_request if {
+	d := read with input as {"roles": ["data_analyst"], "layer": "gold", "table": "weather_hourly", "columns": ["hour", "temp_c"]}
+	d.allow == true
+	d.columns == ["hour", "temp_c"]
+}
+
+# --- combined enforcement -----------------------------------------------------
+
+test_enforce_combines_read_and_row_filter if {
+	d := enforce with input as {"roles": ["data_analyst"], "org_did": "did:web:org-x.example.org", "layer": "gold", "table": "net_grid_hourly", "columns": []}
+	d.allow == true
+	d.predicate == "hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00'"
+	d.columns == ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw"]
+}
+
+test_enforce_denies_when_row_filter_denies if {
+	d := enforce with input as {"roles": ["data_scientist"], "layer": "gold", "table": "net_grid_hourly", "columns": []}
+	d.allow == false
 }
 
 # a configured row filter matching the caller's role returns its predicate

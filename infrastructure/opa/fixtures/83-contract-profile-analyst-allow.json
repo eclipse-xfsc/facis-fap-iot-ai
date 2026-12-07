@@ -1,0 +1,6 @@
+{
+  "name": "83-contract-profile-analyst-allow",
+  "query": "facis/contract/profile",
+  "input": {"contract_type": "urn:facis:contract:net-grid-hourly:analytics-h1-2026", "roles": ["data_analyst"], "org_did": "did:web:org-x.example.org"},
+  "expect": "allow"
+}

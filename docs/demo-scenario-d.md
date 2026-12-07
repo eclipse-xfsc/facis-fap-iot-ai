@@ -116,8 +116,15 @@ APISIX-verified bearer token, mapping asset→table via
 data plane. Row level (TC-GOV-001): `facis.lakehouse.row_filter` returns a SQL
 WHERE predicate taken **only** from the vocabulary (`lakehouse.row_filters`,
 matched on the verified `roles`/`org_did`); the predicate is applied by the
-data plane, never taken from the client. The mapping is empty by default
-(table-level only) until the Principal answers the open CR question.
+data plane (the DSP data endpoint calls `facis.lakehouse.enforce` with the
+roles bound into the signed URL and puts the predicate in its SQL WHERE),
+never taken from the client. The shipped mapping gives `gold.net_grid_hourly`
+two role-scoped date windows mirroring the two DSP-negotiated ODRL contracts
+in `services/dsp-connector/orce/config/contracts.json`: `data_analyst` reads
+H1 2026, `operator` reads from 2026-10-01; `facis.contract.enforce` composes
+the contract's date window with the row filter and the role's column
+allow-list (`lakehouse.column_policy`) for tokens carrying a `contract_type`
+claim.
 
 ### Step 3 — API client through the ingress for AI insights (curl)
 
@@ -263,10 +270,12 @@ Flow D locally, step by step:
    (purpose), `facis.lakehouse.read` on gold (allow) and on
    `silver.consumer_load` (deny — consumer identifiers), `facis.apisix/result`
    for the `/lakehouse/data/dataset:facis:net-grid-hourly` route (allow/deny +
-   row predicate), and `facis.lakehouse/row_filter` (row level: the panel
-   injects the TC-GOV-001 example filter into the local OPA store, then
-   `did:web:org-a.local.test` gets `zone_id IN ('north','south')` while
-   another org DID is denied — same role, row-level difference).
+   row predicate), `facis.lakehouse/row_filter` (row level: `data_analyst`
+   gets the H1 2026 date window, `operator` the from-2026-10-01 window, any
+   other role is denied), `facis.lakehouse/read` columns (role allow-list:
+   analyst hides `cost_eur`, operator sees only `hour/zone_id/net_grid_kw`),
+   and `facis.contract/enforce` for the two ODRL contract types (profile
+   verification + date window + columns).
 4. **Decision journal** — live poll of `/demo/events`: every
    `ai_insight.auth` / `.decision` / `.opa_decision` event with correlationId
    and policyVersion, credential-free (Flow D step 3).
@@ -274,8 +283,8 @@ Flow D locally, step by step:
 The panel is also scriptable: `POST /demo/login` `{role}` mints a token
 (server-side guard login), `POST /demo/opa` `{query, input}` evaluates any OPA
 path (optional `put: {path, value}` writes a document into the local OPA
-in-memory store first — used for the row-filter example; the shipped
-vocabulary keeps `row_filters` empty pending TC-GOV-001), and
+in-memory store first — the shipped vocabulary already carries the
+TC-GOV-001 row filters and column policy), and
 `GET /demo/events` returns the journal. Gotcha: (re)start the local OPA
 *after* pulling the APISIX merge, otherwise `facis.apisix` and
 `facis.lakehouse.row_filter` are missing from its store.

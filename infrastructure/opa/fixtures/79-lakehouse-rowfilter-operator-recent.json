@@ -1,0 +1,6 @@
+{
+  "name": "79-lakehouse-rowfilter-operator-recent-window",
+  "query": "facis/lakehouse/row_filter",
+  "input": {"roles": ["operator"], "layer": "gold", "table": "net_grid_hourly"},
+  "expect": "allow"
+}
