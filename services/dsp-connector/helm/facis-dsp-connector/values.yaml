@@ -153,6 +153,10 @@ dsp:
     #    /iam/admin/credentials, POST /iam/admin/credentials/revoke) to revoke a
     #    status entry via POST /status/{tenantId}/{listId}/revoke/{index}. Empty fails closed.
     statusUrl: ""
+    # -- did:web of the ROLE credential issuer (this organisation's own issuer,
+    #    NOT the federation participant-credential issuers of trustedIssuers).
+    #    The statusListUri host of the revoke call must match it. Empty fails closed.
+    roleIssuer: ""
     # -- open | verified (default). Catalogues are commonly public; "verified"
     #    gates the catalogue on a valid presentation too.
     catalogueMode: "verified"  # M-1 (audit 2026-07-23): catalogue requires a valid VP; anonymous browsing disabled

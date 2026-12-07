@@ -29,6 +29,7 @@ const ORG_DID = 'did:web:participant.spec.local';
 const ENV = {
     DSP_ADMIN_TOKEN: 'admin-token-for-the-spec',
     DSP_TRUSTED_ISSUERS: 'did:web:issuer.spec.local',
+    DSP_ROLE_ISSUER: 'did:web:issuer.spec.local',
     IAM_ISSUER_URL: ISSUER_URL,
     IAM_STATUS_URL: STATUS_URL,
     OCM_STORAGE_URL: STORAGE_URL,
@@ -150,14 +151,23 @@ test('issue: org_did must be the sub of the tenant participant credential', asyn
     assert.equal(o.port, 0);
 });
 
-test('issue: the issuer offer request carries roles and claims, and the optional configuration', async () => {
+test('issue: the offer request carries the configuration derived from the checked roles; a mismatching configuration -> 422', async () => {
     const i = await upToIssuer(CLAIMS);
     assert.equal(i.port, 0);
     assert.equal(i.msg.method, 'POST');
     assert.equal(i.msg.url, ISSUER_URL + '/offers');
-    assert.deepEqual(plain(i.msg.payload), { roles: ['data_analyst'], claims: CLAIMS });
-    const withConf = await upToIssuer(Object.assign({ configuration: 'DataAnalystRoleCredential' }, CLAIMS));
-    assert.deepEqual(plain(withConf.msg.payload), { roles: ['data_analyst'], claims: CLAIMS, configuration: 'DataAnalystRoleCredential' });
+    assert.deepEqual(plain(i.msg.payload), { roles: ['data_analyst'], claims: CLAIMS, configuration: 'DataAnalystRoleCredential' });
+    // a configuration naming another credential type than the checked roles -> 422 (the caller cannot pick the type)
+    const bad = await step('dsp-iam-admin-auth', post(Object.assign({ configuration: 'AdministratorRoleCredential' }, CLAIMS)));
+    assert.equal(bad.port, 1);
+    assert.equal(bad.msg.statusCode, 422);
+    assert.equal(bad.msg.payload['dspace:code'], 'invalid_request');
+    // the matching configuration is accepted and forwarded
+    const ok = await upToIssuer(Object.assign({ configuration: 'DataAnalystRoleCredential' }, CLAIMS));
+    assert.equal(ok.msg.payload.configuration, 'DataAnalystRoleCredential');
+    // several roles -> the multi-role configuration
+    const multi = await upToIssuer(Object.assign({}, CLAIMS, { roles: ['data_analyst', 'operator'] }));
+    assert.equal(multi.msg.payload.configuration, 'FapIotAiRoleCredential');
 });
 
 test('issue: the issuer answer becomes a 201 with the offer link and id, and the issuance is recorded; a failure -> 502', async () => {
@@ -212,11 +222,16 @@ test('revoke: admin only, config and body validated; the revoke POST matches the
     let r = await step('dsp-iam-revoke-auth', post(body), Object.assign({}, ENV, { IAM_STATUS_URL: '' }));
     assert.equal(r.port, 1);
     assert.equal(r.msg.statusCode, 500);
+    r = await step('dsp-iam-revoke-auth', post(body), Object.assign({}, ENV, { DSP_ROLE_ISSUER: '' }));
+    assert.equal(r.port, 1);
+    assert.equal(r.msg.statusCode, 500);
     for (const bad of [null, {},
         { statusListUri: 'http://issuer.spec.local/api/status/123', index: 0 },            // not https
-        { statusListUri: 'https://rogue.spec.local/api/status/123', index: 0 },             // untrusted host
+        { statusListUri: 'https://rogue.spec.local/api/status/123', index: 0 },             // role issuer host mismatch
         { statusListUri: 'https://issuer.spec.local/api/status/abc', index: 0 },             // non-integer list id
+        { statusListUri: 'https://issuer.spec.local/api/status/other/123', index: 0 },       // another tenant/list path
         { statusListUri: 'https://issuer.spec.local/api/status/123', index: -1 },            // bad index
+        { statusListUri: 'https://issuer.spec.local/api/status/123', index: 1e21 },          // not a safe integer
         { statusListUri: 'https://issuer.spec.local/', index: 0 }]) {                        // no list id
         r = await step('dsp-iam-revoke-auth', post(bad));
         assert.equal(r.port, 1, JSON.stringify(bad));
