@@ -279,7 +279,7 @@
     "y": 180,
     "wires": [
       [
-        "fn_declare_lakehouse_reads_city"
+        "sw_auth_city"
       ]
     ]
   },
@@ -315,16 +315,9 @@
     "y": 120,
     "wires": [
       [
-        "node_get_trino_token_city"
-      ],
-      [
-        "http_resp_city_403_json"
-      ],
-      [
-        "http_resp_city_429_json"
+        "sw_gate_city"
       ]
-    ],
-    "outputs": 3
+    ]
   },
   {
     "id": "node_get_trino_token_city",
@@ -532,5 +525,57 @@
     "x": 1020,
     "y": 620,
     "wires": []
+  },
+  {
+    "id": "sw_auth_city",
+    "type": "switch",
+    "z": "tab_ai_insight_city_status",
+    "name": "route on statusCode (auth)",
+    "property": "statusCode",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "gte",
+        "v": "400",
+        "vt": "num"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 2,
+    "wires": [
+      [
+        "http_resp_city_403_json"
+      ],
+      [
+        "fn_declare_lakehouse_reads_city"
+      ]
+    ]
+  },
+  {
+    "id": "sw_gate_city",
+    "type": "switch",
+    "z": "tab_ai_insight_city_status",
+    "name": "route on statusCode (gate)",
+    "property": "statusCode",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "gte",
+        "v": "400",
+        "vt": "num"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 2,
+    "wires": [
+      [
+        "http_resp_city_403_json"
+      ],
+      [
+        "node_get_trino_token_city"
+      ]
+    ]
   }
 ]

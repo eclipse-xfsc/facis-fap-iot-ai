@@ -22,9 +22,9 @@ export default defineConfig({
   server: {
     port: 3000,
     proxy: {
-      '/api': 'http://localhost:8080',
+      '/api': 'http://localhost:8090',
       // demo panel endpoints of the local mock (POST /demo/data = profile-filtered preview)
-      '/demo': 'http://localhost:8080'
+      '/demo': 'http://localhost:8090'
     }
   },
 

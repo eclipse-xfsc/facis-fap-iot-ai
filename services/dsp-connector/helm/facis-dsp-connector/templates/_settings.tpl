@@ -30,11 +30,6 @@ DSP_IAM_CATALOGUE: {{ .Values.dsp.iam.catalogueMode | quote }}
 DSP_TRINO_URL: {{ .Values.dsp.trino.url | quote }}
 DSP_TRINO_CATALOG: {{ .Values.dsp.trino.catalog | quote }}
 DSP_TRINO_USER: {{ .Values.dsp.trino.user | quote }}
-# Row/column enforcement at the data plane (facis-dsp-data.json asks OPA
-# facis.lakehouse.enforce before querying Trino). The connector refuses to
-# serve when this is unset, so the chart always wires it; point it at the
-# guard chart's policy-engine service by default.
-OCM_POLICY_URL: {{ .Values.dsp.policy.url | quote }}
 DSP_INGEST_TOPIC: {{ .Values.dsp.ingestTopic | quote }}
 SFTP_KAFKA_BROKERS: {{ .Values.dsp.kafkaBrokers | quote }}
 {{- end }}

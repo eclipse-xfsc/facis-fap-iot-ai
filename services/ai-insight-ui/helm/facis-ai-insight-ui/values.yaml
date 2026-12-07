@@ -129,7 +129,7 @@ aiInsight:
     # -- AI_INSIGHT_AUTH__AUDIENCE — required; the Keycloak client needs an audience mapper
     audience: ""
     # -- AI_INSIGHT_AUTH__ROLES_CLAIM — "roles" for guard tokens, "realm_access.roles" for Keycloak
-    rolesClaim: "realm_access.roles"
+    rolesClaim: "roles"  # the guard (PR #27) issues a flat roles claim; Keycloak uses realm_access.roles
   # -- Local policy gate + policy engine (OPA) of Flow D, read by the
   #    PolicyAndRateLimit nodes of the ai-insight flows on this ORCE.
   policy:
@@ -141,9 +141,11 @@ aiInsight:
     # -- allow-lists; the UI proxy (1-AI-Insight-Proxy) sends agreement-ui / asset-ui
     allowedAgreementIds: ["agreement-ui"]
     allowedAssetIds: ["asset-ui"]
-    # -- AI_INSIGHT_POLICY__OPA_URL — policy engine serving infrastructure/opa/bundle
-    #    (the guard chart's policy-engine, or `opa run --server --addr :8181`)
-    opaUrl: "http://policy-engine:8181"
+    # -- AI_INSIGHT_POLICY__OPA_URL — policy engine serving infrastructure/opa/bundle:
+    #    the guard chart's policy-engine Service (<guard-release>-policy in the
+    #    guard's namespace; release "guard", namespace "guard-local" in the local
+    #    wstack), or `opa run --server --addr :8181` for a bare local OPA.
+    opaUrl: "http://guard-policy.guard-local.svc.cluster.local:8181"
     # -- AI_INSIGHT_POLICY__OPA_ENABLED — set "false" only for local dev without OPA
     opaEnabled: true
     # -- AI_INSIGHT_POLICY__BUNDLE_VERSION — logged with every OPA decision event

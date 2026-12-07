@@ -230,7 +230,7 @@ ICAM with OCM W-Stack and PCM-Cloud.pdf` and `IoT-AI FAP Specifications.pdf`.
 ## Local simulation (laptop demo, no Trino/LLM)
 
 `services/ai-insight-service/orce/local/mock-insight-api.js` simulates the
-ai-insight backend on `:8080` so the UI renders a real insight card locally.
+ai-insight backend on `:8090` so the UI renders a real insight card locally.
 Real: bearer verification against the guard's JWKS (jose), the OPA calls
 (`facis.ai_insight.allow` + `facis.lakehouse.read`), the role/agreement/asset
 gate, the per-`sub|agreement` rate limit, and the decision log events
@@ -241,7 +241,7 @@ id + policy version). Mocked: Trino rows and the LLM answer (canned per type).
 # from the repo root, in three terminals:
 services/guard/local/up.sh                                  # guard on http://localhost:8444
 opa run --server --addr 127.0.0.1:8181 infrastructure/opa/bundle &
-node services/ai-insight-service/orce/local/mock-insight-api.js &   # mock API on :8080
+node services/ai-insight-service/orce/local/mock-insight-api.js &   # mock API on :8090
 
 cd services/ai-insight-ui/ui/app
 printf 'VITE_OIDC_ISSUER=http://localhost:8444/\nVITE_OIDC_CLIENT_ID=facis-ai-insight-ui\nVITE_OIDC_AUDIENCE=facis-ai-insight\n' > .env.local
@@ -254,7 +254,7 @@ Assistant → the insight renders (summary + findings + recommendations card).
 
 ### Demo panel (visual, no browser wallet needed)
 
-`http://localhost:8080/demo` is a self-contained panel that plays the whole
+`http://localhost:8090/demo` is a self-contained panel that plays the whole
 Flow D locally, step by step:
 
 1. **Persona** — one click logs in via the real guard (OAuth2 + PKCE + stub
@@ -299,7 +299,7 @@ journal. Gotcha: (re)start the local OPA
 `facis.lakehouse.row_filter` are missing from its store.
 
 The same filtered preview exists in the real UI on :3000: with the mock
-running on :8080, `cd services/ai-insight-ui/ui/app && npm run dev`, log in
+running on :8090, `cd services/ai-insight-ui/ui/app && npm run dev`, log in
 via the guard, then open the sidebar entry **My Data**
 (`/data-products/my-data`). The view POSTs the access token to
 `/demo/data`; OPA answers with the row predicate (ODRL date window for the
@@ -310,7 +310,7 @@ ranges and column sets of `gold.net_grid_hourly`.
 #### Test scenario: filtered list in the UI (3 steps)
 
 With the guard on :8444, OPA on :8181 (bundle including `facis.contract`),
-the mock on :8080 and the UI on :3000 running:
+the mock on :8090 and the UI on :3000 running:
 
 1. **Login as `data_analyst`** in the UI, open **My Data**: the list shows
    exactly the 4 rows of `gold.net_grid_hourly` in the H1 2026 window, and
@@ -328,7 +328,7 @@ the mock on :8080 and the UI on :3000 running:
 API-level checks against the mock (token from the guard):
 ```bash
 TOK=$(services/guard/local/e2e.sh --token data_scientist | tail -1)
-curl -si -X POST http://localhost:8080/api/v1/insights/energy-summary \
+curl -si -X POST http://localhost:8090/api/v1/insights/energy-summary \
   -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
   -H 'x-agreement-id: agreement-ui' -H 'x-asset-id: asset-ui' \
   -d '{"start_ts":"2026-11-29T00:00:00Z","end_ts":"2026-11-30T00:00:00Z"}'

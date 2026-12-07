@@ -389,7 +389,7 @@
     "y": 160,
     "wires": [
       [
-        "fn_declare_lakehouse_reads_anomaly"
+        "sw_auth_anomaly"
       ]
     ]
   },
@@ -425,16 +425,9 @@
     "y": 100,
     "wires": [
       [
-        "node_get_trino_token"
-      ],
-      [
-        "http_resp_403_json"
-      ],
-      [
-        "http_resp_429_json"
+        "sw_gate_anomaly"
       ]
-    ],
-    "outputs": 3
+    ]
   },
   {
     "id": "node_get_trino_token",
@@ -642,5 +635,57 @@
     "x": 860,
     "y": 500,
     "wires": []
+  },
+  {
+    "id": "sw_auth_anomaly",
+    "type": "switch",
+    "z": "tab_ai_insight_anomaly",
+    "name": "route on statusCode (auth)",
+    "property": "statusCode",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "gte",
+        "v": "400",
+        "vt": "num"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 2,
+    "wires": [
+      [
+        "http_resp_403_json"
+      ],
+      [
+        "fn_declare_lakehouse_reads_anomaly"
+      ]
+    ]
+  },
+  {
+    "id": "sw_gate_anomaly",
+    "type": "switch",
+    "z": "tab_ai_insight_anomaly",
+    "name": "route on statusCode (gate)",
+    "property": "statusCode",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "gte",
+        "v": "400",
+        "vt": "num"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 2,
+    "wires": [
+      [
+        "http_resp_403_json"
+      ],
+      [
+        "node_get_trino_token"
+      ]
+    ]
   }
 ]

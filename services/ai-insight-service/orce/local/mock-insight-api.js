@@ -21,7 +21,7 @@
 // Demo panel (visual Flow D, no browser wallet): GET http://localhost:8080/demo
 //   POST /demo/login   {role}            -> server-side guard login (OAuth2+PKCE+stub),
 //                                           returns {accessToken, idToken, claims}
-//   POST /demo/opa     {query, input, put?} -> OPA /v1/data/<query>; optional "put"
+//   POST /demo/opa     {query, input} -> OPA /v1/data/<query> (read-only: writes are refused)
 //                                           writes a doc into the local OPA store first
 //                                           (used to inject the TC-GOV-001 example row filter)
 //   POST /demo/data    {assetId} + Bearer -> OPA facis.lakehouse.enforce with the token's
@@ -40,7 +40,7 @@ const http = require("http");
 const crypto = require("crypto");
 const jose = require("jose");
 
-const PORT = Number(process.env.PORT || 8080);
+const PORT = Number(process.env.PORT || 8090);
 const ISSUER = process.env.ISSUER || "http://localhost:8444/";
 const JWKS_URL = process.env.JWKS_URL || ISSUER + ".well-known/jwks.json";
 const AUDIENCE = process.env.AUDIENCE || "facis-ai-insight";
@@ -367,7 +367,6 @@ async function opa(query, input) {
   var r = await req('/demo/opa', { method: 'POST', body: JSON.stringify({ query: query, input: input }), noAuth: true });
   show('opa', query + ' → HTTP ' + r.status + '\\n' + JSON.stringify(r.body && r.body.result, null, 1), r.body && r.body.result && r.body.result.allow ? 'ok' : 'ko');
 }
-var DEMO_ROW_FILTERS = { 'gold.net_grid_hourly': [ { roles: ['data_scientist'], org_did: 'did:web:org-a.local.test', predicate: "zone_id IN ('north','south')" } ] };
 async function opaRowFilter(orgOverride) {
   // inject the example row filter into the local OPA (in-memory store), then evaluate
   await req('/demo/opa', { method: 'POST', noAuth: true, body: JSON.stringify({ put: { path: 'facis/vocabulary/lakehouse/row_filters', value: DEMO_ROW_FILTERS } }) });
@@ -378,7 +377,7 @@ async function opaRowFilter(orgOverride) {
 async function opaApisix() {
   var r = await req('/demo/opa', { method: 'POST', noAuth: true, body: JSON.stringify({
     query: 'facis/apisix/result',
-    input: { request: { uri: '/lakehouse/data/dataset:facis:net-grid-hourly?x=1', method: 'GET', headers: { authorization: 'Bearer ' + (token || '') } } }
+    input: { request: { path: '/lakehouse/data/dataset:facis:net-grid-hourly?x=1', method: 'GET', headers: { authorization: 'Bearer ' + (token || '') } } }
   })});
   show('opa', 'facis/apisix/result (route /lakehouse/data/dataset:facis:net-grid-hourly) → HTTP ' + r.status + '\\n' + JSON.stringify(r.body && r.body.result, null, 1), r.body && r.body.result && r.body.result.allow ? 'ok' : 'ko');
 }
@@ -437,19 +436,9 @@ const server = http.createServer(async (req, res) => {
         }
         if (req.method === "POST" && path === "/demo/opa") {
             const { query, input, put } = await readBody(req);
+            // read-only demo endpoint: writes to the policy engine are refused
+            if (put) return send(res, 403, { detail: "demo endpoint is read-only: no writes to the policy engine" });
             try {
-                // demo-only: PUT a document into the local OPA store (e.g. a row
-                // filter example — the shipped vocabulary keeps row_filters empty
-                // pending TC-GOV-001) before evaluating
-                if (put && put.path) {
-                    const pr = await fetch(OPA_URL + "/v1/data/" + put.path, {
-                        method: "PUT",
-                        headers: { "content-type": "application/json" },
-                        body: JSON.stringify(put.value),
-                    });
-                    if (!pr.ok) throw new Error("OPA PUT HTTP " + pr.status);
-                    log("demo.opa_put", { path: put.path });
-                }
                 const d = await opaEval(query, input);
                 const obj = d && typeof d === "object" ? d : { value: d };
                 log("ai_insight.opa_decision", { correlationId, query, result: obj.allow === false ? "denied" : "allowed", reason: obj.reason || "", predicate: obj.predicate || "", policyVersion: POLICY_VERSION, sub: "demo-panel" });
