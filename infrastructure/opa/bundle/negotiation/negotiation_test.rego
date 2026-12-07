@@ -4,21 +4,21 @@ package facis.negotiation
 test_fixture_negotiation_allow if {
 	allow.allow == true with input as {
 		"org_did": "did:web:org-x.facis.cloud", "roles": ["data_consumer"],
-		"offer_purpose": "analytics", "offer_id": "offer-allowed-1", "dataset": "dataset-1",
+		"offer_purpose": "analytics", "offer_id": "offer:facis:net-grid-hourly:read", "dataset": "dataset:facis:net-grid-hourly",
 	}
 }
 
 test_fixture_negotiation_deny_empty_did if {
 	allow.allow == false with input as {
 		"org_did": "", "roles": ["data_consumer"],
-		"offer_purpose": "analytics", "offer_id": "offer-allowed-1", "dataset": "dataset-1",
+		"offer_purpose": "analytics", "offer_id": "offer:facis:net-grid-hourly:read", "dataset": "dataset:facis:net-grid-hourly",
 	}
 }
 
 test_negotiation_deny_unknown_purpose if {
 	allow.allow == false with input as {
 		"org_did": "did:web:org-x.facis.cloud", "roles": ["data_consumer"],
-		"offer_purpose": "world_domination", "offer_id": "offer-allowed-1", "dataset": "dataset-1",
+		"offer_purpose": "world_domination", "offer_id": "offer:facis:net-grid-hourly:read", "dataset": "dataset:facis:net-grid-hourly",
 	}
 }
 
@@ -27,7 +27,7 @@ test_fixture_permit_allow if {
 	permit.allow == true with input as {
 		"subject": {"did": "did:web:org-x.facis.cloud", "roles": ["data_consumer"]},
 		"action": "negotiation.permit",
-		"resource": {"negotiationId": "neg-1", "offerId": "offer-allowed-1", "dataset": "dataset-1"},
+		"resource": {"negotiationId": "neg-1", "offerId": "offer:facis:net-grid-hourly:read", "dataset": "dataset:facis:net-grid-hourly"},
 		"context": {"purpose": "analytics", "constraints": [{"type": "purpose", "value": "analytics"}]},
 	}
 }
@@ -37,7 +37,7 @@ test_permit_deny_missing_purpose if {
 	permit.allow == false with input as {
 		"subject": {"did": "did:web:org-x.facis.cloud", "roles": ["data_consumer"]},
 		"action": "negotiation.permit",
-		"resource": {"negotiationId": "neg-2", "offerId": "offer-allowed-1", "dataset": "dataset-1"},
+		"resource": {"negotiationId": "neg-2", "offerId": "offer:facis:net-grid-hourly:read", "dataset": "dataset:facis:net-grid-hourly"},
 		"context": {"constraints": []},
 	}
 }
@@ -47,7 +47,7 @@ test_permit_deny_unknown_dataset if {
 	permit.allow == false with input as {
 		"subject": {"did": "did:web:org-x.facis.cloud", "roles": ["data_consumer"]},
 		"action": "negotiation.permit",
-		"resource": {"negotiationId": "neg-3", "offerId": "offer-allowed-1", "dataset": "dataset-unknown"},
+		"resource": {"negotiationId": "neg-3", "offerId": "offer:facis:net-grid-hourly:read", "dataset": "dataset-unknown"},
 		"context": {"purpose": "analytics", "constraints": []},
 	}
 }
@@ -56,7 +56,7 @@ test_permit_deny_bad_constraint_type if {
 	permit.allow == false with input as {
 		"subject": {"did": "did:web:org-x.facis.cloud", "roles": ["data_consumer"]},
 		"action": "negotiation.permit",
-		"resource": {"negotiationId": "neg-4", "offerId": "offer-allowed-1", "dataset": "dataset-1"},
+		"resource": {"negotiationId": "neg-4", "offerId": "offer:facis:net-grid-hourly:read", "dataset": "dataset:facis:net-grid-hourly"},
 		"context": {"purpose": "analytics", "constraints": [{"type": "location", "value": "EU"}]},
 	}
 }
@@ -66,7 +66,7 @@ test_permit_empty_did_is_deny_not_undefined if {
 	permit.allow == false with input as {
 		"subject": {"did": "", "roles": ["data_consumer"]},
 		"action": "negotiation.permit",
-		"resource": {"negotiationId": "neg-5", "offerId": "offer-allowed-1", "dataset": "dataset-1"},
+		"resource": {"negotiationId": "neg-5", "offerId": "offer:facis:net-grid-hourly:read", "dataset": "dataset:facis:net-grid-hourly"},
 		"context": {"purpose": "analytics", "constraints": []},
 	}
 }
@@ -77,7 +77,7 @@ test_permit_deny_user_role_not_participant if {
 	permit.allow == false with input as {
 		"subject": {"did": "did:web:org-x.facis.cloud", "roles": ["data_analyst"]},
 		"action": "negotiation.permit",
-		"resource": {"negotiationId": "neg-6", "offerId": "offer-allowed-1", "dataset": "dataset-1"},
+		"resource": {"negotiationId": "neg-6", "offerId": "offer:facis:net-grid-hourly:read", "dataset": "dataset:facis:net-grid-hourly"},
 		"context": {"purpose": "analytics", "constraints": []},
 	}
 }
@@ -86,7 +86,7 @@ test_permit_deny_no_roles if {
 	permit.allow == false with input as {
 		"subject": {"did": "did:web:org-x.facis.cloud", "roles": []},
 		"action": "negotiation.permit",
-		"resource": {"negotiationId": "neg-7", "offerId": "offer-allowed-1", "dataset": "dataset-1"},
+		"resource": {"negotiationId": "neg-7", "offerId": "offer:facis:net-grid-hourly:read", "dataset": "dataset:facis:net-grid-hourly"},
 		"context": {"purpose": "analytics", "constraints": []},
 	}
 }
@@ -95,7 +95,7 @@ test_permit_allow_provider_role if {
 	permit.allow == true with input as {
 		"subject": {"did": "did:web:org-x.facis.cloud", "roles": ["data_provider"]},
 		"action": "negotiation.permit",
-		"resource": {"negotiationId": "neg-8", "offerId": "offer-allowed-1", "dataset": "dataset-1"},
+		"resource": {"negotiationId": "neg-8", "offerId": "offer:facis:net-grid-hourly:read", "dataset": "dataset:facis:net-grid-hourly"},
 		"context": {"purpose": "analytics", "constraints": []},
 	}
 }
@@ -103,6 +103,6 @@ test_permit_allow_provider_role if {
 test_allow_deny_user_role_not_participant if {
 	allow.allow == false with input as {
 		"org_did": "did:web:org-x.facis.cloud", "roles": ["administrator"],
-		"offer_purpose": "analytics", "offer_id": "offer-allowed-1", "dataset": "dataset-1",
+		"offer_purpose": "analytics", "offer_id": "offer:facis:net-grid-hourly:read", "dataset": "dataset:facis:net-grid-hourly",
 	}
 }

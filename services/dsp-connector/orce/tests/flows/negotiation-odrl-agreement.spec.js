@@ -4,8 +4,10 @@
 // DSP negotiation produces an odrl:Agreement instance built from the
 // contract template in orce/config/contracts.json (matched via the offer's
 // contractType), with the counterparty as odrl:assignee and the date-window
-// + role constraints from the template. Runs the real dsp-neg-create func
-// string via ../harness/run-node.js.
+// + role constraints from the template. On top of #31's permit-gated flow:
+// create stores REQUESTED, and the agreement is attached when
+// dsp-neg-check-permit finalizes the negotiation. Runs the real func strings
+// via ../harness/run-node.js.
 //
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -25,19 +27,25 @@ const CATALOGUE = [
     }
 ];
 
-function runCreate(offerId, globalCtx) {
-    return runNode(FLOW, 'dsp-neg-create', {
-        env: { DSP_CONTRACTS_PATH: CONTRACTS },
+const ENV = { DSP_CONTRACTS_PATH: CONTRACTS, OCM_POLICY_URL: 'http://policy.spec.local:8080' };
+
+// create (REQUESTED) then check-permit with an allow verdict (FINALIZED)
+async function runFinalize(offerId, globalCtx) {
+    globalCtx = globalCtx || new Map([['dspCatalogue', CATALOGUE]]);
+    const c = await runNode(FLOW, 'dsp-neg-create', {
+        env: ENV,
         msg: { payload: { counterparty: 'did:web:consumer.example.org', offerId } },
-        globalCtx: globalCtx || new Map([['dspCatalogue', CATALOGUE]])
+        globalCtx
     });
+    const msg = c.result[0];
+    msg.payload = { result: { allow: true, reason: 'ok' } };
+    const r = await runNode(FLOW, 'dsp-neg-check-permit', { env: ENV, msg, globalCtx });
+    return { r, negId: msg._negId, globalCtx };
 }
 
 test('finalized negotiation carries an odrl:Agreement with date + role constraints (analytics contract)', async () => {
-    const globalCtx = new Map([['dspCatalogue', CATALOGUE]]);
-    const r = await runCreate('offer:facis:net-grid-hourly:read', globalCtx);
-    assert.equal(r.result[0].statusCode, 202);
-    const neg = globalCtx.get('negotiations')[r.result[0].payload.negotiationId];
+    const { globalCtx, negId } = await runFinalize('offer:facis:net-grid-hourly:read');
+    const neg = globalCtx.get('negotiations')[negId];
     assert.equal(neg.state, 'FINALIZED');
     assert.ok(neg.agreementId);
 
@@ -60,9 +68,8 @@ test('finalized negotiation carries an odrl:Agreement with date + role constrain
 });
 
 test('the operations contract gives the operator a different (open-ended) date window', async () => {
-    const globalCtx = new Map([['dspCatalogue', CATALOGUE]]);
-    const r = await runCreate('offer:facis:net-grid-hourly:operations-recent', globalCtx);
-    const neg = globalCtx.get('negotiations')[r.result[0].payload.negotiationId];
+    const { globalCtx, negId } = await runFinalize('offer:facis:net-grid-hourly:operations-recent');
+    const neg = globalCtx.get('negotiations')[negId];
     const constraints = neg.agreement['odrl:permission'][0]['odrl:constraint'];
     const dateConstraints = constraints.filter((c) => c['odrl:leftOperand'] === 'odrl:dateTime');
     assert.equal(dateConstraints.length, 1, 'open-ended: only a lower bound');
@@ -74,18 +81,19 @@ test('the operations contract gives the operator a different (open-ended) date w
 
 test('offer without a contract template finalizes without an ODRL agreement (null)', async () => {
     const globalCtx = new Map([['dspCatalogue', [{ id: 'dataset:facis:weather-hourly', offers: [{ id: 'offer:x' }] }]]]);
-    const r = await runCreate('offer:x', globalCtx);
-    const neg = globalCtx.get('negotiations')[r.result[0].payload.negotiationId];
+    const { globalCtx: g, negId } = await runFinalize('offer:x', globalCtx);
+    const neg = g.get('negotiations')[negId];
     assert.equal(neg.state, 'FINALIZED');
     assert.equal(neg.agreement, null);
 });
 
 test('create still requires counterparty + offerId (422)', async () => {
     const r = await runNode(FLOW, 'dsp-neg-create', {
-        env: { DSP_CONTRACTS_PATH: CONTRACTS },
+        env: ENV,
         msg: { payload: {} },
         globalCtx: new Map()
     });
-    assert.equal(r.result[0].statusCode, 422);
-    assert.equal(r.result[0].payload['@type'], 'ContractNegotiationError');
+    assert.equal(r.result[0], null);
+    assert.equal(r.result[1].statusCode, 422);
+    assert.equal(r.result[1].payload['@type'], 'ContractNegotiationError');
 });

@@ -11,8 +11,8 @@
     "action": "negotiation.permit",
     "resource": {
       "negotiationId": "neg-1",
-      "offerId": "offer-allowed-1",
-      "dataset": "dataset-1"
+      "offerId": "offer:facis:net-grid-hourly:read",
+      "dataset": "dataset:facis:net-grid-hourly"
     },
     "context": {
       "purpose": "analytics",
