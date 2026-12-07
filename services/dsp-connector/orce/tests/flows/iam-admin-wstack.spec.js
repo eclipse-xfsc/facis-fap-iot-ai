@@ -309,30 +309,39 @@ test('revoke: the real http request node POSTs /status/{tenantId}/{listId}/revok
     }
 });
 
-test('revoke: tied to the issuance record when the status entry is known; index mismatch -> 422 index_mismatch', async () => {
+test('revoke: tied to the issuance record when the status entry is known; two credentials on one list stay revocable; unknown index -> 422 index_mismatch', async () => {
     const globalCtx = new Map();
-    globalCtx.set('iamAdminIssuances', [{ id: 'o1', org_did: ORG_DID, roles: ['data_analyst'], statusListUri: 'https://issuer.spec.local/api/status/123', listId: 123, index: 7, at: '2026-12-07T00:00:00.000Z' }]);
+    // two issuances on the SAME status list (indexes 5 and 7 on list 123)
+    globalCtx.set('iamAdminIssuances', [
+        { id: 'o5', org_did: ORG_DID, roles: ['data_analyst'], statusListUri: 'https://issuer.spec.local/api/status/123', listId: 123, index: 5, at: '2026-12-07T00:00:00.000Z' },
+        { id: 'o7', org_did: ORG_DID, roles: ['data_analyst'], statusListUri: 'https://issuer.spec.local/api/status/123', listId: 123, index: 7, at: '2026-12-07T00:01:00.000Z' }
+    ]);
     const body = { statusListUri: 'https://issuer.spec.local/api/status/123', index: 7 };
-    // matching list + index -> the revocation is tied to the issuance record
+    // index 7 -> tied to record o7
     const a = await step('dsp-iam-revoke-auth', post(body), ENV, globalCtx);
     assert.equal(a.port, 0);
-    assert.equal(a.msg._revoke.issuanceId, 'o1');
+    assert.equal(a.msg._revoke.issuanceId, 'o7');
     assert.equal(a.msg._revoke.statusEntryKnown, true);
-    // index recorded for this list but not the requested one -> 422
+    // the other credential on the same list (index 5) is still revocable
+    const a5 = await step('dsp-iam-revoke-auth', post({ statusListUri: body.statusListUri, index: 5 }), ENV, globalCtx);
+    assert.equal(a5.port, 0);
+    assert.equal(a5.msg._revoke.issuanceId, 'o5');
+    // an index that no record on this list carries -> 422
     const bad = await step('dsp-iam-revoke-auth', post({ statusListUri: body.statusListUri, index: 8 }), ENV, globalCtx);
     assert.equal(bad.port, 1);
     assert.equal(bad.msg.statusCode, 422);
     assert.equal(bad.msg.payload['dspace:code'], 'index_mismatch');
-    // a 200 from the status service marks the issuance record revoked
+    // a 200 from the status service marks only the matching record revoked
     const d = await step('dsp-iam-revoke-done', Object.assign(a.msg, { statusCode: 200, payload: { tenantId: 'participant', listId: 123, index: 7, status: 'revoked' } }), ENV, globalCtx);
     assert.equal(d.msg.statusCode, 200);
-    const rec = globalCtx.get('iamAdminIssuances').find((x) => x.id === 'o1');
-    assert.equal(rec.revoked, true);
-    assert.ok(rec.revokedAt);
+    const recs = globalCtx.get('iamAdminIssuances');
+    assert.equal(recs.find((x) => x.id === 'o7').revoked, true);
+    assert.ok(recs.find((x) => x.id === 'o7').revokedAt);
+    assert.equal(recs.find((x) => x.id === 'o5').revoked, undefined);
     // the event carries the tie
     const r = await runNode(FLOW, 'dsp-iam-revoke-event', { msg: d.msg, env: ENV });
     const ev = JSON.parse(r.warnings[0]);
-    assert.equal(ev.issuance, 'o1');
+    assert.equal(ev.issuance, 'o7');
     assert.equal(ev.statusEntryKnown, true);
     // known limit: no status entry in the records -> the revoke still proceeds,
     // only the trusted-host check applies
