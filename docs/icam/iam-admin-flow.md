@@ -28,8 +28,9 @@ endpoints fail closed (401/500) by design.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/iam/admin/role-offers` | onboarding claims `{name, email, org_did, roles, purposes?}` + optional `configuration` | `201 {status: "offered", id, offer, qr, configuration, title, correlationId}` — the offer link/QR to hand to the user's wallet; `422` invalid claims or untrusted host, `403` org mismatch, `401` no admin token, `500`/`502` config or downstream failure (fail closed) |
+| `POST` | `/iam/admin/role-offers` | onboarding claims `{name, email, org_did, roles, purposes?}` + optional `configuration` | `201 {status: "offered", id, offer, qr, configuration, title, correlationId}` — the offer link/QR to hand to the user's wallet; `422` invalid claims or a `configuration` that does not match the requested roles, `403` org mismatch, `401` no admin token, `500`/`502` config or downstream failure (fail closed; the issuer's refusal reason is surfaced in the `502` body) |
 | `DELETE` | `/iam/admin/credentials` | `{statusListUri, index}` — the status entry the credential points to | `200 {status: "revoked", id, index, correlationId}`; `502` when the status list service does not confirm |
+| `POST` | `/iam/admin/credentials/revoke` | same body as the `DELETE` | same answers — alias because some clients and proxies drop the body of a `DELETE` |
 
 The `/iam/admin/*` paths are blocked on the public ingress
 (`infrastructure/ingress/facis-ingress-iam-admin-block.yaml`: longer-prefix
@@ -45,6 +46,13 @@ directly and are unaffected.
   (`additionalProperties: false`): unknown or malformed claims are refused before
   anything is sent. The validation constants in the flow are compared with the
   schema files by `iam-admin-wstack.spec.js`, so they cannot drift.
+- The credential `configuration` sent to the issuer is **derived from the
+  checked `roles`** (one role -> `<Pascal(role)>RoleCredential`, several roles ->
+  `FapIotAiRoleCredential`); a caller-provided `configuration` is accepted only
+  when it equals that derivation (`422` otherwise), so the endpoint cannot be
+  made to issue a different credential type than the roles that were validated.
+- `x-correlation-id` is used only if it matches `^[A-Za-z0-9._-]{1,64}$`;
+  otherwise a fresh UUID is generated (the header is returned and logged).
 - `org_did` must equal the `sub` of this tenant's participant credential, read from
   the tenant storage with the same DCQL query `iam.issue` uses: a caller can only
   issue role credentials for its own organisation (the delegation of DEC-1). The
@@ -57,9 +65,14 @@ directly and are unaffected.
 - Revocation is sent to the issuer's status list service with its real route,
   `POST {IAM_STATUS_URL}/status/{tenantId}/{listId}/revoke/{index}`
   (`eclipse-xfsc/statuslist-service`, `design/design.go`; the list id is an
-  integer), and only after checking that the `statusListUri` host is a trusted
-  issuer (`DSP_TRUSTED_ISSUERS`). When issuance records carry status entries
-  for that list, the requested index must be one of them (`422
+  integer), and only after checking that `statusListUri` is exactly
+  `<role issuer>/api/status/<listId>`: its host must match `DSP_ROLE_ISSUER`
+  (this organisation's own role issuer — a setting of its own, distinct from
+  `DSP_TRUSTED_ISSUERS`, which lists the federation's participant-credential
+  issuers), and any other path (another tenant or list path) is refused. The
+  flow always revokes in this organisation's own tenant (`OCM_TENANT`); `index`
+  must be a non-negative safe integer. When issuance records carry status
+  entries for that list, the requested index must be one of them (`422
   index_mismatch` otherwise); a status list holds many credentials, so several
   records can share one list and each recorded index stays revocable on its
   own. The matching record is marked revoked on success and the tie is logged
@@ -71,9 +84,9 @@ directly and are unaffected.
   restart; there is no persistent audit store yet.
 - The status list entry is usually unknown at offer time (the offer is not the
   signed credential), so the revocation-to-issuance tie is only enforced when
-  the issuer's answer carries the status entry; otherwise any entry of a
-  trusted host is accepted, still gated by the `DSP_TRUSTED_ISSUERS` host
-  check.
+  the issuer's answer carries the status entry; otherwise the revocation is
+  gated only by the `DSP_ROLE_ISSUER` host check and the strict
+  `/api/status/<listId>` path.
 - The admin endpoints authenticate with one shared `DSP_ADMIN_TOKEN` (the
   `iam.admin.*` events therefore cannot say which administrator acted); the
   target architecture accepts the guard's token with the `administrator` role
@@ -92,6 +105,7 @@ directly and are unaffected.
 | `DSP_ADMIN_TOKEN` | admin bearer token; empty refuses every call (from PR #31) |
 | `IAM_ISSUER_URL` | base of the issuing API; locally the test issuer's `POST /offers` (`infrastructure/wstack/local/issuer/issuer.js`, PR #29) |
 | `IAM_STATUS_URL` | base of the issuer's status list service |
+| `DSP_ROLE_ISSUER` | did:web of the role credential issuer (this organisation's own issuer); the `statusListUri` host of the revoke call must match it; empty fails closed |
 | `OCM_STORAGE_URL`, `OCM_TENANT`, `OCM_REGION`, `OCM_COUNTRY`, `OCM_ACCOUNT`, `DSP_PARTICIPANT_VCT`, `DSP_TRUSTED_ISSUERS` | tenant storage, participant credential type and trusted issuers, as in `iam.issue`/`iam.receive` (PR #31) |
 
 ## ESB-side contracts still to confirm (deployment set aside for now)
