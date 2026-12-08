@@ -63,6 +63,30 @@ single markdown table (threshold, measured p95/achieved rate, PASS/FAIL) —
 that file plus the raw JSON outputs are the NF-9 evidence package. Record
 the target environment, git commit, and IAM mode alongside.
 
+## Smoke test: harness check, NOT acceptance evidence
+
+`smoke/mock-verifier.js` is a mock of the W-Stack verifier's internal API
+(create request, request object, post presentation, read record). It does no
+cryptographic verification, so a run against it says nothing about real VP
+verification latency. Use it only to check that the harness works end to end
+(script runs, ES256 signing per iteration, thresholds, summary export,
+`report.py` aggregation):
+
+```bash
+node smoke/mock-verifier.js &                     # mock on 127.0.0.1:28099
+VERIFIER_BASE_URL=http://127.0.0.1:28099 VERIFIER_TENANT=connector \
+PERF_VP_HOLDER_JWK="$(node -e "console.log(JSON.stringify(require('crypto').generateKeyPairSync('ec',{namedCurve:'P-256'}).privateKey.export({format:'jwk'})))")" \
+PERF_VP_CREDENTIAL="aaa.bbb.ccc" \
+PERF_VUS=50 PERF_DURATION=60s \
+  k6 run --summary-export evidence/k6-vp-verify.json k6/vp-verify.js
+```
+
+Reference run (k6 v2.4.0, 2026-12-08, this harness against the mock):
+50 VUs / 60 s, 462,465 iterations, 924,930 checks, 0 failures, `vp_verify_ms`
+p(95) < 500 ms. This validates the harness only; NFR-ICAM-02 evidence requires
+a run against the real verifier on the Principal-provided cluster (see
+`docs/validation-register.md`, VR-7).
+
 ## Honest-labeling notes for the QA session
 
 - **#20 (JDBC)**: `trino/query-latency.py` uses the Trino Python DBAPI
