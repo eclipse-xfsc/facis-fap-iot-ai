@@ -54,20 +54,24 @@ deployment can rely on.
 | Component | Version | Source |
 |---|---|---|
 | OCM W-Stack | `eclipse-xfsc/deployment` at `55e28aa`; its charts deploy the images by tag, the lock records their digests | [`infrastructure/wstack/wstack-images.lock.tsv`](../../infrastructure/wstack/wstack-images.lock.tsv) |
-| Credential verifier, SD-JWT service | `credential-verification-service` 1.3.17-alpha (`sha256:f964fdbd…`), `sd-jwt-service` 1.2.14 (`sha256:8db60ee5…`), by digest | Set by the guard's level-2 setup (`services/guard/local/wstack/wstack-local-fixes.sh`) in place of the pinned 1.3.7-alpha and 1.2.13, which can't complete an SD-JWT login |
+| Credential verifier, SD-JWT service | `credential-verification-service` 1.3.17-alpha (`sha256:f964fdbd…`), `sd-jwt-service` 1.2.14 (`sha256:8db60ee5…`), by digest | Chosen by the operator for the guard's level-2 setup (`services/guard/local/wstack/wstack-local-fixes.sh` installs the images named in `VERIFIER_IMAGE` and `SDJWT_IMAGE`); the guard's README asks for 1.3.17-alpha or later. They replace the pinned 1.3.7-alpha and 1.2.13, which can't complete an SD-JWT login |
 | Test issuer | `infrastructure/wstack/local/issuer` | Issues the role credential and carries the corrections |
 | Guard | `services/guard/local` level 2 (Hydra v26.2.0, login on ORCE 2.0.12, OPA 1.22.0) | [`services/guard/local/README.md`](../../services/guard/local/README.md), Part B |
 | walt.id | `waltid/wallet-api2:1.3.0` (`sha256:81bd46bd…`), `waltid/wallet-demo-compose-web:1.3.0` (`sha256:8be73ede…`) | [`infrastructure/wstack/local/walt-id/compose.yaml`](../../infrastructure/wstack/local/walt-id/compose.yaml) |
 | Machine | Two kind clusters on one Mac (Apple silicon), tenant `did:web:connector.<node address>.sslip.io` with a local CA | [`infrastructure/wstack/local/README.md`](../../infrastructure/wstack/local/README.md) |
 
 "`main`" in this document is `3ec626c` plus the W-Stack network policies of
-PR #35, which don't change the flows. Deviations of this run: four W-Stack
+PR #35, which don't change the flows. This is a dated record: `main` has moved
+since (PR #31 and PR #35 were merged on 2026-12-08), and the run is to be
+repeated on a later `main` (see [Recommendation](#recommendation)). Deviations
+of this run: four W-Stack
 images ran as amd64 under emulation (Apple silicon, as the local README
 describes), and the tenant registration job was named by hand
 (`TENANT_CRONJOB=connector-tenant-xfsc-tenant-gateway-registration`): the
 default name in `infrastructure/wstack/local/lib.sh` doesn't match the one the
 tenant chart creates, so without it `up.sh` and `resume.sh` fail their final
-verification.
+verification. That default is a defect of the local scripts, to be fixed
+there; the workaround is then no longer needed.
 
 To repeat the run: bring up the W-Stack and the guard's level 2, then follow
 "Show it: issue, receive, log in" in
@@ -165,7 +169,8 @@ Also seen on the W-Stack, not caused by the wallet: the well-known service
 (1.5.2, the newest) can't read an issuer that has no stored credential types,
 and then can't update it either, so the issuer stays broken (empty offers,
 issuer metadata 500). Locally the test issuer's own registrations hide it.
-Not reported upstream yet.
+Reported as
+[oid4-vci-vp-well-known-service#15](https://github.com/eclipse-xfsc/oid4-vci-vp-well-known-service/issues/15).
 
 ## Findings
 
@@ -177,11 +182,12 @@ Not reported upstream yet.
    ([`schemas/credentials/README.md`](../../schemas/credentials/README.md)).
    It concerns the local test issuer, the W-Stack's demo plugin (seen on
    2026-11-29) and anything that issues role credentials for the platform: the
-   FAP issuing plugin and the administrators' issuance. Two documents predate
-   the SD-JWT login: the schemas README lists SD-JWT as "designed, not
-   generated", and [`icam-target-architecture.md`](icam-target-architecture.md)
-   §7 says the format today is `jwt_vc_json`, while the local setup issues and
-   verifies `dc+sd-jwt`. PR #31 aligns both.
+   FAP issuing plugin and the administrators' issuance. At the time of the run
+   two documents predated the SD-JWT login: the schemas README listed SD-JWT
+   as "designed, not generated", and
+   [`icam-target-architecture.md`](icam-target-architecture.md) §7 said the
+   format today was `jwt_vc_json`, while the local setup issued and verified
+   `dc+sd-jwt`. PR #31, merged on 2026-12-08, aligned both.
 2. **"Could not verify" in walt.id.** walt.id looks up the status list
    token's key from its `iss`, which is the list's URL (statuslist-service#17).
    The guard reads the status list itself, so revocation is still enforced at
@@ -192,7 +198,11 @@ Not reported upstream yet.
    least-significant-bit first. A standard reader such as walt.id would see a
    revoked credential as valid. The guard reads the W-Stack's own order and is
    not affected. It matters for any revocation demo shown in a third-party
-   wallet.
+   wallet. Upstream: the order comes from
+   [statuslist-service#13](https://github.com/eclipse-xfsc/statuslist-service/issues/13),
+   and the open discussion
+   [statuslist-service#15](https://github.com/eclipse-xfsc/statuslist-service/issues/15#issuecomment-7523635877)
+   on W3C or IETF conformance covers it.
 4. **walt.id itself:** its JSON reader turns every signing value into a JOSE
    name while its validation requires Linked Data suite names for `ldp_vc`, so
    it can't read an issuer that lists `ldp_vc` signing values at all; on
@@ -252,3 +262,6 @@ name first.
   not covered.
 - **2026-12-04:** both flows and the guard's level-2 check run again after a
   W-Stack restart, same results.
+- **2026-12-08:** review: the verifier row says who chooses the images; links
+  to the upstream reports of the well-known and status list findings; dated
+  against the merges of PR #31 and PR #35.
