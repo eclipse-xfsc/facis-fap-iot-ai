@@ -1,0 +1,46 @@
+# =============================================================================
+# Values of the local setup (infrastructure/wstack/local): the W-Stack in one
+# kind cluster, the platform's components in another, on the same Docker host.
+#
+# identity-ingress.yaml is rendered from this file; regenerate it after a
+# change (see README.md).
+# =============================================================================
+
+callers:
+  # The other kind cluster's node reaches the W-Stack over the Docker network.
+  # 172.16.0.0/12 is the range Docker takes its bridge networks from by
+  # default, so the file works on most machines; the pods of the W-Stack
+  # cluster are not in it (the node and the other Docker containers are). A
+  # real deployment names the exact addresses of the calling cluster.
+  - name: guard
+    to: [verifier]
+    from:
+      ipBlocks: ["172.16.0.0/12"]
+  - name: dsp-connector
+    to: [signer, storage, retrieval]
+    from:
+      ipBlocks: ["172.16.0.0/12"]
+
+extraIngress:
+  # The local ingress controller serves /.well-known/did.json straight from the
+  # signer (the issuer's DID document).
+  - name: ingress-nginx
+    to: [signer]
+    from:
+      namespace: ingress-nginx
+      podLabels:
+        app.kubernetes.io/name: ingress-nginx
+        app.kubernetes.io/component: controller
+
+# The local test issuer (infrastructure/wstack/local/issuer) answers some
+# wallet routes through the gateway when it is deployed.
+services:
+  # The local setup installs the status list under this release name.
+  statusList:
+    podLabels: { app.kubernetes.io/instance: status-list-service }
+  localIssuer:
+    podLabels: { app.kubernetes.io/name: local-issuer }
+    port: 8080
+gateway:
+  # The local tenant routes serve /api/schema from the demo issuing plugin.
+  extraBackends: [dummyContentSigner, localIssuer]

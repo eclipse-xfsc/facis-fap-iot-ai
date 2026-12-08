@@ -1,0 +1,148 @@
+# =============================================================================
+# Ingress NetworkPolicies for the OCM W-Stack (see ../README.md).
+#
+# Every namespace, pod label and port below is a value, so another cluster
+# needs another values file and no template change. The defaults are the ones
+# of eclipse-xfsc/deployment at the baseline pinned in infrastructure/wstack,
+# installed by Argo CD.
+#
+# Label maps are MERGED with these defaults by Helm, not replaced: to use other
+# keys, set each default key you do not want to null, for example
+#   gateway:
+#     podLabels:
+#       app.kubernetes.io/component: null
+#       app: envoy
+#
+# Enforced by the cluster's CNI (Calico here): a wrong label cuts a working
+# connection. Check a change with ../verify-deny.sh before relying on it.
+# =============================================================================
+
+networkPolicies:
+  # -- Render the policies. `false` renders nothing.
+  enabled: true
+
+# -- Prefix of every policy name.
+namePrefix: facis-wstack
+
+wstack:
+  # -- Namespace of the W-Stack services (the tenant's namespace).
+  namespace: ocm-wstack
+
+# -- The W-Stack services a rule can name: the labels that select their pods,
+#    and the port their pod receives the Service's traffic on. Labels are the
+#    ones the upstream charts set; the status list chart only sets the release
+#    name, which is `status-list-service-chart` when Argo CD installs it. (The
+#    status list chart declares container port 8083, but the service listens
+#    on 8080, the port its Service forwards to.)
+services:
+  verifier:
+    podLabels: { app.kubernetes.io/name: credential-verification-service }
+    port: 8080
+  signer:
+    podLabels: { app.kubernetes.io/name: signer }
+    port: 8080
+  storage:
+    podLabels: { app.kubernetes.io/name: storage-service }
+    port: 8080
+  retrieval:
+    podLabels: { app.kubernetes.io/name: credential-retrieval-service }
+    port: 8080
+  issuance:
+    podLabels: { app: issuance-service }
+    port: 8080
+  statusList:
+    podLabels: { app.kubernetes.io/instance: status-list-service-chart }
+    port: 8080
+  wellKnown:
+    podLabels: { app: well-known-service }
+    port: 8080
+  preAuthorizationBridge:
+    podLabels: { app: pre-authorization-bridge }
+    port: 8080
+  dummyContentSigner:
+    podLabels: { app.kubernetes.io/name: dummycontentsigner }
+    port: 8080
+  # cert-manager's HTTP-01 solver: started in the W-Stack namespace when the
+  # tenant's certificate is issued or renewed through the gateway.
+  acmeSolver:
+    podLabels: { acme.cert-manager.io/http01-solver: "true" }
+    port: 8089
+
+gateway:
+  # -- Namespace and labels of the gateway's proxy pods (Envoy Gateway): the
+  #    way wallets and counterparties come in.
+  namespace: infrastructure
+  podLabels:
+    app.kubernetes.io/name: envoy
+    app.kubernetes.io/component: proxy
+  # -- Services the tenant's routes point at. Only these are reachable from the
+  #    gateway; storage, policy and the SD-JWT service are not routed.
+  backends:
+    - issuance
+    - retrieval
+    - verifier
+    - statusList
+    - wellKnown
+    - preAuthorizationBridge
+    - signer
+    - acmeSolver
+  # -- More backends, added to `backends` (a list in a values file replaces the
+  #    default list; this one does not have to repeat it). Add
+  #    dummyContentSigner where a tenant route serves its schemas
+  #    (`/api/schema`): the routes at the pinned baseline do not.
+  extraBackends: []
+
+# -- Callers outside the W-Stack namespace: the platform's own components.
+#    Each one reaches only the services in `to`, on that service's port.
+#    `from` names the caller and must be filled for every enabled caller:
+#      ipBlocks:   address ranges, when the caller runs in another cluster.
+#                  The W-Stack then sees the address the traffic arrives from
+#                  (the other cluster's nodes or its egress address).
+#      namespace + podLabels: when the caller runs in this cluster. A
+#                  namespace always needs pod labels.
+#    `ports` (optional) replaces the service's port for this caller.
+callers:
+  - name: guard
+    enabled: true
+    to: [verifier]
+    from:
+      ipBlocks: []
+      namespace: ""
+      podLabels: {}
+  - name: dsp-connector
+    enabled: true
+    to: [signer, storage, retrieval]
+    from:
+      ipBlocks: []
+      namespace: ""
+      podLabels: {}
+
+# -- Other in-cluster sources, for example an ingress controller that serves a
+#    path straight from a service, or a metrics scraper (with `ports`). Same
+#    shape as a caller, in-cluster only:
+#      - name: prometheus
+#        to: [signer]
+#        ports: [2112]
+#        from: { namespace: observability, podLabels: { app.kubernetes.io/name: prometheus } }
+extraIngress: []
+
+nats:
+  # -- Restrict who connects to NATS, on its client port. Subjects are not
+  #    filtered.
+  enabled: true
+  namespace: infrastructure
+  podLabels:
+    app.kubernetes.io/name: nats
+    app.kubernetes.io/component: nats
+  clientPort: 4222
+  monitoringPort: 8222
+  # -- Clients besides the W-Stack namespace, which is always allowed: a list
+  #    of {namespace, podLabels}. Empty: only the W-Stack connects; the NATS
+  #    chart's own nats-box is then cut off too. To keep it for debugging:
+  #      - namespace: infrastructure
+  #        podLabels: { app.kubernetes.io/component: nats-box }
+  #    Only the client port is opened: a clustered NATS (route port 6222) needs
+  #    a change of this chart.
+  clients: []
+  # -- Pods allowed on the monitoring port, same shape. Empty: nobody.
+  monitoring: []
