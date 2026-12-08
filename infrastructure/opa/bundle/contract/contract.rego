@@ -132,3 +132,27 @@ enforce := {"allow": true, "reason": sprintf("contract %s enforced on %s.%s", [i
 	}
 	not f.allow
 }
+
+# --- organisation-level enforcement (DSP data path) -------------------------
+# Query: POST /v1/data/facis/contract/enforce_org
+#   {"input": {"contract_type": "...", "org_did": "did:web:..." (optional),
+#              "dataset": "dataset:facis:...", "columns": [...] (optional)}}
+# A DSP counterparty proves its ORGANISATION (participant VC), not a person:
+# no person-role check and no lakehouse role read apply here. The provider
+# verifies separately that a finalized agreement exists with this
+# contract_type and that its assignee is the counterparty's DID. This rule
+# checks only what the provider can verify from the policy bundle: the
+# contract is known and the requested dataset is the contract's own. It
+# returns the contract's date predicate and the table's default column list;
+# the person-level role/column filtering happens on the lakehouse path of the
+# side that holds the data (facis.lakehouse.read / facis.apisix).
+default enforce_org := {"allow": false, "reason": "deny by default", "predicate": "", "columns": []}
+
+enforce_org := {"allow": true, "reason": sprintf("org-level contract %s enforced on %s", [input.contract_type, contract.dataset]), "predicate": date_predicate(contract), "columns": cols} if {
+	contract_known
+	object.get(input, "dataset", "") == contract.dataset
+	key := sprintf("%s.%s", [contract.layer, contract.table])
+	cols := object.get(data.facis.vocabulary.lakehouse.column_policy[key], "default", [])
+} else := {"allow": false, "reason": sprintf("unknown contract type: %s", [input.contract_type]), "predicate": "", "columns": []} if {
+	not contract_known
+} else := {"allow": false, "reason": sprintf("contract %s does not cover dataset %s", [input.contract_type, object.get(input, "dataset", "")]), "predicate": "", "columns": []}

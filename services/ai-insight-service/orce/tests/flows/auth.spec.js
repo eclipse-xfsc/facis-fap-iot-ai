@@ -171,7 +171,8 @@ test("every insight POST flow calls the shared verifier, then the shared policy 
         const swPolicy = flow.find((n) => n.id === policy.wires[0][0]);
         assert.ok(swPolicy && swPolicy.type === "switch" && swPolicy.property === "statusCode",
             `${name}: policy return routed by a statusCode switch (denied never continues)`);
-        assert.deepEqual(swPolicy.rules, [{ t: "gte", v: "400", vt: "num" }]);
+        assert.deepEqual(swPolicy.rules, [{ t: "gte", v: "400", vt: "num" }, { t: "else" }]);
+        assert.equal(swPolicy.checkall, "false");
     }
 });
 

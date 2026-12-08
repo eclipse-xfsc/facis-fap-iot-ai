@@ -90,3 +90,26 @@ test_enforce_admin_contract_analyst_denied if {
 	d := enforce with input as {"contract_type": "urn:facis:contract:net-grid-hourly:admin-full-access", "roles": ["data_analyst"], "org_did": "did:web:org-x.example.org"}
 	d.allow == false
 }
+
+# --- organisation-level enforcement (DSP data path, no person-role check) ---
+
+test_enforce_org_allows_org_roles_and_no_roles if {
+	d1 := enforce_org with input as {"contract_type": "urn:facis:contract:net-grid-hourly:analytics-h1-2026", "org_did": "did:web:org-a.local.test", "dataset": "dataset:facis:net-grid-hourly"}
+	d1.allow == true
+	d1.predicate == "hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00'"
+	# organisation roles are NOT checked on this path; columns = table default
+	d2 := enforce_org with input as {"contract_type": "urn:facis:contract:net-grid-hourly:analytics-h1-2026", "dataset": "dataset:facis:net-grid-hourly"}
+	d2.allow == true
+}
+
+test_enforce_org_denies_other_dataset if {
+	d := enforce_org with input as {"contract_type": "urn:facis:contract:net-grid-hourly:analytics-h1-2026", "dataset": "dataset:facis:energy-balance-hourly"}
+	d.allow == false
+	contains(d.reason, "does not cover dataset")
+}
+
+test_enforce_org_admin_contract_has_no_date_predicate if {
+	d := enforce_org with input as {"contract_type": "urn:facis:contract:net-grid-hourly:admin-full-access", "dataset": "dataset:facis:net-grid-hourly"}
+	d.allow == true
+	d.predicate == ""
+}
