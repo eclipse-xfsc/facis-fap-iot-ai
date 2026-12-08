@@ -1,8 +1,8 @@
 # =============================================================================
 # FACIS guard — Helm values
 # =============================================================================
-# Required for any install: publicUrl, hydra.systemSecret (or
-# existingSecrets.hydra), postgres.password (or existingSecrets.postgres),
+# Required for any install: publicUrl, hydra.systemSecret and postgres.password
+# (or their Secrets from existingSecrets or externalSecrets),
 # loginProvider.verifier.*, loginProvider.statusListOrigins, clients, and the
 # policy bundle ConfigMap (see policyEngine). `helm template` fails with a
 # message naming any missing value.
@@ -19,8 +19,9 @@ publicUrl: ""
 #    a shared environment.
 dev: false
 
-# Secrets created outside the chart (kubectl, external secret store). When set,
-# the chart renders no Secret for that part. Key names are listed per entry.
+# Secrets created outside the chart (kubectl, or another tool). When set, the
+# chart renders no Secret for that part. Key names are listed per entry. To
+# have the chart render ExternalSecrets for them, see externalSecrets below.
 existingSecrets:
   # keys: system-secret (Hydra's system secret, 32+ characters), dsn
   hydra: ""
@@ -28,6 +29,40 @@ existingSecrets:
   postgres: ""
   # keys: admin-token (bearer for the lockout endpoints; optional)
   loginProvider: ""
+
+# -- ExternalSecrets (External Secrets Operator) for the Secrets above. Off by
+#    default. Each entry with a remoteKey gets an ExternalSecret that copies
+#    every property of that store key into the Secret, so the store key holds
+#    the key names listed under existingSecrets. The chart then renders no
+#    Secret for that part and does not read its secret value (postgres.password
+#    is still read for Hydra's dsn while the hydra Secret comes from the values); the Secret keeps
+#    its default name (<fullname>-hydra, -postgres, -login) unless
+#    existingSecrets names another one. When enabled, at least one entry needs
+#    a remoteKey (a string: quote a key made of digits only). Pods read these
+#    Secrets at start: restart them after a change in the store.
+externalSecrets:
+  enabled: false
+  # -- The SecretStore or ClusterSecretStore to read from.
+  secretStoreRef:
+    kind: SecretStore
+    name: ""
+  refreshInterval: 1h
+  # -- Store key with the properties system-secret and dsn. The dsn carries the
+  #    database password, so the chart cannot build it: with the chart's own
+  #    PostgreSQL it is
+  #    postgres://<postgres.user>:<password>@<fullname>-postgres:5432/<postgres.database>?sslmode=disable
+  #    (password percent-encoded). Needed whenever the database password is
+  #    not in the values.
+  hydra:
+    remoteKey: ""
+  # -- Store key with the property password (the chart's own PostgreSQL; not
+  #    used when postgres.enabled is false).
+  postgres:
+    remoteKey: ""
+  # -- Store key with the property admin-token (the property must exist; the
+  #    login provider waits for it).
+  loginProvider:
+    remoteKey: ""
 
 # -----------------------------------------------------------------------------
 # Authorization server (Ory Hydra)
@@ -81,7 +116,8 @@ clientRegistration:
 # PostgreSQL for Hydra
 # -----------------------------------------------------------------------------
 postgres:
-  # -- false: use an external database; existingSecrets.hydra must then hold the dsn.
+  # -- false: use an external database; the hydra Secret (existingSecrets.hydra
+  #    or externalSecrets.hydra) must then hold the dsn.
   enabled: true
   image:
     repository: postgres
