@@ -9,6 +9,9 @@
 #      in that mode, then for each expected one: it is rendered, it targets the
 #      Secret of the same name, the chart renders no Secret of that name next
 #      to it, and (where the chart has the workload) a workload reads it;
+#      every ExternalSecret of every render gives its Secret its own labels
+#      (target.template.metadata.labels, not Helm's managed-by), so that Helm
+#      never adopts a Secret the operator owns;
 #   3. the setups the chart must refuse are refused, with the expected message;
 #   4. the chart still renders when the externalSecrets block is absent, as
 #      after `helm upgrade --reuse-values` from an older release.
@@ -70,6 +73,8 @@ render() {
   local label="$1"; shift
   if helm template check "${root}/${path}" "$@" > "${tmp}/${label}.yaml" 2> "${tmp}/${label}.err"; then
     ok "${label}: renders"
+    missing="$(own_labels "${tmp}/${label}.yaml" | head -n 3 | tr '\n' ' ')"
+    [ -z "${missing}" ] || fail "${label}: an ExternalSecret does not give its Secret its own labels: ${missing}"
   else
     fail "${label}: does not render: $(why "${tmp}/${label}.err")"
     return 1
@@ -85,6 +90,36 @@ lint() {
   fi
 }
 
+# own_labels FILE -> one line per ExternalSecret that does not give its Secret
+# its own labels (spec.target.template.metadata.labels, without Helm's
+# managed-by label). Without them the operator copies the ExternalSecret's
+# labels, Helm's included, and Helm adopts the Secret on a switch back to a
+# chart-rendered Secret, then loses it with the ExternalSecret.
+own_labels() {
+  awk '
+    function unquote(s) { gsub(/^["\047]|["\047]:?$/, "", s); sub(/:$/, "", s); return s }
+    function flush() {
+      if (kind == "ExternalSecret" && entries == 0) print name ": no target.template.metadata.labels"
+      else if (kind == "ExternalSecret" && helm) print name ": Helm managed-by label in its template labels"
+    }
+    /^---/ { flush(); kind = name = ""; entries = helm = inlabels = 0; p1 = p2 = p3 = p4 = ""; next }
+    /^[[:space:]]*#/ { next }
+    /^kind:/ { kind = unquote($2) }
+    /^[A-Za-z"\047]/ { p1 = $1; p2 = p3 = p4 = ""; inlabels = 0 }
+    /^  [A-Za-z"\047]/ { p2 = $1; p3 = p4 = ""; inlabels = 0 }
+    /^    [A-Za-z"\047]/ { p3 = $1; p4 = ""; inlabels = 0 }
+    /^      [A-Za-z"\047]/ { p4 = $1; inlabels = 0 }
+    /^        [A-Za-z"\047]/ { inlabels = (p1 == "spec:" && p2 == "target:" && p3 == "template:" && p4 == "metadata:" && $1 == "labels:" && NF == 1) }
+    p1 == "metadata:" && /^  name:/ { name = unquote($2) }
+    inlabels && /^          [^ ]/ {
+      entries++
+      key = unquote($1); val = unquote($2)
+      if (key == "app.kubernetes.io/managed-by" && val == "Helm") helm = 1
+    }
+    END { flush() }
+  ' "$1"
+}
+
 # from_store LABEL NAME... -> each NAME is an ExternalSecret that targets the
 # Secret NAME, and no Secret NAME is rendered next to it
 from_store() {
@@ -93,6 +128,12 @@ from_store() {
   objects "${tmp}/${label}.lf" > "${tmp}/${label}.objects"
   if grep -qE '^(Secret|ExternalSecret) - ' "${tmp}/${label}.objects"; then
     fail "${label}: a Secret or ExternalSecret whose name this script cannot read"
+  fi
+  missing="$(own_labels "${tmp}/${label}.lf" | head -n 3 | tr '\n' ' ')"
+  if [ -n "${missing}" ]; then
+    fail "${label}: an ExternalSecret does not give its Secret its own labels: ${missing}"
+  else
+    ok "${label}: every ExternalSecret gives its Secret its own labels"
   fi
   for name in "$@"; do
     if ! grep -qx -- "ExternalSecret ${name} ${name}" "${tmp}/${label}.objects"; then

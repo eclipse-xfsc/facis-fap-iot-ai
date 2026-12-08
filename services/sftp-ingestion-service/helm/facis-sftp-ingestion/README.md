@@ -104,6 +104,30 @@ Each ExternalSecret copies all the properties of its store key into its Secret. 
 environment also holds plain settings (host, paths, topics): with `orcePodEnv.renderSecret: false`
 the store key must hold them too, and the matching values are not read.
 
+Switching a release between the two modes:
+
+- **Moving to the store:** on the upgrade Helm deletes the Secret it rendered and the operator
+  creates it again within seconds. Running pods are not affected; a pod started in between waits
+  for the Secret.
+- **Going back to Secrets from the values:** the operator owns the Secrets it created and gives
+  them its own labels, not Helm's, so Helm refuses the upgrade while they exist ("exists and cannot
+  be imported"). Delete the ExternalSecrets first and wait for their Secrets to go (running pods
+  keep their values), then upgrade with `externalSecrets.enabled: false`, `sftp.renderSecret: true` and `orcePodEnv.renderSecret: true`:
+  ```bash
+  kubectl delete externalsecret <name> -n <ns> --wait
+  kubectl wait --for=delete secret/<name> -n <ns> --timeout=60s
+  ```
+  Do not use `helm rollback` to a revision from before the store for this: with Helm 4 the
+  rollback reports success but removes the ExternalSecrets, and their Secrets with them, and
+  leaves the release without Secrets until the next `helm upgrade`; with Helm 3 it fails ("no
+  Secret with the name … found") and leaves everything as it was.
+- **A release already in store mode** whose Secret shows `app.kubernetes.io/managed-by=Helm`
+  (`kubectl get secret <name> -n <ns> --show-labels`): the operator copied those labels from the
+  ExternalSecret before the ExternalSecrets gave the Secret its own, and it keeps them after the
+  upgrade (seen with operator 2.14.0, also after a forced sync). Delete that Secret once: the
+  operator creates it again within seconds with its own labels. Running pods keep their values; a
+  pod started in between waits for the Secret.
+
 ## ORCE Admin API token
 
 The post-install Job needs a Bearer token in `facis-orce-admin` (key

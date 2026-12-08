@@ -625,6 +625,7 @@ kubectl logs -n facis <orce-pod> -f | grep -i "llm\|openai\|anthropic\|401\|403"
 | Env vars not mounted in ORCE | Patch ORCE deployment to include `FACIS_OPENAI_API_KEY` and `FACIS_ANTHROPIC_API_KEY` env vars from Secret |
 | Wrong API key | Verify keys are valid: test with curl: `curl -H "Authorization: Bearer $KEY" https://api.openai.com/v1/models` |
 | API key format incorrect | OpenAI format: `sk-...`, Anthropic format: `sk-ant-...` |
+| Keys not the expected ones after switching back from the secret store | The ExternalSecret `orce-llm-secrets` is kept on uninstall and upgrade (keep policy) and goes on writing the store's keys into the Secret, also after a `helm rollback`. Delete it and wait for its Secret to go (`kubectl delete externalsecret orce-llm-secrets -n facis --wait`, `kubectl wait --for=delete secret/orce-llm-secrets -n facis`), then `helm upgrade` with `externalSecrets.enabled: false` and `llmSecret.create: true` (chart README, "Secrets from an external store") |
 
 ### 7.5 Keycloak Redirect Issues
 
