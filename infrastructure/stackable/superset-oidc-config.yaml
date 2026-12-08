@@ -1,0 +1,55 @@
+# Stackable Superset Cluster — OIDC login through the FACIS guard (TC-SSO-001)
+#
+# The dashboard (Superset, https://fap-iotai-superset.facis.cloud, see
+# superset-ingress.yaml) authenticates with Flask-AppBuilder OIDC against the
+# guard's authorization server (services/guard): the browser is sent to the
+# guard's login page, the user presents a FapIotAiRoleCredential from a wallet
+# (OID4VP, verified by the W-Stack), and the guard issues the tokens Superset
+# accepts. The OAuth2 client `facis-superset` must be registered in the
+# guard's values (services/guard/helm/facis-guard/values.yaml, redirect URI
+# https://fap-iotai-superset.facis.cloud/oauth-authorized) and allowed in the
+# login policy deployment data (client_id facis-superset, roles
+# administrator/data_scientist/data_analyst).
+#
+# HOW TO APPLY: add the configOverrides block to the SupersetCluster CR
+# (kubectl patch supersetcluster superset -n stackable --type merge -p ...).
+# The client secret is NOT committed; mount it from a Kubernetes Secret via
+# Stackable secretClass and reference it in superset_config.py with
+# `"client_secret": open("/secret/facis-superset-client-secret").read().strip()`.
+#
+# ---
+# configOverrides for the Stackable SupersetCluster:
+#
+# spec:
+#   clusters:
+#     - name: superset
+#       configOverrides:
+#         superset_config.py:
+#           AUTH_TYPE: AUTH_OIDC
+#           OAUTH_PROVIDERS:
+#             - name: facis-guard
+#               icon: fa-sign-in
+#               token_key: access_token
+#               remote_app:
+#                 client_id: facis-superset
+#                 # client_secret from a Secret, never committed (see above)
+#                 api_base_url: https://<guard-public-url>/.well-known/openid-configuration
+#                 client_kwargs:
+#                   scope: openid profile email roles
+#                 request_token_url: null
+#                 access_token_url: https://<guard-public-url>/oauth2/token
+#                 authorize_url: https://<guard-public-url>/oauth2/auth
+#                 jwks_uri: https://<guard-public-url>/.well-known/jwks.json
+#           AUTH_USER_REGISTRATION: true
+#           AUTH_USER_REGISTRATION_ROLE: Viewer
+#           # map the verified VC roles (token claim `roles`) onto Superset roles
+#           AUTH_ROLES_MAPPING:
+#             administrator: ["Admin"]
+#             data_scientist: ["Alpha"]
+#             data_analyst: ["Alpha"]
+#             operator: ["Gamma"]
+#
+# ---
+# The existing STATIC_ASSETS_PREFIX='/superset' and ENABLE_PROXY_FIX=True
+# overrides stay; Flask-AppBuilder generates the OAuth callback URL from the
+# X-Forwarded-Prefix header the ingress sends.

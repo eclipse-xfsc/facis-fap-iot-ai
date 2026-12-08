@@ -11,6 +11,7 @@ NiFi itself is deployed and managed by the **Stackable NiFi Operator**. These ma
 | `nifi-jdbc-provisioner.yaml` | Job that downloads the Trino JDBC driver and stores it in a PVC |
 | `nifi-jdbc-pvc.yaml` | PersistentVolumeClaim for the JDBC driver (survives pod restarts) |
 | `nifi-jdbc-volume-patch.yaml` | Stackable NiFi cluster patch to mount the PVC into NiFi pods |
+| `nifi-oidc-patch.yaml` | Stackable NiFi cluster patch that switches the NiFi UI login to OIDC via the FACIS guard (TC-SSO-001) |
 
 ## Usage
 

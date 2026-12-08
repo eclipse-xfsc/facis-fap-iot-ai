@@ -104,6 +104,20 @@ clients: []
 #    # browser applications that call the token endpoint themselves (code + PKCE
 #    # in the browser) list their origin; it enables CORS for those origins only
 #    allowedCorsOrigins: [https://fap-iotai.example.org]
+#  - clientId: facis-superset
+#    name: Dashboard (Superset)
+#    # Flask-AppBuilder OIDC callback on the dashboard's own host
+#    # (infrastructure/stackable/superset-ingress.yaml)
+#    redirectUris: [https://fap-iotai-superset.facis.cloud/oauth-authorized]
+#    postLogoutRedirectUris: [https://fap-iotai-superset.facis.cloud/login/]
+#    audience: [facis-superset]
+#    allowedCorsOrigins: [https://fap-iotai-superset.facis.cloud]
+#  - clientId: facis-nifi
+#    name: NiFi
+#    # NiFi OIDC callback (see services/simulation/k8s/nifi/nifi-oidc-patch.yaml)
+#    redirectUris: [https://212.132.83.82:8443/nifi-api/access/oidc/callback]
+#    postLogoutRedirectUris: [https://212.132.83.82:8443/nifi/]
+#    audience: [facis-nifi]
 
 clientRegistration:
   # Image with curl and jq (the DSP connector chart uses the same one).

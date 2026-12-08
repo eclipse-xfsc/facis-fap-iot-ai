@@ -1,0 +1,49 @@
+# Stackable NiFi Cluster Patch — OIDC login through the FACIS guard (TC-SSO-001)
+#
+# The NiFi web UI authenticates with OpenID Connect against the guard's
+# authorization server (services/guard), so a user presents their
+# FapIotAiRoleCredential from a wallet (OID4VP, verified by the W-Stack) and
+# the guard issues the OIDC tokens NiFi accepts. The OAuth2 client
+# `facis-nifi` must be registered in the guard's values (see
+# services/guard/helm/facis-guard/values.yaml) and allowed in the login
+# policy deployment data (client_id facis-nifi, roles administrator/operator).
+#
+# HOW TO APPLY (configOverrides land in nifi.properties of every NiFi pod):
+#
+#   kubectl patch nificluster nifi -n stackable --type merge -p "$(cat k8s/nifi/nifi-oidc-patch.yaml)"
+#
+# The client secret is NOT committed: reference the Kubernetes Secret holding
+# it (created from the guard's client registration output) via Stackable's
+# secretClass mechanism, or set nifi.security.user.oidc.client.secret from a
+# Secret reference in your own values.
+#
+# ---
+# Patch content for the Stackable NiFiCluster:
+#
+# spec:
+#   clusters:
+#     - name: nifi
+#       configOverrides:
+#         nifi.properties:
+#           # OIDC instead of the built-in single-user login
+#           nifi.security.user.login.identity.provider=oidc
+#           nifi.security.user.oidc.enabled=true
+#           nifi.security.user.oidc.discovery.url=https://<guard-public-url>/.well-known/openid-configuration
+#           nifi.security.user.oidc.client.id=facis-nifi
+#           # from a Secret, never inline in the CR:
+#           # nifi.security.user.oidc.client.secret=<from-secret>
+#           # the guard's tokens carry the verified VC roles in `roles`
+#           nifi.security.user.oidc.claim.identifying=sub
+#           nifi.security.user.oidc.claim.roles=roles
+#           # OIDC redirect URI registered for client facis-nifi:
+#           # https://<nifi-host>:8443/nifi-api/access/oidc/callback
+#           nifi.web.oidc.redirect.uri=https://212.132.83.82:8443/nifi-api/access/oidc/callback
+#       # grant the initial admin from the verified sub claim; the managed
+#       # authorizer maps the `roles` claim onto NiFi policies
+#       config:
+#         authorizer: managed-authorizer
+#
+# ---
+# After patching, NiFi pods restart; opening the NiFi UI redirects to the
+# guard's login page (wallet presentation), then back to
+# /nifi-api/access/oidc/callback.
