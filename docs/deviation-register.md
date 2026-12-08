@@ -18,6 +18,7 @@ reviewable in one place rather than being rediscovered from the code.
 - [D-5 — DSP TCK conformance scope: asynchronous state machine and consumer-role tests (NF-7)](#d-5--dsp-tck-conformance-scope-asynchronous-state-machine-and-consumer-role-tests-nf-7)
 - [D-6 — Shared ORCE runtime updates via Recreate, not zero-downtime rolling (NF-10 / test 25)](#d-6--shared-orce-runtime-updates-via-recreate-not-zero-downtime-rolling-nf-10--test-25)
 - [D-7 — FR-AI-001 AI-retrieval p95 threshold below the Trino-Iceberg query floor (NF-9)](#d-7--fr-ai-001-ai-retrieval-p95-threshold-below-the-trino-iceberg-query-floor-nf-9)
+- [D-8 — DSP identity with SD-JWT VC credentials accepted by the connector](#d-8--dsp-identity-with-sd-jwt-vc-credentials-accepted-by-the-connector)
 - [Resolved — no deviation required](#resolved--no-deviation-required)
 
 ## D-1 — Data Sink realized as a composite tier (NF-4 / Q-03)
@@ -283,6 +284,29 @@ or a narrower server-side projection (not `SELECT *`) — a defined perf follow-
 
 **Approval status**: `Pending — PMO ruling on the FR-AI-001 < 500 ms threshold at demonstrator scale (accept ~800 ms, or fund the caching/projection follow-up)`.
 
+
+## D-8 — DSP identity with SD-JWT VC credentials accepted by the connector
+
+**Requirement**: DSP identity with OID4VCI/OID4VP credentials from the W-Stack
+([icam-flows.md](architecture/icam-flows.md), F1, F2, F4 and F5).
+
+**Realization**: two choices differ from the first version of the flows.
+
+1. *Format.* The participant and role credentials are SD-JWT VCs (`dc+sd-jwt`) rather than
+   `jwt_vc_json`. The connector and the guard check the key binding themselves, and the W-Stack's
+   crypto provider checks the issuer's signature.
+2. *Ownership of F1.* The connector accepts the credential offer into its own W-Stack tenant, through an
+   admin endpoint. The federation's operator issues and revokes, and never acts inside a participant's
+   systems.
+
+**Justification**: the deployed crypto provider verifies presentations of SD-JWT VCs, not of
+`jwt_vc_json`, and the wallet login uses the same format. Federation and participant are separate
+organisations, so a federation operator can't act in a participant's wallet.
+
+**Residual risk & mitigation**: an issuer that offers `jwt_vc_json` only can't serve this connector; the
+schemas publish an SD-JWT VC configuration next to each `jwt_vc_json` one.
+
+**Approval status**: `Pending — architecture owners`.
 
 ## Resolved — no deviation required
 

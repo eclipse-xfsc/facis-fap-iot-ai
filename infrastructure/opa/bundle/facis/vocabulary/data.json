@@ -50,13 +50,17 @@
         ]
       }
     },
-    "allowed_offers": [
-      "offer-allowed-1"
-    ],
-    "allowed_datasets": [
-      "dataset-1"
-    ],
-    "comment_offers": "placeholder ids: set them to the offer and dataset ids of the deployment's published DSP catalogue"
+    "offers": {
+      "offer:facis:net-grid-hourly:read": "dataset:facis:net-grid-hourly",
+      "offer:facis:energy-balance-hourly:read": "dataset:facis:energy-balance-hourly",
+      "offer:facis:anomaly-candidates:read": "dataset:facis:anomaly-candidates",
+      "offer:facis:event-impact-daily:read": "dataset:facis:event-impact-daily",
+      "offer:facis:weather-hourly:read": "dataset:facis:weather-hourly",
+      "offer:facis:streetlight-zone-hourly:read": "dataset:facis:streetlight-zone-hourly",
+      "offer:facis:modbus-ingest-raw:read": "dataset:facis:modbus-ingest-raw",
+      "offer:facis:opcua-ingest-raw:read": "dataset:facis:opcua-ingest-raw"
+    },
+    "comment_offers": "the negotiable offers and the dataset each one is for: the published DSP catalogue (services/dsp-connector/orce/config/datasets.json). An offer the connector derives from a new lakehouse table is denied until it is added here"
   },
   "lakehouse": {
     "restricted_tables": {

@@ -149,7 +149,7 @@ async function main() {
     console.log('0. auth:', jwk ? 'minting a fresh VP per gated call (enforce-ready)' : (staticVp ? 'static --vp-token (single-gated-call fallback)' : 'no VP (warn/off only)'));
 
     console.log('1. Negotiating agreement for', assetId);
-    const neg = await req('POST', baseUrl + '/dsp/negotiations', { counterparty: 'did:web:fap-iotai.facis.cloud', offerId: assetId.replace('dataset:', 'offer:') + ':read' }, await dspAuth());
+    const neg = await req('POST', baseUrl + '/dsp/negotiations', { counterparty: 'did:web:fap-iotai.facis.cloud', offerId: assetId.replace('dataset:', 'offer:') + ':read', purpose: 'analytics' }, await dspAuth());
     if (neg.statusCode >= 300 || !neg.body.negotiationId) throw new Error('negotiation failed: ' + JSON.stringify(neg.body));
     console.log('   negotiation created, negotiationId =', neg.body.negotiationId);
 
@@ -165,7 +165,8 @@ async function main() {
     console.log('   before =', before);
 
     console.log('3. POST /dsp/ingest');
-    const ingest = await req('POST', baseUrl + '/dsp/ingest', { providerBaseUrl: baseUrl, assetId, agreementId: negGet.body.agreementId }, await dspAuth());
+    const ingest = await req('POST', baseUrl + '/dsp/ingest', { providerBaseUrl: baseUrl, assetId, agreementId: negGet.body.agreementId },
+        process.env.DSP_ADMIN_TOKEN ? { Authorization: 'Bearer ' + process.env.DSP_ADMIN_TOKEN } : {});
     if (ingest.statusCode !== 202) throw new Error('ingest failed: ' + JSON.stringify(ingest.body));
     console.log('   accepted, rowCount =', ingest.body.rowCount);
 
