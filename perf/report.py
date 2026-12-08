@@ -21,6 +21,7 @@ THRESHOLDS = [
     ("trino-jdbc", "#20 Retrieval via JDBC", "p95 < 1 s"),
     ("k6-rest-access", "#21 Retrieval via REST", "p95 < 1 s"),
     ("trino-ai", "FR-AI-001 AI retrieval (1000 records)", "p95 < 500 ms"),
+    ("k6-vp-verify", "NFR-ICAM-02 VP verification (50 concurrent)", "p95 < 500 ms"),
 ]
 
 K6_LIMITS_MS = {
@@ -28,6 +29,7 @@ K6_LIMITS_MS = {
     "k6-negotiation": 5000,
     "k6-http-fetch": 2000,
     "k6-rest-access": 1000,
+    "k6-vp-verify": 500,
 }
 
 
@@ -39,10 +41,16 @@ def load(evidence_dir: str, stem: str):
         return json.load(fh)
 
 
-def k6_p95_ms(doc) -> float | None:
-    """Extract p95 http_req_duration from a k6 --summary-export document."""
+def k6_p95_ms(doc, stem: str) -> float | None:
+    """Extract the p95 of the metric that carries the threshold.
+
+    Default: http_req_duration. vp-verify.js times the verification leg
+    itself (direct_post + record read) in a custom Trend, so for that stem
+    the report reads vp_verify_ms, not the whole-request duration.
+    """
     metrics = doc.get("metrics", {})
-    dur = metrics.get("http_req_duration") or {}
+    metric = "vp_verify_ms" if stem == "k6-vp-verify" else "http_req_duration"
+    dur = metrics.get(metric) or {}
     # k6 summary export exposes percentiles as e.g. "p(95)".
     for key in ("p(95)", "p95"):
         if key in dur:
@@ -55,7 +63,7 @@ def row_for(stem: str, label: str, threshold: str, doc):
         return (label, threshold, "—", "NOT RUN")
 
     if stem.startswith("k6-"):
-        p95 = k6_p95_ms(doc)
+        p95 = k6_p95_ms(doc, stem)
         limit = K6_LIMITS_MS[stem]
         if p95 is None:
             return (label, threshold, "no p95 in export", "INCONCLUSIVE")

@@ -14,10 +14,13 @@ aggregator turns the collected outputs into the QA evidence report.
 | #20 Data retrieval via JDBC | p95 < 1 s | `trino/query-latency.py --profile jdbc` | `evidence/trino-jdbc.json` |
 | #21 Data retrieval via REST | p95 < 1 s | `k6/rest-access.js` | `evidence/k6-rest-access.json` |
 | FR-AI-001 AI retrieval (1000 records) | p95 < 500 ms | `trino/query-latency.py --profile ai` | `evidence/trino-ai.json` |
+| NFR-ICAM-02 VP verification (50 concurrent) | p95 < 500 ms | `k6/vp-verify.js` | `evidence/k6-vp-verify.json` |
 
 ## Prerequisites
 
-- [k6](https://k6.io) ≥ 0.50 (single binary; no cluster tooling needed).
+- [k6](https://k6.io) ≥ 0.52 (single binary; no cluster tooling needed; ≥ 0.52
+  for ECDSA signing in `k6/crypto`, used by `vp-verify.js` to mint one fresh
+  presentation per request).
 - Python 3.11 + `pip install -r perf/requirements.txt` (confluent-kafka, trino).
 - Copy `env.example`, fill it in, `source` it. Notes:
   - AI Insight endpoints require a Bearer token since NF-6 (`FACIS_TOKEN`,
@@ -27,6 +30,13 @@ aggregator turns the collected outputs into the QA evidence report.
     log.
   - Kafka uses the cluster mTLS certs (`KAFKA_SSL_*`, same files the ORCE
     pod mounts at /etc/kafka-certs).
+  - `vp-verify.js` needs the W-Stack verifier URL/tenant/group and the test
+    holder material (`VERIFIER_*`, `PERF_VP_HOLDER_JWK`, `PERF_VP_CREDENTIAL`),
+    issued by the local W-Stack issuer. Each iteration creates a presentation
+    request, signs a VP with that request's nonce (the nonce replay cache
+    rejects replays, so a canned VP cannot measure verification), posts it and
+    reads the verified record; the timed leg is the post plus the record read.
+    Run it with `PERF_VUS=50`.
 
 ## Running
 
@@ -38,6 +48,7 @@ k6 run --summary-export evidence/k6-catalogue.json  k6/catalogue.js
 k6 run --summary-export evidence/k6-negotiation.json k6/negotiation.js
 k6 run --summary-export evidence/k6-http-fetch.json k6/http-fetch.js
 k6 run --summary-export evidence/k6-rest-access.json k6/rest-access.js
+k6 run --summary-export evidence/k6-vp-verify.json k6/vp-verify.js
 
 python kafka/throughput.py   --out evidence/kafka-throughput.json
 python trino/query-latency.py --profile jdbc --out evidence/trino-jdbc.json
