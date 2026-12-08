@@ -192,6 +192,22 @@ infrastructure/wstack/local/issuer/deploy.sh      # settings as up.sh
 The types appear in the issuer's metadata within a minute. The guard's `issue.sh` uses it. Offers are
 held in memory: an offer made before the pod restarts can't be redeemed.
 
+### Offers through the credential administration app
+
+`services/credential-admin` (the organisation credential administration app) makes its offers through
+this issuer. Give both the same token file, 32 characters or more, kept outside the repository:
+
+```bash
+openssl rand -hex 32 > ~/.config/facis-credential-admin/issuer-api-token
+ISSUER_API_TOKEN_FILE=~/.config/facis-credential-admin/issuer-api-token infrastructure/wstack/local/issuer/deploy.sh
+```
+
+With the token set, `POST /offers`, `GET /offers` and `GET /offers/<id>` answer only callers that send it
+as a Bearer token, and the issuing page can no longer create offers. `GET /offers/<id>` reports, once the
+wallet has redeemed the offer, the status list entry of the credential (`status: {statusListUri, index}`,
+read from its `status.status_list`), which is what a revocation needs. `deploy.sh` without the setting
+removes the token and brings the open page back.
+
 ### Show it: issue, receive, log in
 
 ```bash

@@ -16,7 +16,11 @@
 //   returns {id, offer, qr, configuration, title}; GET /offers the recent ones and
 //   what became of them; GET / a page that does both (ui.sh opens it on
 //   localhost); GET /api/schema/<type> the SD-JWT VC type metadata; GET /types;
-//   GET /healthz. GET /wallet/issuer-metadata, GET /wallet/oauth-metadata and POST
+//   GET /healthz. GET /offers/<id> one offer, with the status list entry of its
+//   credential once issued ({statusListUri, index}), for revoking it later.
+//   With API_TOKEN set (from a Secret), the offer routes answer only callers that
+//   send it as a Bearer token (the organisation credential administration app),
+//   and the page can no longer issue. GET /wallet/issuer-metadata, GET /wallet/oauth-metadata and POST
 //   /wallet/token, GET /wallet/request/<state>/request-object/request.jwt: the W-Stack's own answers, corrected where strict wallets
 //   refuse them (see strictIssuerMetadata and requestObject below). No authentication: whoever reaches it issues credentials, so it
 //   is only ever port-forwarded.
@@ -39,6 +43,9 @@ const BRIDGE = process.env.BRIDGE_URL || 'http://pre-authorization-bridge-servic
 const VERIFIER = process.env.VERIFIER_URL || 'http://credential-verification-service.ocm-wstack.svc.cluster.local:8080';
 const SIGN = process.env.SIGNER_SIGN_URL || 'http://signer.ocm-wstack.svc.cluster.local:8080/v1/sign';
 const TOPIC = 'facis.local.issuer';
+// trimmed: a token file usually ends with a newline, which the Secret keeps
+const API_TOKEN = String(process.env.API_TOKEN || '').trim();
+if (API_TOKEN && API_TOKEN.length < 32) { console.error('API_TOKEN must have at least 32 characters'); process.exit(2); }
 if (!/^https:\/\/[^/]+$/.test(ORIGIN)) { console.error('ORIGIN must be https://<tenant host>'); process.exit(2); }
 
 const ROLES = { administrator: 'Administrator', data_engineer: 'Data engineer', data_scientist: 'Data scientist', data_analyst: 'Data analyst', operator: 'Operator' };
@@ -179,6 +186,19 @@ async function offer(id, claims) {
     recent.length = Math.min(recent.length, 20);
     return { id: entry.offerId, offer: link, qr: await qrcode.toString(link, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 }) };
 }
+// The status list entry of an issued SD-JWT VC (Token Status List: status.status_list
+// {idx, uri}), read from the issuer-signed part. null when absent or malformed.
+function statusOf(sdjwt) {
+    try {
+        const jwt = String(sdjwt).split('~')[0];
+        const claims = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8'));
+        const s = claims.status && claims.status.status_list;
+        if (!s || !Number.isSafeInteger(s.idx) || s.idx < 0 || typeof s.uri !== 'string') return null;
+        return { statusListUri: s.uri, index: s.idx };
+    } catch (e) {
+        return null;
+    }
+}
 async function issue(req) {
     const p = pending.get(req.Code);
     if (!p) throw new Error('no offer with this code (the issuer restarted?)');
@@ -195,9 +215,10 @@ async function issue(req) {
         throw new Error('signer: HTTP ' + r.status + ' ' + text.slice(0, 200));
     }
     pending.delete(req.Code);
-    Object.assign(p, { state: 'issued', ended: Date.now(), holder: holderOf(req.Holder) });
+    const credential = text.replace(/"/g, '').trim();
+    Object.assign(p, { state: 'issued', ended: Date.now(), holder: holderOf(req.Holder), status: statusOf(credential) });
     console.log('issued: ' + TYPES[p.id].title);
-    return text.replace(/"/g, '').trim();
+    return credential;
 }
 subs.set(TOPIC + '.issue', { handler: async (data, reply) => {
     let req = {};
@@ -328,6 +349,12 @@ function foreign(req) {
     const site = req.headers['sec-fetch-site'];
     return (req.headers.origin !== undefined && req.headers.origin !== 'http://' + host) || (site !== undefined && !['same-origin', 'none'].includes(site));
 }
+function bearerOk(req) {
+    const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || '').trim());
+    const given = Buffer.from(m ? m[1] : '');
+    const want = Buffer.from(API_TOKEN);
+    return given.length === want.length && crypto.timingSafeEqual(given, want);
+}
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
 http.createServer((req, res) => {
     const path = new URL(req.url, 'http://issuer').pathname;
@@ -336,15 +363,20 @@ http.createServer((req, res) => {
     if (wallet) return relay(req, res, wallet);
     const ro = req.method === 'GET' && /^\/wallet\/request\/([A-Za-z0-9._~-]{1,512})\/request-object\/request\.jwt$/.exec(path);
     if (ro) return requestObject(req, res, ro[1]);
-    if (!path.startsWith('/api/schema/') && foreign(req)) return send(res, 403, { error: 'only from the issuing page' });
+    if (API_TOKEN && path.startsWith('/offers') && !bearerOk(req)) return send(res, 401, { error: 'Bearer token required' });
+    if (!path.startsWith('/api/schema/') && !(API_TOKEN && bearerOk(req)) && foreign(req)) return send(res, 403, { error: 'only from the issuing page' });
     if (req.method === 'GET' && Object.prototype.hasOwnProperty.call(FILES, path)) {
         const [file, type] = FILES[path];
         res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
             'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" });
         return res.end(fs.readFileSync(__dirname + '/' + file));
     }
-    if (req.method === 'GET' && path === '/offers') {
-        return send(res, 200, recent.map((e) => ({ id: e.offerId, title: TYPES[e.id].title, state: e.state, created: e.created, ended: e.ended, holder: e.holder, error: e.error, claims: e.claims })));
+    const view = (e) => ({ id: e.offerId, title: TYPES[e.id].title, state: e.state, created: e.created, ended: e.ended, holder: e.holder, error: e.error, claims: e.claims, status: e.status || null });
+    if (req.method === 'GET' && path === '/offers') return send(res, 200, recent.map(view));
+    const one = req.method === 'GET' && /^\/offers\/([0-9a-f-]{36})$/.exec(path);
+    if (one) {
+        const e = recent.find((x) => x.offerId === one[1]);
+        return e ? send(res, 200, view(e)) : send(res, 404, { error: 'no such offer (only the last 20 are kept)' });
     }
     if (req.method === 'GET' && path === '/types') return send(res, 200, Object.keys(TYPES).map((id) => ({ configuration: id, title: TYPES[id].title, vct: vctOf(id), role: TYPES[id].role })));
     const id = path.replace(/^\/api\/schema\//, '');
@@ -366,5 +398,5 @@ http.createServer((req, res) => {
             send(res, 502, { error: e.message });
         }
     });
-}).listen(PORT, () => console.log('local issuer on :' + PORT + ', ' + Object.keys(TYPES).length + ' types for ' + ORIGIN));
+}).listen(PORT, () => console.log('local issuer on :' + PORT + ', ' + Object.keys(TYPES).length + ' types for ' + ORIGIN + (API_TOKEN ? ', offers by API token only' : '')));
 connect();

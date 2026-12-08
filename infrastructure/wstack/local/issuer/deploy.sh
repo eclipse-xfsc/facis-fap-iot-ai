@@ -4,6 +4,9 @@
 # also be run alone on a local W-Stack that is already up. Idempotent.
 # Usage: infrastructure/wstack/local/issuer/deploy.sh
 # Settings: as up.sh (settings.example.env), or WSTACK_CONTEXT and WSTACK_HOST.
+# ISSUER_API_TOKEN_FILE: a file holding the API token (32+ characters) the
+# organisation credential administration app sends; with it, offers are made only
+# through that app. Without it, any existing token Secret is removed.
 set -Eeuo pipefail
 # shellcheck source=../lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib.sh"
@@ -23,6 +26,12 @@ k create configmap local-issuer-env --from-literal=TENANT="${TENANT}" --from-lit
     --from-literal=VERIFIER_URL="http://credential-verification-service.${TENANT_NS}.svc.cluster.local:8080" \
     --from-literal=SIGNER_SIGN_URL="http://signer.${TENANT_NS}.svc.cluster.local:8080/v1/sign" \
     --dry-run=client -o yaml | k apply -f - >/dev/null
+if [[ -n "${ISSUER_API_TOKEN_FILE:-}" ]]; then
+    [[ -r "${ISSUER_API_TOKEN_FILE}" ]] || { echo "FAIL: ISSUER_API_TOKEN_FILE is not readable" >&2; exit 2; }
+    k create secret generic local-issuer-api --from-file=API_TOKEN="${ISSUER_API_TOKEN_FILE}" --dry-run=client -o yaml | k apply -f - >/dev/null
+else
+    k delete secret local-issuer-api --ignore-not-found >/dev/null
+fi
 k apply -f "${here}/manifests.yaml" >/dev/null
 k rollout restart deploy/local-issuer >/dev/null
 k rollout status deploy/local-issuer --timeout="${WSTACK_TIMEOUT}s" >/dev/null
