@@ -57,7 +57,8 @@ jq -n --arg i "${issuer}" --arg o "${orgs}" '{
   trusted_issuers: {($i): {organisations: ($o | split(" ") | map(select(. != "")))}},
   clients: {
     "facis-ai-insight-ui": {allowed_roles: ["administrator", "data_scientist", "data_analyst"]},
-    "facis-local-test": {allowed_roles: ["administrator", "data_engineer", "data_scientist", "data_analyst", "operator"]}}}' \
+    "facis-local-test": {allowed_roles: ["administrator", "data_engineer", "data_scientist", "data_analyst", "operator"]},
+    "facis-keycloak-broker": {allowed_roles: ["administrator", "data_scientist", "data_analyst"]}}}' \
   > "${out}/policy-data/facis/login_config/data.json"
 kubectl --context "${ctx}" get ns "${ns}" >/dev/null 2>&1 || kubectl --context "${ctx}" create ns "${ns}"
 kubectl --context "${ctx}" -n "${ns}" create configmap guard-wstack-ca --from-file=ca.crt="${ca}" --dry-run=client -o yaml \

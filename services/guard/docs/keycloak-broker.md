@@ -204,8 +204,17 @@ about 1 GiB of memory more.
 At level 2 (the W-Stack and walt.id, [the local setup](../local/README.md), Part B) the
 credential is real and its revocation can be timed:
 
-14. Set up level 2 as described there, then with the Keycloak values:
-    `EXTRA_VALUES=services/guard/local/values-keycloak.yaml` for up.sh, then `keycloak-up.sh`.
+14. Set up level 2 as described there, then install the guard with both the level 2 and the
+    Keycloak values, and start Keycloak. The level 2 settings must come from this branch's
+    `level2-config.sh`, which also allows Keycloak's client (it reads `WSTACK_HOST`, `VERIFIER_URL`
+    and `CA_FILE`, as in the local setup):
+    ```bash
+    export KUBE_CONTEXT=kind-facis
+    services/guard/local/wstack/level2-config.sh ~/guard-level2
+    EXTRA_VALUES="$HOME/guard-level2/values.yaml services/guard/local/values-keycloak.yaml" \
+      POLICY_DATA=~/guard-level2/policy-data services/guard/local/up.sh
+    services/guard/local/keycloak-up.sh
+    ```
 15. Issue a data analyst role credential to walt.id and log in to the UI through Keycloak
     (steps 4–6, answering with walt.id instead of `present.sh`). Note the time.
 16. Revoke the credential's status entry (the W-Stack guide, "Show it"), then keep using the UI.
@@ -225,7 +234,8 @@ credential is real and its revocation can be timed:
 | Symptom | Cause, fix |
 |---|---|
 | Keycloak shows "Invalid parameter: redirect_uri" | The UI isn't at `http://localhost:3000/orce/aiInsight/` (use `localhost`) |
-| The guard's page says the client isn't allowed | The guard was installed without `values-keycloak.yaml`: run step 1 again |
+| The UI says "Authentication Failed, NetworkError when attempting to fetch resource" | Nothing answers at `localhost:8181`: Keycloak isn't set up (Setup, steps 1 and 2) or its port-forward stopped (run `keycloak-up.sh` again, it restarts it) |
+| The guard's page says "Application not allowed" | The guard was installed without `values-keycloak.yaml`: run step 1 again. If it was, the login pod still runs with the old client list (charts before this branch didn't restart it): `kubectl -n guard-local rollout restart deploy/guard-login` |
 | Keycloak shows "Unexpected error when authenticating with identity provider" | It can't reach the guard's token endpoint or keys: `kubectl -n guard-local logs deploy/guard-keycloak` names the call. Check `guard-edge` is running |
 | "Invalid token issuer" in Keycloak's log | `GUARD_ISSUER` must be the guard's issuer exactly, with the trailing slash |
 | Keycloak asks for a first or last name | The credential's `name` has a single word, so Keycloak can't fill both. Enter one, or make the last name optional in the realm's user profile |
