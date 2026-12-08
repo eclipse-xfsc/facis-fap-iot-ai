@@ -85,6 +85,13 @@ kubectl delete configmap ai-insight-ui-flows ai-insight-ui-files -n facis
 kubectl delete secret orce-llm-secrets -n facis
 ```
 
+When the Secret comes from an external store, the ExternalSecret is kept in the
+same way and goes on owning the Secret. Deleting it removes the Secret too:
+
+```bash
+kubectl delete externalsecret orce-llm-secrets -n facis
+```
+
 ## Configuration
 
 ### ORCE Reference
@@ -124,6 +131,51 @@ kubectl delete secret orce-llm-secrets -n facis
 | `llmSecret.anthropicApiKey`  | Anthropic API key                              | `""`                 |
 | `llmSecret.customLlmKey`     | Custom / self-hosted LLM key                   | `""`                 |
 | `llmSecret.annotations`      | Extra annotations (e.g. reloader.stakater.com) | `{}`                 |
+
+#### Secrets from an external store
+
+With External Secrets Operator in the cluster (a version that serves the
+`external-secrets.io/v1` API), the chart can render an ExternalSecret in place of the Secret:
+
+```yaml
+llmSecret:
+  create: false
+externalSecrets:
+  enabled: true
+  secretStoreRef: { kind: SecretStore, name: <your store> }
+  llm: { remoteKey: <store key> }
+```
+
+The store key holds the properties `openai-api-key`, `anthropic-api-key` and `custom-llm-key`;
+every property is copied into the Secret `llmSecret.name`. The chart refuses
+`externalSecrets.enabled` while `llmSecret.create` is true, and the `llmSecret.*Key` values are
+then not read. `llmSecret.annotations` and `extraAnnotations` are put on the Secret as before.
+
+- **A change in the store needs an ORCE restart.** The Secret is read again every
+  `refreshInterval`, but ORCE reads the keys at start (or let a reloader do it through
+  `llmSecret.annotations`).
+- **Uninstall keeps the ExternalSecret**, and with it the Secret (see [Uninstall](#uninstall)).
+- **Moving to the store:** the Secret the chart created is kept (it carries the keep policy) and
+  the operator fills it from the store.
+- **Going back to `llmSecret.create: true`:** delete the ExternalSecret before that upgrade
+  (`kubectl delete externalsecret orce-llm-secrets`); its Secret goes with it, and the upgrade
+  creates the Secret from the values. If it is left in place: Helm refuses the upgrade when the
+  operator created the Secret ("exists and cannot be imported"); when the Secret was first created
+  by the chart, the upgrade goes through and the ExternalSecret, kept by policy, goes on
+  overwriting the Secret from the store.
+
+`values-icam.example.yaml`, next to `values.yaml`, is a complete example of this mode.
+
+No secret store is needed to keep the keys out of the values: with `llmSecret.create: false`,
+create the Secret with `kubectl` before installing.
+
+| Parameter                              | Description                                   | Default       |
+|----------------------------------------|-----------------------------------------------|---------------|
+| `externalSecrets.enabled`              | Render the ExternalSecret                     | `false`       |
+| `externalSecrets.secretStoreRef.kind`  | `SecretStore` or `ClusterSecretStore`         | `SecretStore` |
+| `externalSecrets.secretStoreRef.name`  | Name of the store (required when enabled)     | `""`          |
+| `externalSecrets.refreshInterval`      | How often the Secret is read again            | `1h`          |
+| `externalSecrets.llm.remoteKey`        | Store key with the LLM API keys               | `""`          |
 
 ### LLM Model Selection
 

@@ -68,7 +68,8 @@ uiFiles:
 # ---------------------------------------------------------------------------
 llmSecret:
   # -- Whether to create the orce-llm-secrets Secret.
-  #    Set to false if the Secret is managed externally (e.g., External Secrets Operator).
+  #    Set to false if the Secret is managed externally: created beforehand,
+  #    or by an ExternalSecret this chart renders (externalSecrets below).
   create: true
   # -- Secret name (must match what the ORCE deployment env vars reference)
   name: orce-llm-secrets
@@ -82,6 +83,25 @@ llmSecret:
   customLlmKey: ""
   # -- Annotations for the Secret (e.g. for reloader.stakater.com/match: "true")
   annotations: {}
+
+# ---------------------------------------------------------------------------
+# External secrets
+# ---------------------------------------------------------------------------
+# -- ExternalSecrets (External Secrets Operator) for the Secrets this chart
+#    does not render. Off by default.
+externalSecrets:
+  enabled: false
+  # -- The SecretStore or ClusterSecretStore to read from.
+  secretStoreRef:
+    kind: SecretStore
+    name: ""
+  refreshInterval: 1h
+  # -- Store key holding the LLM API keys (properties openai-api-key,
+  #    anthropic-api-key, custom-llm-key), for the Secret llmSecret.name.
+  #    Needs llmSecret.create=false; the llmSecret.*Key values are then not
+  #    read. The ExternalSecret is kept on uninstall, like the Secret.
+  llm:
+    remoteKey: ""
 
 # ---------------------------------------------------------------------------
 # LLM Model Selection

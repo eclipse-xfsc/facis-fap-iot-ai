@@ -321,6 +321,9 @@ The ORCE flow tabs read these variables when processing requests.
 | `llmSecret.anthropicApiKey` | string | `""` | Anthropic API key |
 | `llmSecret.customLlmKey` | string | `""` | Custom LLM API key (optional) |
 | `llmSecret.annotations` | object | `{}` | Secret annotations |
+| `externalSecrets.enabled` | bool | `false` | Render an ExternalSecret for the LLM secrets (needs `llmSecret.create=false`) |
+| `externalSecrets.secretStoreRef.kind` / `.name` | string | `SecretStore` / `""` | The store to read from |
+| `externalSecrets.llm.remoteKey` | string | `""` | Store key holding the LLM API keys |
 
 ### 4.5 LLM Models
 
