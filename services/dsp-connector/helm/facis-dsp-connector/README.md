@@ -198,6 +198,8 @@ Switching a release between the two modes:
   operator creates it again within seconds with its own labels. Running pods keep their values; a
   pod started in between waits for the Secret.
 
+`values-icam.example.yaml`, next to `values.yaml`, is a complete example of this mode.
+
 No secret store is needed to keep secrets out of the values: with `dsp.renderSecret: false` and
 `dedicatedOrce.renderAdminSecret: false`, create both Secrets with `kubectl` before installing.
 

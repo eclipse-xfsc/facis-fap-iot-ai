@@ -1,0 +1,30 @@
+# =============================================================================
+# Example values: take this chart's Secrets from an external secret store
+# (External Secrets Operator), for a deployment of the identity and access
+# integration. Copy this file next to your own values and replace the store
+# name and the store keys; they are examples, not the keys of a real store.
+#
+# The store is assumed to be a ClusterSecretStore named openbao, as
+# infrastructure/secrets/chart can create (secretStore.create); that store must
+# allow this chart's namespace (its secretStore.namespaces). Each store key
+# holds the properties listed below, which become the keys of the Secret.
+#
+# Only the secret handling is here; the chart's other values (addresses,
+# clients, settings) come from your own values file.
+# =============================================================================
+
+externalSecrets:
+  enabled: true
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: openbao
+  # properties: system-secret, dsn (the dsn carries the database password, see
+  # the chart README for its form)
+  hydra:
+    remoteKey: facis/guard/hydra
+  # property: password
+  postgres:
+    remoteKey: facis/guard/postgres
+  # property: admin-token
+  loginProvider:
+    remoteKey: facis/guard/login

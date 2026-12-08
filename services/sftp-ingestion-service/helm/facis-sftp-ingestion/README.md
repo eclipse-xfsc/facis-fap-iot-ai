@@ -128,6 +128,8 @@ Switching a release between the two modes:
   operator creates it again within seconds with its own labels. Running pods keep their values; a
   pod started in between waits for the Secret.
 
+`values-icam.example.yaml`, next to `values.yaml`, is a complete example of this mode.
+
 ## ORCE Admin API token
 
 The post-install Job needs a Bearer token in `facis-orce-admin` (key

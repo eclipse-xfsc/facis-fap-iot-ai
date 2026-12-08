@@ -1,0 +1,33 @@
+# =============================================================================
+# Example values: take this chart's Secrets from an external secret store
+# (External Secrets Operator), for a deployment of the identity and access
+# integration. Copy this file next to your own values and replace the store
+# name and the store keys; they are examples, not the keys of a real store.
+#
+# The store is assumed to be a ClusterSecretStore named openbao, as
+# infrastructure/secrets/chart can create (secretStore.create); that store must
+# allow this chart's namespace (its secretStore.namespaces). Each store key
+# holds the properties listed below, which become the keys of the Secret.
+#
+# Only the secret handling is here; the chart's other values (addresses,
+# clients, settings) come from your own values file.
+# =============================================================================
+
+sftp:
+  renderSecret: false
+
+orcePodEnv:
+  renderSecret: false
+
+externalSecrets:
+  enabled: true
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: openbao
+  # property: sftp_password
+  credentials:
+    remoteKey: facis/sftp-ingestion/credentials
+  # properties: every SFTP_*, INGEST_* and SFTP_KAFKA_BROKERS setting of the
+  # shared ORCE pod; the plain settings too (chart README)
+  orcePodEnv:
+    remoteKey: facis/sftp-ingestion/orce-env

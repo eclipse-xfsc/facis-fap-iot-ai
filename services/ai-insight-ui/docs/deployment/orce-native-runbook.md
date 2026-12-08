@@ -217,6 +217,10 @@ kubectl patch secret facis-ai-insight-secrets -n orce --type=merge \
 kubectl rollout restart deployment/orce -n orce
 ```
 
+Where the Secret comes from a secret store (`infrastructure/secrets/`), change the key in the store
+instead: External Secrets Operator puts the store's value back over a `kubectl patch`. Then restart
+ORCE as above.
+
 ---
 
 ## 7. Smoke tests

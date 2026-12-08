@@ -168,6 +168,8 @@ then not read. `llmSecret.annotations` and `extraAnnotations` are put on the Sec
   the kept ExternalSecret stays and goes on writing the store's keys (Helm 4), or the rollback
   fails (Helm 3).
 
+`values-icam.example.yaml`, next to `values.yaml`, is a complete example of this mode.
+
 No secret store is needed to keep the keys out of the values: with `llmSecret.create: false`,
 create the Secret with `kubectl` before installing.
 

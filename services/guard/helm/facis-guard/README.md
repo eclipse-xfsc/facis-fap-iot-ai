@@ -69,5 +69,7 @@ empty keeps today's behaviour for that part; at least one entry needs a key.
   Secret with the name … found") and leaves everything as it was.
 - **Uninstall** removes the ExternalSecrets and their Secrets.
 
+`values-icam.example.yaml`, next to `values.yaml`, is a complete example of this mode.
+
 No secret store is needed to keep secrets out of the values: create the Secrets with `kubectl`
 before installing and name them in `existingSecrets`.
