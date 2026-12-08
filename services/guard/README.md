@@ -87,6 +87,14 @@ cluster, and network policies restrict who reaches them.
 Attempts and lockouts are held in the login provider's memory: one replica, and a restart ends
 the logins in progress.
 
+**Login provider pod stuck in `CreateContainerConfigError`** with the secrets from a store: the
+`loginProvider` store key has no `admin-token` property: the pod's events say `couldn't find key
+admin-token` (`kubectl describe pod -n <ns> -l app.kubernetes.io/component=login-provider`). In
+that mode the token is required (with values or `existingSecrets` it is optional). Add the property
+to the store key, then make the operator read it now instead of at the next refresh:
+`kubectl annotate externalsecret <release>-login -n <ns> force-sync=$(date +%s) --overwrite`
+(the ExternalSecret reports `SecretSynced` either way: a missing property is not an error for it).
+
 ## Change the login provider
 
 The login provider's code lives in `orce/src/`, one file per function node (`<node id>.js`);

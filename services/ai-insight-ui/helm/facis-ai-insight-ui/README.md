@@ -157,12 +157,16 @@ then not read. `llmSecret.annotations` and `extraAnnotations` are put on the Sec
 - **Uninstall keeps the ExternalSecret**, and with it the Secret (see [Uninstall](#uninstall)).
 - **Moving to the store:** the Secret the chart created is kept (it carries the keep policy) and
   the operator fills it from the store.
-- **Going back to `llmSecret.create: true`:** delete the ExternalSecret before that upgrade
-  (`kubectl delete externalsecret orce-llm-secrets`); its Secret goes with it, and the upgrade
-  creates the Secret from the values. If it is left in place: Helm refuses the upgrade when the
+- **Going back to `llmSecret.create: true`:** delete the ExternalSecret before that upgrade and
+  wait for its Secret to go (`kubectl delete externalsecret orce-llm-secrets --wait`, then
+  `kubectl wait --for=delete secret/orce-llm-secrets --timeout=60s`); then upgrade with
+  `externalSecrets.enabled: false` and `llmSecret.create: true`, which creates the Secret from the
+  values. If it is left in place: Helm refuses the upgrade when the
   operator created the Secret ("exists and cannot be imported"); when the Secret was first created
   by the chart, the upgrade goes through and the ExternalSecret, kept by policy, goes on
-  overwriting the Secret from the store.
+  overwriting the Secret from the store. A `helm rollback` across the switch does not help either:
+  the kept ExternalSecret stays and goes on writing the store's keys (Helm 4), or the rollback
+  fails (Helm 3).
 
 No secret store is needed to keep the keys out of the values: with `llmSecret.create: false`,
 create the Secret with `kubectl` before installing.

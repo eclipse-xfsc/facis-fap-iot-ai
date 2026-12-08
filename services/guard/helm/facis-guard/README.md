@@ -55,12 +55,18 @@ empty keeps today's behaviour for that part; at least one entry needs a key.
 - **Moving to the store:** on the upgrade Helm deletes the Secret it rendered and the operator
   creates it again within seconds. Running pods are not affected; a pod started in between waits
   for the Secret.
-- **Going back to Secrets from the values:** the operator owns the Secrets it created, and Helm
-  refuses the upgrade while they exist ("exists and cannot be imported"). Delete the
-  ExternalSecrets first (their Secrets go with them; running pods keep their values), then
-  upgrade. Do not use `helm rollback` to a revision from before the store for this: it removes the
-  ExternalSecrets, and their Secrets with them, and leaves the release without Secrets until the
-  next `helm upgrade`.
+- **Going back to Secrets from the values:** the operator owns the Secrets it created and gives
+  them its own labels, not Helm's, so Helm refuses the upgrade while they exist ("exists and cannot
+  be imported"). Delete the ExternalSecrets first and wait for their Secrets to go (running pods
+  keep their values), then upgrade with `externalSecrets.enabled: false` (or the entries' `remoteKey` emptied):
+  ```bash
+  kubectl delete externalsecret <name> -n <ns> --wait
+  kubectl wait --for=delete secret/<name> -n <ns> --timeout=60s
+  ```
+  Do not use `helm rollback` to a revision from before the store for this: with Helm 4 the
+  rollback reports success but removes the ExternalSecrets, and their Secrets with them, and
+  leaves the release without Secrets until the next `helm upgrade`; with Helm 3 it fails ("no
+  Secret with the name … found") and leaves everything as it was.
 - **Uninstall** removes the ExternalSecrets and their Secrets.
 
 No secret store is needed to keep secrets out of the values: create the Secrets with `kubectl`
