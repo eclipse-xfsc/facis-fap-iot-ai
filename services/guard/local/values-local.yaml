@@ -19,6 +19,20 @@ clients:
     name: Local test client
     redirectUris: [http://localhost:8444/callback]
     audience: [facis-ai-insight]
+  # the dashboard and NiFi clients, registered so the login provider accepts
+  # them in local tests (their OIDC config lives in infrastructure/stackable/
+  # and services/simulation/k8s/nifi/); the shared local callback stands in
+  # for their real redirect URIs
+  - clientId: facis-superset
+    name: Dashboard (Superset, local)
+    redirectUris: [http://localhost:8444/callback]
+    postLogoutRedirectUris: [http://localhost:8444/callback]
+    audience: [facis-superset]
+  - clientId: facis-nifi
+    name: NiFi (local)
+    redirectUris: [http://localhost:8444/callback]
+    postLogoutRedirectUris: [http://localhost:8444/callback]
+    audience: [facis-nifi]
 loginProvider:
   verifier:
     url: http://guard-stub-verifier:8080
