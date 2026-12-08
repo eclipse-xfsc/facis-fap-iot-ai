@@ -94,7 +94,8 @@ test("anomaly flow calls the shared policy gate, which holds the rate-limit cont
     const sw = flow.find((n) => n.id === call.wires[0][0]);
     assert.equal(sw.type, "switch");
     assert.equal(sw.property, "statusCode");
-    assert.deepEqual(sw.rules, [{ t: "gte", v: "400", vt: "num" }]);
+    assert.deepEqual(sw.rules, [{ t: "gte", v: "400", vt: "num" }, { t: "else" }], "rule + otherwise, so allowed requests continue");
+    assert.equal(sw.checkall, "false");
     assert.ok(flow.find((n) => n.id === "fn_declare_lakehouse_reads_anomaly"), "missing lakehouse reads declaration");
 
     const policyFlow = readJson(path.join("flows", "ai-insight-policy.json"));
@@ -288,7 +289,8 @@ test("latest and outputs flows call the shared role gate", () => {
         const sw = flow.find((n) => n.id === call.wires[0][0]);
         assert.equal(sw && sw.type, "switch", "routed by a statusCode switch");
         assert.equal(sw.property, "statusCode");
-        assert.deepEqual(sw.rules, [{ t: "gte", v: "400", vt: "num" }]);
+        assert.deepEqual(sw.rules, [{ t: "gte", v: "400", vt: "num" }, { t: "else" }], "rule + otherwise, so allowed requests continue");
+    assert.equal(sw.checkall, "false");
     }
 
     const roleFlow = readJson(path.join("flows", "ai-insight-role-gate.json"));

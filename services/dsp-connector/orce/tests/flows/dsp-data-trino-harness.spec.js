@@ -157,6 +157,7 @@ function stubOpaAndTrino(opaResult, trinoReply, captured) {
             let body = '';
             req.on('data', (c) => { body += c; });
             req.on('end', () => {
+                captured.opaPath = req.url;
                 captured.opaInput = JSON.parse(body).input;
                 res.end(JSON.stringify({ result: opaResult }));
             });
@@ -328,7 +329,7 @@ test('policy: OPA answers non-JSON -> 503 policy_engine_unavailable, Trino is ne
 
 const CONTRACTS_PATH = require('path').join(__dirname, '..', '..', 'config', 'contracts.json');
 const NEGOTIATIONS = {
-    'neg-1': { id: 'neg-1', state: 'FINALIZED', agreementId: 'agr-1', offerId: 'offer:facis:net-grid-hourly:read' }
+    'neg-1': { id: 'neg-1', state: 'FINALIZED', agreementId: 'agr-1', offerId: 'offer:facis:net-grid-hourly:read', counterparty: 'did:web:consumer.example.org' }
 };
 const CATALOGUE = [{
     id: 'dataset:facis:net-grid-hourly',
@@ -352,7 +353,11 @@ test('agreement: known agreement -> facis.contract.enforce called, window clampe
             msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-1', from: '2026-01-01T00:00:00Z', to: '2027-01-01T00:00:00Z' }) }
         });
         assert.equal(r.sent[0].statusCode, 200);
+        assert.ok(captured.opaPath.endsWith('/v1/data/facis/contract/enforce_org'), captured.opaPath);
         assert.equal(captured.opaInput.contract_type, 'urn:facis:contract:net-grid-hourly:analytics-h1-2026');
+        assert.equal(captured.opaInput.dataset, 'dataset:facis:net-grid-hourly');
+        assert.equal(captured.opaInput.org_did, 'did:web:consumer.example.org');
+        assert.equal(captured.opaInput.roles, undefined, 'no person roles sent on the org path');
         // window clamped to the contract's date_to (2026-07-01)
         assert.ok(captured.sql.includes("hour BETWEEN TIMESTAMP '2026-01-01 00:00:00' AND TIMESTAMP '2026-07-01 00:00:00'"), captured.sql);
     } finally {
@@ -377,6 +382,33 @@ test('agreement: unknown agreementId -> 403 agreement_not_found, OPA and Trino n
         assert.equal(r.sent[0].statusCode, 403);
         assert.equal(r.sent[0].payload['dspace:code'], 'agreement_not_found');
         assert.equal(hits, 0);
+    } finally {
+        server.close();
+    }
+});
+
+test('agreement without contract template -> finalized agreement alone authorizes, OPA not called', async () => {
+    const captured = {};
+    let opaHits = 0;
+    const server = http.createServer((req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url.startsWith('/v1/data/')) { opaHits++; res.end(JSON.stringify({ result: { allow: false } })); return; }
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () => { captured.sql = body; res.end(JSON.stringify({ columns: [{ name: 'hour' }], data: [] })); });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const negs = { 'neg-2': { id: 'neg-2', state: 'FINALIZED', agreementId: 'agr-2', offerId: 'offer:facis:energy-balance-hourly:read', counterparty: 'did:web:consumer.example.org' } };
+        const cat = [{ id: 'dataset:facis:energy-balance-hourly', offers: [{ id: 'offer:facis:energy-balance-hourly:read' }] }];
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, DSP_CONTRACTS_PATH: CONTRACTS_PATH },
+            globalCtx: new Map([['negotiations', negs], ['dspCatalogue', cat]]),
+            msg: { _dspDataWindow: baseWindow({ assetId: 'dataset:facis:energy-balance-hourly', schema: 'gold', table: 'energy_balance_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-2', from: '2026-04-01T00:00:00Z', to: '2026-04-02T00:00:00Z' }) }
+        });
+        assert.equal(r.sent[0].statusCode, 200);
+        assert.equal(opaHits, 0, 'no person-role gate on the DSP path');
+        assert.ok(captured.sql.includes("hour BETWEEN TIMESTAMP '2026-04-01 00:00:00' AND TIMESTAMP '2026-04-02 00:00:00'"), captured.sql);
     } finally {
         server.close();
     }

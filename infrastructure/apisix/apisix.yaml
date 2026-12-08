@@ -255,9 +255,12 @@ spec:
         - { port: 53, protocol: UDP }
         - { port: 53, protocol: TCP }
     - to:
+        # external OIDC issuer (e.g. identity.facis.cloud Keycloak realm).
+        # DEPLOY-TIME: narrow this ipBlock to the issuer's address/CIDR; the
+        # guard issuer is covered by the guard-namespace rule above instead.
         - ipBlock: { cidr: 0.0.0.0/0 }
       ports:
-        - { port: 443 }    # external OIDC issuer, e.g. identity.facis.cloud (Keycloak realm)
+        - { port: 443 }
     # In-cluster OIDC issuer (the guard, PR #27): allow egress to the
     # namespace where the guard is deployed and to its HTTP port. Adjust the
     # namespace label and port to the deploy-time `discovery` value above.

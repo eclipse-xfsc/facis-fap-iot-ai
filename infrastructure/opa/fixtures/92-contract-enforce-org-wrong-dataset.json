@@ -1,0 +1,6 @@
+{
+  "name": "92-contract-enforce-org-wrong-dataset",
+  "query": "facis/contract/enforce_org",
+  "input": {"contract_type": "urn:facis:contract:net-grid-hourly:analytics-h1-2026", "dataset": "dataset:facis:energy-balance-hourly"},
+  "expect": "deny"
+}

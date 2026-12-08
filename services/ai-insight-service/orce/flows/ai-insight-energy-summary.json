@@ -538,9 +538,12 @@
         "t": "gte",
         "v": "400",
         "vt": "num"
+      },
+      {
+        "t": "else"
       }
     ],
-    "checkall": "true",
+    "checkall": "false",
     "repair": false,
     "outputs": 2,
     "wires": [
@@ -564,9 +567,12 @@
         "t": "gte",
         "v": "400",
         "vt": "num"
+      },
+      {
+        "t": "else"
       }
     ],
-    "checkall": "true",
+    "checkall": "false",
     "repair": false,
     "outputs": 2,
     "wires": [

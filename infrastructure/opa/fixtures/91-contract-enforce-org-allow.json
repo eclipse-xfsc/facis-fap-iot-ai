@@ -1,0 +1,6 @@
+{
+  "name": "91-contract-enforce-org-allow",
+  "query": "facis/contract/enforce_org",
+  "input": {"contract_type": "urn:facis:contract:net-grid-hourly:analytics-h1-2026", "org_did": "did:web:org-a.local.test", "dataset": "dataset:facis:net-grid-hourly"},
+  "expect": "allow"
+}
