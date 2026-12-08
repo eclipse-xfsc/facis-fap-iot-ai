@@ -1,29 +1,36 @@
 // QA test NFR-ICAM-02: VP verification p95 < 500 ms at 50 concurrent requests.
-// Target: the OCM W-Stack credential verifier used by the guard login and the
-// DSP negotiation gate.
+// Target: the OCM W-Stack credential verifier (cvs-1.3 API) used by the guard
+// login and the DSP negotiation gate.
 //
-// Per iteration: create a presentation request (fresh nonce), sign an OID4VP
-// presentation with the test holder key, direct_post it, then read the stored
-// record and check it came back verified. The nonce replay cache makes every
-// VP single-use, so each iteration must mint a fresh presentation: a replayed
-// VP is rejected by design and would not measure verification.
-//
-// The timed leg (custom metric vp_verify_ms) is the direct_post plus the
-// record read, i.e. what the verifier charges for one verification.
+// Per iteration (same flow as services/guard/local/test-wallet.js present):
+//   1. POST create a presentation request on the verifier's internal API
+//      (fresh nonce per request; the nonce replay cache rejects replays, so a
+//      canned VP cannot measure verification),
+//   2. GET the request object (internal API), read nonce/client_id/DCQL/response_uri,
+//   3. mint the OID4VP presentation: the SD-JWT credential plus a key-binding
+//      JWT (ES256, holder key) carrying this request's nonce and audience,
+//   4. POST it form-encoded to response_uri (the public verifier route),
+//   5. GET the stored record on the internal API and check it is verified.
+// The timed leg (custom metric vp_verify_ms) is steps 4+5: what the verifier
+// charges for one verification.
 //
 // Requires k6 >= 0.52 (ECDSA signing in k6/crypto) and the env vars documented
-// in perf/env.example (VERIFIER_*, PERF_VP_*).
+// in perf/env.example (VERIFIER_* internal API, PERF_VP_* holder material,
+// PERF_PUBLIC_ORIGIN to rewrite response_uri when needed, PERF_TLS_INSECURE
+// for local CAs).
 import http from 'k6/http';
 import crypto from 'k6/crypto';
 import { check } from 'k6';
 import { Trend } from 'k6/metrics';
 
-const VERIFIER = __ENV.VERIFIER_BASE_URL;
-const TENANT = __ENV.VERIFIER_TENANT || 'fap';
+const VERIFIER = __ENV.VERIFIER_BASE_URL;               // internal CVS API, e.g. http://127.0.0.1:28083
+const TENANT = __ENV.VERIFIER_TENANT || 'connector';
 const GROUP = __ENV.VERIFIER_GROUP || 'default';
 const PERMISSION_SET = __ENV.PERF_PERMISSION_SET || 'facis-login';
+const PUBLIC_ORIGIN = (__ENV.PERF_PUBLIC_ORIGIN || '').replace(/\/+$/, ''); // rewrite host for response_uri
+const TLS_INSECURE = __ENV.PERF_TLS_INSECURE === '1';
 const HOLDER_JWK = JSON.parse(__ENV.PERF_VP_HOLDER_JWK || '{}'); // private JWK, P-256
-const CREDENTIAL = __ENV.PERF_VP_CREDENTIAL || ''; // SD-JWT VC issued to the test holder
+const CREDENTIAL = __ENV.PERF_VP_CREDENTIAL || '';               // SD-JWT VC issued to the test holder
 
 const vpVerifyMs = new Trend('vp_verify_ms', true);
 
@@ -32,25 +39,31 @@ export const options = {
     duration: __ENV.PERF_DURATION || '60s',
     thresholds: {
         vp_verify_ms: ['p(95)<500'],
-        http_req_duration: ['p(95)<500'],
         checks: ['rate>0.99'],
     },
+    insecureSkipTLSVerify: TLS_INSECURE,
 };
 
-const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)))
-    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64u = (s) => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const sha256b64u = (s) => b64u(crypto.hash('sha256', s, 'binary'));
 
-// ES256 (P-256, IEEE P1363 signature encoding) JWT signer for the holder key.
 function signES256(jwk, header, payload) {
     const input = b64u(JSON.stringify(header)) + '.' + b64u(JSON.stringify(payload));
     const key = crypto.createPrivateKey({ key: jwk, format: 'jwk' });
     const sig = crypto.sign('sha256', input, { key, dsaEncoding: 'ieee-p1363' });
-    return input + '.' + b64u(sig);
+    return input + '.' + b64u(String.fromCharCode(...new Uint8Array(sig)));
 }
 
 function publicJwk(jwk) {
     const { d, ...pub } = jwk;
     return pub;
+}
+
+const holderDid = 'did:jwk:' + b64u(JSON.stringify(publicJwk(HOLDER_JWK)));
+
+function rewrite(url) {
+    if (!PUBLIC_ORIGIN) return url;
+    return url.replace(/^https?:\/\/[^/]+/, PUBLIC_ORIGIN);
 }
 
 export default function () {
@@ -69,53 +82,34 @@ export default function () {
     );
     if (!check(create, { 'create 200/201': (r) => r.status === 200 || r.status === 201 })) return;
     const state = create.json('presentationId');
-    const requestId = create.json('requestId');
 
-    // 2. fetch the request object: carries the nonce, the verifier client id
-    //    and the DCQL query the presentation is checked against
+    // 2. fetch the request object on the internal API
     const reqObj = http.get(
         `${VERIFIER}/v1/tenants/${TENANT}/presentation/proof/${state}/request-object/request.jwt`,
         { headers: { accept: 'application/oauth-authz-req+jwt, application/jwt', 'x-tenantId': TENANT, 'x-groupid': GROUP } },
     );
     if (!check(reqObj, { 'request object 200': (r) => r.status === 200 })) return;
-    const parts = String(reqObj.body).trim().split('.');
-    const ro = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+    const ro = JSON.parse(atob(String(reqObj.body).trim().split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    const query = (ro.dcql_query && ro.dcql_query.credentials || [])[0];
+    if (!query) return;
 
-    // 3. mint the VP for THIS request: fresh nonce, correct audience, holder
-    //    binding over exactly the presented credential
+    // 3. mint the VP for THIS request (DCQL response shape, as the test wallet does)
     const now = Math.floor(Date.now() / 1000);
+    const presented = CREDENTIAL.endsWith('~') ? CREDENTIAL : CREDENTIAL + '~';
     const kb = signES256(HOLDER_JWK, { typ: 'kb+jwt', alg: 'ES256' }, {
         nonce: ro.nonce,
         aud: ro.client_id,
         iat: now,
+        sd_hash: sha256b64u(presented),
     });
-    const vpToken = {
-        '@context': ['https://www.w3.org/ns/did/v1'],
-        type: 'VerifiablePresentation',
-        verifiableCredential: [CREDENTIAL],
-        proof: {
-            type: 'DataIntegrityProof',
-            cryptosuite: 'ecdsa-sd-2023',
-            proofPurpose: 'authentication',
-            verificationMethod: 'did:jwk:' + b64u(JSON.stringify(publicJwk(HOLDER_JWK))),
-            proofValue: kb,
-        },
-    };
-    const vpJwt = signES256(HOLDER_JWK, { typ: 'VP+JWT', alg: 'ES256' }, {
-        iss: 'did:jwk:' + b64u(JSON.stringify(publicJwk(HOLDER_JWK))),
-        aud: ro.client_id,
-        iat: now,
-        nonce: ro.nonce,
-        vp: vpToken,
-    });
+    const vpToken = JSON.stringify({ [query.id]: [presented + kb] });
 
-    // 4. the measured leg: direct_post the presentation, then read the record
+    // 4+5. the measured leg: post the presentation, then read the verified record
     const t0 = Date.now();
-    const post = http.post(
-        `${VERIFIER}/v1/tenants/${TENANT}/internal/presentations/${state}`,
-        JSON.stringify({ vp_token: vpJwt, state: state, requestId: requestId }),
-        { headers: h, tags: { leg: 'vp-post' } },
-    );
+    const post = http.post(rewrite(ro.response_uri), `vp_token=${encodeURIComponent(vpToken)}&state=${encodeURIComponent(ro.state || '')}`, {
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        tags: { leg: 'vp-post' },
+    });
     const record = http.get(
         `${VERIFIER}/v1/tenants/${TENANT}/internal/presentations/${state}`,
         { headers: h, tags: { leg: 'vp-record' } },
