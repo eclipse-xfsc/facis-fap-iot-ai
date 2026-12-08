@@ -63,5 +63,7 @@ empty keeps today's behaviour for that part; at least one entry needs a key.
   next `helm upgrade`.
 - **Uninstall** removes the ExternalSecrets and their Secrets.
 
+`values-icam.example.yaml`, next to `values.yaml`, is a complete example of this mode.
+
 No secret store is needed to keep secrets out of the values: create the Secrets with `kubectl`
 before installing and name them in `existingSecrets`.

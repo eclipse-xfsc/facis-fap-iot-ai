@@ -171,6 +171,8 @@ The dedicated ORCE's admin token has its own Secret, `<fullname>-orce-admin` (ke
 `dedicatedOrce.renderAdminSecret: false` the chart doesn't render it: create it before installing, or
 set `externalSecrets.orceAdmin.remoteKey` to a store key with the property `token`.
 
+`values-icam.example.yaml`, next to `values.yaml`, is a complete example of this mode.
+
 No secret store is needed to keep secrets out of the values: with `dsp.renderSecret: false` and
 `dedicatedOrce.renderAdminSecret: false`, create both Secrets with `kubectl` before installing.
 

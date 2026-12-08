@@ -104,6 +104,8 @@ Each ExternalSecret copies all the properties of its store key into its Secret. 
 environment also holds plain settings (host, paths, topics): with `orcePodEnv.renderSecret: false`
 the store key must hold them too, and the matching values are not read.
 
+`values-icam.example.yaml`, next to `values.yaml`, is a complete example of this mode.
+
 ## ORCE Admin API token
 
 The post-install Job needs a Bearer token in `facis-orce-admin` (key

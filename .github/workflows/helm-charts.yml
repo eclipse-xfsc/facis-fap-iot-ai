@@ -6,12 +6,16 @@ on:
     paths:
       - "services/*/helm/**"
       - "ops/helm/**"
+      - "infrastructure/*/chart/**"
+      - "infrastructure/*/values-*.yaml"
       - ".github/workflows/helm-charts.yml"
   pull_request:
     branches: [main]
     paths:
       - "services/*/helm/**"
       - "ops/helm/**"
+      - "infrastructure/*/chart/**"
+      - "infrastructure/*/values-*.yaml"
       - ".github/workflows/helm-charts.yml"
 
 permissions:

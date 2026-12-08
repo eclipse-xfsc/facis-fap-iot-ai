@@ -164,6 +164,8 @@ then not read. `llmSecret.annotations` and `extraAnnotations` are put on the Sec
   by the chart, the upgrade goes through and the ExternalSecret, kept by policy, goes on
   overwriting the Secret from the store.
 
+`values-icam.example.yaml`, next to `values.yaml`, is a complete example of this mode.
+
 No secret store is needed to keep the keys out of the values: with `llmSecret.create: false`,
 create the Secret with `kubectl` before installing.
 

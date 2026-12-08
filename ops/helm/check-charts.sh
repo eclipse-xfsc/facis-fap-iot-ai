@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
-# check-charts.sh — the Helm charts under services/*/helm lint and render, with
-# their defaults and with their secrets taken from an external store.
+# check-charts.sh — the Helm charts of the repository (services/*/helm/* and
+# infrastructure/*/chart) lint and render; those that can take their secrets
+# from an external store also do in that mode.
 #
 # For each chart:
 #   1. helm lint and helm template with the default values (plus the values a
-#      chart requires, set here to placeholders);
+#      chart requires, set here to placeholders), or with its example values
+#      where the chart refuses to render without them;
 #   2. where the chart can render ExternalSecrets: helm lint and helm template
 #      in that mode, then for each expected one: it is rendered, it targets the
 #      Secret of the same name, the chart renders no Secret of that name next
 #      to it, and (where the chart has the workload) a workload reads it;
 #   3. the setups the chart must refuse are refused, with the expected message;
 #   4. the chart still renders when the externalSecrets block is absent, as
-#      after `helm upgrade --reuse-values` from an older release.
+#      after `helm upgrade --reuse-values` from an older release;
+#   5. the chart's values-icam.example.yaml, where it has one, renders and takes
+#      every Secret from the store.
 #
-# A chart found under services/*/helm that has no section below fails the run.
+# A chart found under services/*/helm or infrastructure/*/chart that has no
+# section below fails the run.
 #
 # Usage: ops/helm/check-charts.sh        (from anywhere; needs helm)
 # Exit status: 0 if every check holds, 1 otherwise.
@@ -58,6 +63,37 @@ objects() {
   ' "$1"
 }
 
+# es_refs FILE -> one line per ExternalSecret: NAMESPACE/NAME STOREKIND/STORENAME
+es_refs() {
+  awk '
+    function unquote(s) { gsub(/^["\047]|["\047]$/, "", s); return s }
+    function flush() { if (kind == "ExternalSecret") print ns "/" name, skind "/" sname }
+    /^---/ { flush(); kind = name = ns = skind = sname = ""; section = sub2 = ""; next }
+    /^[A-Za-z]/ { section = $1; sub2 = "" }
+    /^kind:/ { kind = unquote($2) }
+    /^  [A-Za-z]/ { sub2 = $1 }
+    section == "metadata:" && /^  name:/ { name = unquote($2) }
+    section == "metadata:" && /^  namespace:/ { ns = unquote($2) }
+    section == "spec:" && sub2 == "secretStoreRef:" && /^    kind:/ { skind = unquote($2) }
+    section == "spec:" && sub2 == "secretStoreRef:" && /^    name:/ { sname = unquote($2) }
+    END { flush() }
+  ' "$1"
+}
+
+# all_from STORE LABEL -> every ExternalSecret of the render reads from STORE (KIND/NAME)
+all_from() {
+  local store="$1" label="$2" n wrong
+  n="$(es_refs "${tmp}/${label}.yaml" | wc -l | tr -d ' ')"
+  wrong="$(es_refs "${tmp}/${label}.yaml" | awk -v s="${store}" '$2 != s { print $1 " reads " $2 }' | head -n 3 | tr '\n' ' ')"
+  if [ "${n}" = "0" ]; then
+    fail "${label}: no ExternalSecret to check the store of"
+  elif [ -n "${wrong}" ]; then
+    fail "${label}: not every ExternalSecret reads ${store}: ${wrong}"
+  else
+    ok "${label}: all ${n} ExternalSecrets read ${store}"
+  fi
+}
+
 # chart NAME PATH -> starts the section of a chart
 chart() {
   name="$1"; path="$2"
@@ -72,6 +108,7 @@ render() {
     ok "${label}: renders"
   else
     fail "${label}: does not render: $(why "${tmp}/${label}.err")"
+    rm -f "${tmp}/${label}.yaml"
     return 1
   fi
 }
@@ -171,6 +208,9 @@ render guard-store "${guard[@]}" "${guard_store[@]}" \
   && read_by_workload guard-store check-facis-guard-hydra check-facis-guard-postgres check-facis-guard-login
 render guard-store-hydra-only "${guard[@]}" "${guard_secrets[@]}" "${store[@]}" --set externalSecrets.hydra.remoteKey=guard/hydra \
   && from_store guard-store-hydra-only check-facis-guard-hydra
+render guard-example "${guard[@]}" -f "${root}/${path}/values-icam.example.yaml" \
+  && from_store guard-example check-facis-guard-hydra check-facis-guard-postgres check-facis-guard-login
+[ -f "${tmp}/guard-example.yaml" ] && all_from ClusterSecretStore/openbao guard-example
 refused guard-store-no-name "externalSecrets.secretStoreRef.name is required" \
   "${guard[@]}" "${guard_secrets[@]}" --set externalSecrets.enabled=true --set externalSecrets.hydra.remoteKey=guard/hydra
 refused guard-store-no-key "externalSecrets.enabled needs a remoteKey" \
@@ -192,6 +232,9 @@ render ai-insight-ui-no-block "${no_block[@]}"
 lint   ai-insight-ui-store "${ui_store[@]}"
 render ai-insight-ui-store "${ui_store[@]}" \
   && from_store ai-insight-ui-store orce-llm-secrets
+render ai-insight-ui-example -f "${root}/${path}/values-icam.example.yaml" \
+  && from_store ai-insight-ui-example orce-llm-secrets
+[ -f "${tmp}/ai-insight-ui-example.yaml" ] && all_from ClusterSecretStore/openbao ai-insight-ui-example
 refused ai-insight-ui-store-and-secret "needs llmSecret.create=false" \
   "${store[@]}" --set externalSecrets.llm.remoteKey=ai-insight/llm
 refused ai-insight-ui-store-no-name "externalSecrets.secretStoreRef.name is required" \
@@ -213,6 +256,9 @@ lint   dsp-connector-store "${dsp_store[@]}"
 render dsp-connector-store "${dsp_store[@]}" \
   && from_store dsp-connector-store check-facis-dsp-connector-dsp-secrets check-facis-dsp-connector-orce-admin \
   && read_by_workload dsp-connector-store check-facis-dsp-connector-dsp-secrets check-facis-dsp-connector-orce-admin
+render dsp-connector-example -f "${root}/${path}/values-icam.example.yaml" \
+  && from_store dsp-connector-example check-facis-dsp-connector-dsp-secrets check-facis-dsp-connector-orce-admin
+[ -f "${tmp}/dsp-connector-example.yaml" ] && all_from ClusterSecretStore/openbao dsp-connector-example
 refused dsp-connector-store-and-secret "needs dsp.renderSecret=false" \
   "${dsp_secrets[@]}" "${store[@]}" --set externalSecrets.dspSecrets.remoteKey=dsp/secrets
 refused dsp-connector-store-no-key "externalSecrets.dspSecrets.remoteKey is required" \
@@ -231,6 +277,9 @@ lint   sftp-ingestion-store "${sftp_store[@]}"
 render sftp-ingestion-store "${sftp_store[@]}" \
   && from_store sftp-ingestion-store check-facis-sftp-ingestion-credentials facis-sftp-orce-env \
   && read_by_workload sftp-ingestion-store check-facis-sftp-ingestion-credentials
+render sftp-ingestion-example -f "${root}/${path}/values-icam.example.yaml" \
+  && from_store sftp-ingestion-example check-facis-sftp-ingestion-credentials facis-sftp-orce-env
+[ -f "${tmp}/sftp-ingestion-example.yaml" ] && all_from ClusterSecretStore/openbao sftp-ingestion-example
 refused sftp-ingestion-store-no-key "externalSecrets.credentials.remoteKey is required" \
   "${store[@]}" --set sftp.renderSecret=false
 
@@ -243,6 +292,9 @@ render industrial-ingestion-no-block "${no_block[@]}"
 lint   industrial-ingestion-store "${industrial_store[@]}"
 render industrial-ingestion-store "${industrial_store[@]}" \
   && from_store industrial-ingestion-store facis-industrial-orce-env
+render industrial-ingestion-example -f "${root}/${path}/values-icam.example.yaml" \
+  && from_store industrial-ingestion-example facis-industrial-orce-env
+[ -f "${tmp}/industrial-ingestion-example.yaml" ] && all_from ClusterSecretStore/openbao industrial-ingestion-example
 refused industrial-ingestion-store-no-key "externalSecrets.orcePodEnv.remoteKey is required" \
   "${store[@]}" --set orcePodEnv.renderSecret=false
 
@@ -251,8 +303,77 @@ chart simulation services/simulation/helm/facis-simulation
 lint   simulation
 render simulation
 
+# --- platform secrets (the Secrets no service chart owns) ------------------------
+chart platform-secrets infrastructure/secrets/chart
+platform=(-f "${root}/infrastructure/secrets/values-icam.example.yaml")
+platform_expected="facis/facis-kafka-certs facis/facis-orce-admin orce/facis-ai-insight-secrets orce/facis-dsp-secrets orce/facis-kafka-certs orce/facis-orce-admin stackable/facis-lakehouse-credentials"
+own_store=(--set secretStoreRef.name= --set secretStore.create=true
+       --set secretStore.server=https://openbao.example.org:8200
+       --set secretStore.auth.role=platform-secrets
+       --set secretStore.auth.serviceAccount.name=external-secrets
+       --set secretStore.auth.serviceAccount.namespace=external-secrets)
+lint   platform-secrets "${platform[@]}"
+if render platform-secrets-example "${platform[@]}"; then
+  from_store platform-secrets-example facis-orce-admin facis-kafka-certs facis-ai-insight-secrets facis-dsp-secrets facis-lakehouse-credentials
+  got="$(es_refs "${tmp}/platform-secrets-example.yaml" | awk '{ print $1 }' | sort | tr '\n' ' ' | sed 's/ $//')"
+  if [ "${got}" = "${platform_expected}" ]; then
+    ok "platform-secrets-example: the 7 Secrets, each in its namespace"
+  else
+    fail "platform-secrets-example: Secrets and namespaces are [${got}], expected [${platform_expected}]"
+  fi
+  all_from ClusterSecretStore/openbao platform-secrets-example
+  kept="$(grep -c '^    helm.sh/resource-policy: keep$' "${tmp}/platform-secrets-example.yaml")"
+  total="$(es_refs "${tmp}/platform-secrets-example.yaml" | wc -l | tr -d ' ')"
+  if [ "${kept}" = "${total}" ] && [ "${total}" != "0" ]; then
+    ok "platform-secrets-example: all ${total} ExternalSecrets are kept on uninstall"
+  else
+    fail "platform-secrets-example: ${kept} of ${total} ExternalSecrets are kept on uninstall"
+  fi
+fi
+if render platform-secrets-own-store "${platform[@]}" "${own_store[@]}"; then
+  if objects "${tmp}/platform-secrets-own-store.yaml" | grep -qx "ClusterSecretStore openbao -"; then
+    ok "platform-secrets-own-store: the ClusterSecretStore is rendered"
+  else
+    fail "platform-secrets-own-store: no ClusterSecretStore openbao"
+  fi
+  all_from ClusterSecretStore/openbao platform-secrets-own-store
+  allowed="$(awk '/^kind: ClusterSecretStore$/ { c = 1 } c && /^    - namespaces:$/ { n = 1; next } c && n && /^        - / { gsub(/"/, "", $2); print $2; next } c && n { n = 0 }' "${tmp}/platform-secrets-own-store.yaml" | sort | tr '\n' ' ' | sed 's/ $//')"
+  if [ "${allowed}" = "facis orce stackable" ]; then
+    ok "platform-secrets-own-store: the store is limited to the namespaces facis orce stackable"
+  else
+    fail "platform-secrets-own-store: the store allows the namespaces [${allowed}], expected [facis orce stackable]"
+  fi
+fi
+if render platform-secrets-store-off "${platform[@]}" "${own_store[@]}" --set-string secretStore.create=false --set secretStoreRef.name=openbao; then
+  if objects "${tmp}/platform-secrets-store-off.yaml" | grep -q "^ClusterSecretStore "; then
+    fail "platform-secrets-store-off: secretStore.create \"false\" rendered a store"
+  else
+    ok "platform-secrets-store-off: secretStore.create \"false\" renders no store"
+  fi
+fi
+refused platform-secrets-no-key "remoteKey is required"
+refused platform-secrets-twice "is listed twice" \
+  "${platform[@]}" --set-json 'secrets=[{"name":"a","namespace":"orce","remoteKey":"k"},{"name":"a","namespace":"orce","remoteKey":"l"}]'
+refused platform-secrets-two-stores "but secretStore.create makes the store" \
+  "${platform[@]}" "${own_store[@]}" --set secretStoreRef.name=other
+refused platform-secrets-store-incomplete "secretStore.server is required" \
+  "${platform[@]}" --set secretStoreRef.name= --set secretStore.create=true
+refused platform-secrets-number-key "must be a string" \
+  "${platform[@]}" --set-json 'secrets=[{"name":"a","namespace":"orce","remoteKey":123}]'
+refused platform-secrets-bad-bool "must be true or false" \
+  "${platform[@]}" --set-json 'secrets=[{"name":"a","namespace":"orce","remoteKey":"k","enabled":"maybe"}]'
+refused platform-secrets-bad-interval "refreshInterval must be a duration" \
+  "${platform[@]}" --set refreshInterval=3600
+refused platform-secrets-open-store "at least one namespace allowed to use the store" \
+  "${own_store[@]}" --set-json 'secrets=[]' --set-json 'secretStore.namespaces=[]'
+
+# --- W-Stack network policies (checked in depth by their own workflow) -------------
+chart network-policies infrastructure/networkpolicy/chart
+lint   network-policies -f "${root}/infrastructure/networkpolicy/values-local.yaml"
+render network-policies -f "${root}/infrastructure/networkpolicy/values-local.yaml"
+
 # --- every chart of the repository has a section above ---------------------------
-for found in "${root}"/services/*/helm/*/Chart.yaml; do
+for found in "${root}"/services/*/helm/*/Chart.yaml "${root}"/infrastructure/*/chart/Chart.yaml; do
   [ -f "${found}" ] || continue
   found="${found#"${root}"/}"; found="${found%/Chart.yaml}"
   known=0
@@ -262,7 +383,7 @@ done
 
 echo
 if [ "${failed}" = "0" ]; then
-  echo "PASS: ${#checked[@]} charts lint and render with their defaults; the 5 that can take secrets from a store also do in that mode."
+  echo "PASS: ${#checked[@]} charts lint and render; the 6 that can take secrets from a store also do in that mode, with their example values and refusals."
   exit 0
 fi
 echo "FAILED: see the FAIL lines above."
