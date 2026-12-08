@@ -1,0 +1,34 @@
+# Blocks the iam.admin endpoints (POST /iam/admin/role-offers, DELETE
+# /iam/admin/credentials) from the public ingress. The /iam/admin Prefix rule
+# here is longer than the /iam Prefix rule of facis-ingress.yaml, so nginx
+# routes /iam/admin/* to this Ingress, and the denylist-source-range annotation
+# (a standard ingress-nginx annotation — no snippet, which is off by default in
+# current ingress-nginx) makes nginx answer 403 for every source on that path.
+# In-cluster callers (port-forward, other pods) reach the connector Service
+# directly and are unaffected. The admin endpoints stay behind the admin bearer
+# token (DSP_ADMIN_TOKEN) as an interim measure until they accept the guard's
+# token with the administrator role (see docs/icam/iam-admin-flow.md).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: facis-ingress-iam-admin-block
+  namespace: orce
+  annotations:
+    nginx.ingress.kubernetes.io/denylist-source-range: "0.0.0.0/0, ::/0"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - fap-iotai.facis.cloud
+      secretName: facis-wild
+  rules:
+    - host: fap-iotai.facis.cloud
+      http:
+        paths:
+          - path: /iam/admin
+            pathType: Prefix
+            backend:
+              service:
+                name: facis-dsp-connector-orce
+                port:
+                  number: 1880
