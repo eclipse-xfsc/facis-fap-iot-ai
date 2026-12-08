@@ -1,0 +1,25 @@
+# Extra values for the local test of Keycloak as token issuer
+# (docs/keycloak-broker.md): the local clients plus Keycloak's broker client.
+# Used with up.sh:
+#   EXTRA_VALUES=services/guard/local/values-keycloak.yaml services/guard/local/up.sh
+# Helm replaces lists: the clients of values-local.yaml are repeated here.
+existingSecrets:
+  # created by up.sh (key facis-keycloak-broker)
+  clients: guard-clients-local
+clients:
+  - clientId: facis-ai-insight-ui
+    name: AI Insight (local)
+    redirectUris: [http://localhost:8444/callback, http://localhost:3000/orce/aiInsight/]
+    postLogoutRedirectUris: [http://localhost:8444/callback, http://localhost:3000/orce/aiInsight/]
+    audience: [facis-ai-insight]
+    allowedCorsOrigins: [http://localhost:3000]
+  - clientId: facis-local-test
+    name: Local test client
+    redirectUris: [http://localhost:8444/callback]
+    audience: [facis-ai-insight]
+  # the local Keycloak of keycloak-up.sh, realm facis, on http://localhost:8181
+  - clientId: facis-keycloak-broker
+    name: Keycloak (local)
+    confidential: true
+    tokenEndpointAuthMethod: client_secret_basic
+    redirectUris: [http://localhost:8181/realms/facis/broker/facis-guard/endpoint]
