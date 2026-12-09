@@ -143,6 +143,10 @@ a cluster reset.
    the guard (`VITE_OIDC_*` in `.env.local`). Open **http://localhost:3000/orce/aiInsight/**, then run
    `services/guard/local/present.sh data_scientist`.
 
+
+The local kind recipe below is **Linux only** (`setsid`, `kubectl port-forward --address`
+with the kind gateway; on Docker Desktop/macOS the extra address is refused).
+
 2. **NiFi.** Generate the local test PKI on your machine (into the git-ignored
    `certs/generated/`, and into the `nifi-tls` Secret), set the two per-machine
    placeholders, then apply the standalone local manifest and forward the port:
@@ -176,8 +180,6 @@ Gotchas:
   login in progress for 60 seconds only: never reload `.../oidc/callback?code=...`, start
   a new login with the wallet at hand instead.
 - Wait for NiFi to boot: `kubectl -n nifi exec deploy/nifi -c nifi -- grep -c 'Started Application' /opt/nifi/nifi-current/logs/nifi-app.log`.
-- After login, the AI Insight UI lands on `/orce/aiInsight/dashboard`; the former `/app`
-  target has no router route and shows the SPA's 404.
 
 ## 7. Clean up
 

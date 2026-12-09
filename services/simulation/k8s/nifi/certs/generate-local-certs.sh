@@ -6,13 +6,13 @@
 # The CA is name-constrained to localhost (DNS:localhost, 127.0.0.1, ::1), so
 # even a leaked CA key cannot sign certificates for any other domain.
 #
-# Usage: ./generate-local-certs.sh [kube-context]     (default: $KUBE_CONTEXT or kind-facis)
+# Usage: ./generate-local-certs.sh [kube-context]     (default: $KUBE_CONTEXT or the current context)
 # Then:   kubectl apply -f ../nifi-local-kind.yaml
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="${SCRIPT_DIR}/generated"
-CONTEXT="${1:-${KUBE_CONTEXT:-kind-facis}}"
+CONTEXT="${1:-${KUBE_CONTEXT:-$(kubectl config current-context 2>/dev/null || echo kind-facis)}}"
 STORE_PASS=changeit
 
 mkdir -p "$OUT"

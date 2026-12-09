@@ -45,6 +45,9 @@ infrastructure/lakehouse/provision_nifi_jdbc.sh
 
 ## Local kind test (TC-SSO-001)
 
+The local kind recipe below is **Linux only** (`setsid`, `kubectl port-forward --address`
+with the kind gateway; on Docker Desktop/macOS the extra address is refused).
+
 From the repository root, with the guard running (level 1 or 2, `services/guard/local/README.md`):
 
 ```bash
