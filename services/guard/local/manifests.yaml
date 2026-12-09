@@ -51,7 +51,15 @@ data:
       proxy_set_header Host $http_host;
       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
       proxy_set_header X-Forwarded-Proto http;
+      # Hydra answers the CORS preflight and the per-client CORS headers itself
+      # (allowedCorsOrigins); nginx must not add a second Access-Control-Allow-Origin
+      # (duplicate values make browsers fail the fetch).
       location /oauth2/      { proxy_pass http://guard-hydra-public:4444; }
+      # OIDC discovery is read cross-origin by the apps' browsers (the SPA
+      # fetches it before login): Hydra answers the CORS header itself, per
+      # client (allowedCorsOrigins); nginx must not add a second
+      # Access-Control-Allow-Origin (duplicate values make browsers fail
+      # the fetch).
       location /.well-known/ { proxy_pass http://guard-hydra-public:4444; }
       location = /userinfo   { proxy_pass http://guard-hydra-public:4444; }
       location = /guard/login        { proxy_pass http://guard-login:1880; }

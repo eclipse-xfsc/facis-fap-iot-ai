@@ -74,8 +74,11 @@ creates a presentation request differs. `loginProvider.verifier.api` selects it:
    ```
    Required values: `publicUrl` (https), `clients`, `loginProvider.verifier.*`,
    `loginProvider.statusListOrigins`; `helm template` names any that is missing.
-4. **Applications.** Each application is a public OAuth2 client (`clients`), uses code + PKCE
-   against `publicUrl`, and checks tokens against `<publicUrl>/.well-known/jwks.json`. For AI
+4. **Applications.** Browser applications are public OAuth2 clients (`clients`): code + PKCE
+   against `publicUrl`, tokens checked against `<publicUrl>/.well-known/jwks.json`. Server-side
+   applications (NiFi, Superset) are confidential clients (`confidential: true`, secret from a
+   Kubernetes Secret, never committed) using client_secret_basic. Browser applications use
+   code + PKCE; server-side clients add PKCE where the client supports it (the guard enforces it). For AI
    Insight: `AI_INSIGHT_AUTH__ISSUER=<publicUrl>/`, `AI_INSIGHT_AUTH__JWKS_URL=<publicUrl>/.well-known/jwks.json`,
    `AI_INSIGHT_AUTH__ROLES_CLAIM=roles`, `AI_INSIGHT_AUTH__AUDIENCE` = the client's audience.
 
