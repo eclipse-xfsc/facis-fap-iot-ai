@@ -10,6 +10,10 @@
 #                     (the socat sidecar forwards the pod's 127.0.0.1:8444 to it,
 #                     so NiFi's OIDC back-channel reaches the host's port-forward
 #                     of svc/guard-edge, which must listen on that address too)
+#   Note: NiFi grants rights only through its authorizer policies; the initial
+#   admin identity is the only one seeded automatically, so the `roles` claim
+#   alone does not give other users rights (map roles onto policies in
+#   authorizers.xml for that).
 #   INITIAL_ADMIN_DID the wallet holder DID that gets NiFi's admin rights; it is
 #                     substituted into authorizers.xml (Initial User Identity 1 and
 #                     Initial Admin Identity, the settings NiFi actually reads).

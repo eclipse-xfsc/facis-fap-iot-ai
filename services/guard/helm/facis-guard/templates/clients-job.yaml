@@ -22,13 +22,14 @@
 # Registers the web applications as OAuth2 clients (create, or update when it
 # exists): authorization code, no refresh token; public with PKCE by default,
 # confidential (client_secret_basic) when the client sets confidential: true.
+# A Secret, not a ConfigMap: confidential clients carry their client_secret here.
 apiVersion: v1
-kind: ConfigMap
+kind: Secret
 metadata:
   name: {{ $full }}-clients
   labels:
     {{- include "facis-guard.labels" . | nindent 4 }}
-data:
+stringData:
   clients.json: {{ toJson $clients | quote }}
 ---
 apiVersion: batch/v1
@@ -96,7 +97,7 @@ spec:
             - { name: tmp, mountPath: /tmp }
       volumes:
         - name: clients
-          configMap:
-            name: {{ $full }}-clients
+          secret:
+            secretName: {{ $full }}-clients
         - name: tmp
           emptyDir: {}

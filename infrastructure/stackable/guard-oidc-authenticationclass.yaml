@@ -1,0 +1,35 @@
+# AuthenticationClass: OIDC against the FACIS guard's authorization server
+# (services/guard). Shared by the Stackable clusters that log in through the
+# guard (NiFi, Superset) for TC-SSO-001. Cluster-scoped resource: no namespace.
+#
+# CRD notes (Stackable commons-operator 26.11):
+#   - the client credentials are NOT referenced here; each cluster points at
+#     its own Secret via clusterConfig.clientAuthenticationOptions (one Secret
+#     per OAuth2 client, keys `clientId` and `clientSecret`):
+#       kubectl -n stackable create secret generic guard-oidc-client-credentials-nifi \
+#         --from-literal=clientId=facis-nifi \
+#         --from-literal=clientSecret=<from the guard's client registration>
+#   - without a tls block the operator builds http://<host>:443 for discovery;
+#     the guard is HTTPS with a CA the cluster may not trust, so set
+#     tls.verification.server.caCert (webPki for a publicly trusted CA, or a
+#     secretClass with the guard's CA).
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: facis-guard-oidc
+spec:
+  provider:
+    oidc:
+      hostname: <guard-public-host>
+      port: 443
+      scopes:
+        - openid
+        - email
+      # the guard issues the wallet holder DID in `sub` and the verified
+      # credential roles in `roles`
+      principalClaim: sub
+      tls:
+        verification:
+          server:
+            caCert:
+              webPki: {}

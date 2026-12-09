@@ -136,7 +136,9 @@ Login rules:
 - **What is deployed:** the authorization server (Ory Hydra) with its own PostgreSQL database, and
   the login and consent provider. Both run in the IoT & AI deployment, next to the web applications.
 - **Clients:** each web application is registered as an OAuth2 client: authorization code with
-  PKCE, fixed redirect URIs. Consent is skipped for these first-party clients; the login policy
+  PKCE, fixed redirect URIs. Browser applications are public clients; server-side applications
+  (NiFi, Superset) are confidential clients (client_secret_basic, secret from a Kubernetes
+  Secret). Consent is skipped for these first-party clients; the login policy
   is the gate. Client IDs and redirect URIs are in `services/guard/helm/facis-guard/values.yaml`:
   `facis-ai-insight-ui` (AI Insight UI), `facis-superset` (dashboard, OIDC config in
   `infrastructure/stackable/superset-oidc-config.yaml`), `facis-nifi` (NiFi, OIDC config in
@@ -172,13 +174,6 @@ The access and ID tokens carry the claims of the verified credential. Names and 
 
 APIs check the token signature against the guard's JWKS, then ask the policy engine. No API trusts
 role headers.
-
-**The APISIX lakehouse gateway (`infrastructure/apisix/apisix.yaml`) trusts the guard as its OIDC
-issuer** (its `openid-connect` discovery URL points at the guard's
-`/.well-known/openid-configuration`; the guard's tokens carry the flat `roles` claim, which the
-`facis.apisix` policy package reads alongside Keycloak's `realm_access.roles`). This is a
-deploy-time setting in the route manifest: point `discovery` at a Keycloak realm instead if the
-gateway must trust Keycloak tokens directly in a given deployment.
 
 ## 6. Organisation identity and DSP
 

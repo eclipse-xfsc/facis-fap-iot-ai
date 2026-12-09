@@ -1,49 +1,40 @@
-# Stackable NiFi Cluster Patch — OIDC login through the FACIS guard (TC-SSO-001)
+# Stackable NiFi cluster: OIDC login through the FACIS guard (TC-SSO-001)
 #
-# The NiFi web UI authenticates with OpenID Connect against the guard's
-# authorization server (services/guard), so a user presents their
-# FapIotAiRoleCredential from a wallet (OID4VP, verified by the W-Stack) and
-# the guard issues the OIDC tokens NiFi accepts. The OAuth2 client
-# `facis-nifi` must be registered in the guard's values (see
-# services/guard/helm/facis-guard/values.yaml) and allowed in the login
-# policy deployment data (client_id facis-nifi, roles administrator/operator).
+# NiFi 2.x has no login identity provider named "oidc": OIDC is configured
+# through Stackable's authentication, i.e. an AuthenticationClass (OIDC against
+# the guard, infrastructure/stackable/guard-oidc-authenticationclass.yaml)
+# referenced from the NifiCluster's clusterConfig. The client credentials Secret
+# (keys clientId/clientSecret) is referenced per cluster via
+# clientAuthenticationOptions, one Secret per OAuth2 client.
 #
-# HOW TO APPLY (configOverrides land in nifi.properties of every NiFi pod):
+# IMPORTANT: without clusterConfig.authorization the 26.11 CRD defaults to
+# singleUser, whose authorizer approves every request: any admitted wallet user
+# would get full NiFi admin. The patch below sets the standard file-based
+# authorizer with the initial admin user, so rights come from NiFi policies.
+# Note: the initial admin identity is the only one seeded automatically; map
+# roles onto policies in authorizers.xml for the other roles. The `roles` claim
+# alone grants nothing.
 #
-#   kubectl patch nificluster nifi -n stackable --type merge -p "$(cat k8s/nifi/nifi-oidc-patch.yaml)"
+# The OAuth2 client `facis-nifi` must be registered on the guard
+# (services/guard/helm/facis-guard/values.yaml): confidential, redirect URI
+# https://<nifi-host>:8443/nifi-api/access/oidc/callback, scope "openid email"
+# (NiFi requests openid + email hardcoded). Allowed roles in the login policy
+# deployment data: administrator/operator.
 #
-# The client secret is NOT committed: reference the Kubernetes Secret holding
-# it (created from the guard's client registration output) via Stackable's
-# secretClass mechanism, or set nifi.security.user.oidc.client.secret from a
-# Secret reference in your own values.
-#
-# ---
-# Patch content for the Stackable NiFiCluster:
-#
-# spec:
-#   clusters:
-#     - name: nifi
-#       configOverrides:
-#         nifi.properties:
-#           # OIDC instead of the built-in single-user login
-#           nifi.security.user.login.identity.provider=oidc
-#           nifi.security.user.oidc.enabled=true
-#           nifi.security.user.oidc.discovery.url=https://<guard-public-url>/.well-known/openid-configuration
-#           nifi.security.user.oidc.client.id=facis-nifi
-#           # from a Secret, never inline in the CR:
-#           # nifi.security.user.oidc.client.secret=<from-secret>
-#           # the guard's tokens carry the verified VC roles in `roles`
-#           nifi.security.user.oidc.claim.identifying=sub
-#           nifi.security.user.oidc.claim.roles=roles
-#           # OIDC redirect URI registered for client facis-nifi:
-#           # https://<nifi-host>:8443/nifi-api/access/oidc/callback
-#           nifi.web.oidc.redirect.uri=https://212.132.83.82:8443/nifi-api/access/oidc/callback
-#       # grant the initial admin from the verified sub claim; the managed
-#       # authorizer maps the `roles` claim onto NiFi policies
-#       config:
-#         authorizer: managed-authorizer
-#
-# ---
-# After patching, NiFi pods restart; opening the NiFi UI redirects to the
-# guard's login page (wallet presentation), then back to
-# /nifi-api/access/oidc/callback.
+# Apply:
+#   kubectl apply -f infrastructure/stackable/guard-oidc-authenticationclass.yaml
+#   kubectl patch nificluster nifi -n stackable --type merge -p "$(cat services/simulation/k8s/nifi/nifi-oidc-patch.yaml)"
+---
+# Merge patch for the Stackable NifiCluster (valid CRD fields only):
+spec:
+  clusterConfig:
+    authentication:
+      - authenticationClass: facis-guard-oidc
+    clientAuthenticationOptions:
+      - authenticationClass: facis-guard-oidc
+        clientCredentialsSecret: guard-oidc-client-credentials-nifi
+    authorization:
+      standard:
+        accessPolicyProvider:
+          fileBased:
+            initialAdminUser: <wallet-holder-did>

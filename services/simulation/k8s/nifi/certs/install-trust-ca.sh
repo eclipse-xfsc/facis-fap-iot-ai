@@ -48,6 +48,9 @@ case "${OS}" in
     ;;
   Darwin)
     echo "Installing CA into the macOS system keychain..."
+    # remove a previous install of the same CA first, so re-running does not
+    # stack duplicate certificates
+    sudo security delete-certificate -c "FACIS local test CA" /Library/Keychains/System.keychain 2>/dev/null || true
     sudo security add-trusted-cert -d -r trustRoot \
       -k /Library/Keychains/System.keychain "${CA_CRT}"
     ;;
