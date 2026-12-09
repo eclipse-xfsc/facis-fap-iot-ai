@@ -129,7 +129,7 @@ through the guard; the Superset dashboard is tested on the cluster only
 
 | GUI | URL | Wallet role (`present.sh`) |
 |---|---|---|
-| AI Insight UI (Vite dev server, or served by a local ORCE pod) | http://localhost:3000/orce/aiInsight/ or http://localhost:1880/orce/aiInsight/ | `data_scientist` |
+| AI Insight UI (Vite dev server, step 5) | http://localhost:3000/orce/aiInsight/ | `data_scientist` |
 | NiFi | https://localhost:8443/nifi/ | `operator` |
 
 Each GUI does its own single login in the browser (authorization code with PKCE, client
@@ -139,32 +139,22 @@ application clients from `values-local.yaml` (`facis-ai-insight-ui`, `facis-nifi
 `facis-superset`) and the role policy from `policy-data/`, so re-running it is enough after
 a cluster reset.
 
-1. **AI Insight UI.** Either the dev server of step 5, or served by a local ORCE pod: in
-   the `orce` namespace, copy the SPA bundle into the ORCE pod and forward the port:
-
-   ```bash
-   printf '{"issuer":"http://localhost:8444","clientId":"facis-ai-insight-ui","audience":"facis-ai-insight","scope":"openid"}\n' \
-     > services/ai-insight-ui/ui/app/dist/auth-config.json
-   kubectl -n orce cp services/ai-insight-ui/ui/app/dist/. <orce-pod>:/data/uibuilder/aiInsight/src/
-   kubectl -n orce port-forward svc/orce 1880:1880 &
-   ```
-
-   Open **http://localhost:1880/orce/aiInsight/** (the dev-server variant:
-   **http://localhost:3000/orce/aiInsight/**), then run
-   `services/guard/local/present.sh data_scientist`. The ORCE pod's `/data` is an emptyDir:
-   re-run the `kubectl cp` after every pod restart.
+1. **AI Insight UI.** Use the Vite dev server of step 5: it is already configured against
+   the guard (`VITE_OIDC_*` in `.env.local`). Open **http://localhost:3000/orce/aiInsight/**, then run
+   `services/guard/local/present.sh data_scientist`.
 
 2. **NiFi.** Generate the local test PKI on your machine (into the git-ignored
    `certs/generated/`, and into the `nifi-tls` Secret), set the two per-machine
    placeholders, then apply the standalone local manifest and forward the port:
 
    ```bash
-   GW=$(docker network inspect kind -f '{{(index .IPAM.Config 0).Gateway}}')
+   GW=$(docker network inspect kind | jq -r '.[0].IPAM.Config[].Gateway' | grep -E '^[0-9]+\.' | head -1)
    services/simulation/k8s/nifi/certs/generate-local-certs.sh
    sed -e "s/KIND_GATEWAY/$GW/" -e "s/INITIAL_ADMIN_DID/did:key:z6MkLocalTestHolder/" \
      services/simulation/k8s/nifi/nifi-local-kind.yaml | kubectl apply -f -
    setsid kubectl -n guard-local port-forward --address 127.0.0.1,$GW svc/guard-edge 8444:8080 &
-   kubectl -n nifi port-forward svc/nifi 8443:8443 &
+   # kubectl port-forward to NiFi stops after a connection error (NiFi speaks HTTPS): loop it
+   setsid bash -c 'while true; do kubectl -n nifi port-forward deploy/nifi 8443:8443; sleep 1; done' &
    ```
 
    Open **https://localhost:8443/nifi/** (the OIDC login starts at
