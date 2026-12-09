@@ -18,7 +18,7 @@
 //   cd services/ai-insight-ui/ui/app && npm run dev               # UI on :3000 (proxy /api -> :8080)
 //   services/guard/local/present.sh data_scientist                # log in from the browser
 //
-// Demo panel (visual Flow D, no browser wallet): GET http://localhost:8080/demo
+// Demo panel (visual Flow D, no browser wallet): GET http://localhost:8090/demo
 //   POST /demo/login   {role}            -> server-side guard login (OAuth2+PKCE+stub),
 //                                           returns {accessToken, idToken, claims}
 //   POST /demo/opa     {query, input} -> OPA /v1/data/<query> (read-only: writes are refused)
@@ -315,7 +315,7 @@ const DEMO_HTML = `<!DOCTYPE html>
  .hint{font-size:12px;color:var(--color-muted);margin-top:6px;line-height:1.5}
 </style></head><body>
 <header><h1>Flow D demo: Lakehouse &amp; AI access (local)</h1>
-<div class="sub">Guard: <span id="guard"></span> · OPA: <span id="opa"></span> · API mock: <span id="api"></span></div></header>
+<div class="sub">Guard: <span id="guard"></span> · OPA: <span id="opaStatus"></span> · API mock: <span id="api"></span></div></header>
 <main>
 <section class="card">
 <h2>1 · Persona (login via the guard, role presented to the stub)</h2>
@@ -351,16 +351,15 @@ const DEMO_HTML = `<!DOCTYPE html>
 <pre id="preview">-</pre>
 <div id="table"></div>
 </section>
-</main>
-
-</section>
 <section class="card">
 <h2>4 · Decision journal (ai_insight.* events, credential-free)</h2>
 <pre id="events">-</pre>
+</section>
+</main>
 
 <script>
 var token = null, claims = {};
-document.getElementById('guard').textContent = location.origin === 'http://localhost:8080' ? 'http://localhost:8444' : '';
+document.getElementById('guard').textContent = location.origin === 'http://localhost:8090' ? 'http://localhost:8444' : '';
 function show(id, obj, cls) {
   var el = document.getElementById(id);
   el.textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 1);
