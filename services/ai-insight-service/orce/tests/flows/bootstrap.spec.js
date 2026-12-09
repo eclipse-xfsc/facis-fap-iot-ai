@@ -81,11 +81,26 @@ test("anomaly endpoint flow exports expected HTTP route and status responses", (
     assert.ok(responseNames.includes("Anomaly 502 JSON"), "missing 502 response node");
 });
 
-test("anomaly flow contains policy and rate limit handling", () => {
+test("anomaly flow calls the shared policy gate, which holds the rate-limit contract", () => {
     const flow = readJson(path.join("flows", "ai-insight-anomaly.json"));
 
-    const policyNode = flow.find((n) => n.id === "fn_policy_rate_limit");
-    assert.ok(policyNode, "missing PolicyAndRateLimit function node");
+    const call = flow.find((n) => n.id === "link_call_policy_anomaly");
+    assert.ok(call && call.type === "link call", "missing link call to aiinsight.policy");
+    assert.deepEqual(call.links, ["aiinsight_policy_gate_in"]);
+    // a link call node has a SINGLE output at run time, whatever `outputs`
+    // says: the returned message is routed by the switch on msg.statusCode
+    assert.equal(call.wires.length, 1, "link call returns on one wire only");
+    assert.equal(call.wires[0][0].startsWith("sw_gate_"), true, "wired to the statusCode switch");
+    const sw = flow.find((n) => n.id === call.wires[0][0]);
+    assert.equal(sw.type, "switch");
+    assert.equal(sw.property, "statusCode");
+    assert.deepEqual(sw.rules, [{ t: "gte", v: "400", vt: "num" }, { t: "else" }], "rule + otherwise, so allowed requests continue");
+    assert.equal(sw.checkall, "false");
+    assert.ok(flow.find((n) => n.id === "fn_declare_lakehouse_reads_anomaly"), "missing lakehouse reads declaration");
+
+    const policyFlow = readJson(path.join("flows", "ai-insight-policy.json"));
+    const policyNode = policyFlow.find((n) => n.id === "fn_policy_gate");
+    assert.ok(policyNode, "missing shared PolicyAndRateLimit function node");
     assert.match(policyNode.func, /AI_INSIGHT_POLICY__ENABLED/);
     assert.match(policyNode.func, /AI_INSIGHT_RATE_LIMIT__ENABLED/);
     assert.match(policyNode.func, /Retry-After/);
@@ -165,9 +180,11 @@ test("energy-summary flow validates payload and policy/rate-limit contract", () 
     const flow = readJson(path.join("flows", "ai-insight-energy-summary.json"));
 
     const validateNode = flow.find((n) => n.id === "fn_validate_energy_request");
-    const policyNode = flow.find((n) => n.id === "fn_policy_rate_limit_energy");
+    const call = flow.find((n) => n.id === "link_call_policy_energy");
     assert.ok(validateNode, "missing ValidateEnergySummaryRequest function node");
-    assert.ok(policyNode, "missing PolicyAndRateLimit function node");
+    assert.ok(call && call.type === "link call", "missing link call to aiinsight.policy");
+    assert.deepEqual(call.links, ["aiinsight_policy_gate_in"]);
+    assert.ok(flow.find((n) => n.id === "fn_declare_lakehouse_reads_energy"), "missing lakehouse reads declaration");
 
     assert.match(validateNode.func, /forecast_alpha must be within \(0, 1\]/);
     assert.match(validateNode.func, /trend_epsilon must be >= 0/);
@@ -175,10 +192,6 @@ test("energy-summary flow validates payload and policy/rate-limit contract", () 
         validateNode.func,
         /daily_overview_strategy must be strict_daily or fallback_hourly/,
     );
-
-    assert.match(policyNode.func, /AI_INSIGHT_POLICY__ENABLED/);
-    assert.match(policyNode.func, /AI_INSIGHT_RATE_LIMIT__ENABLED/);
-    assert.match(policyNode.func, /Retry-After/);
 });
 
 test("energy-summary flow wires Trino and execution subflows", () => {
@@ -253,15 +266,38 @@ test("city-status flow validates payload and policy/rate-limit contract", () => 
     const flow = readJson(path.join("flows", "ai-insight-city-status.json"));
 
     const validateNode = flow.find((n) => n.id === "fn_validate_city_request");
-    const policyNode = flow.find((n) => n.id === "fn_policy_rate_limit_city");
+    const call = flow.find((n) => n.id === "link_call_policy_city");
     assert.ok(validateNode, "missing ValidateCityStatusRequest function node");
-    assert.ok(policyNode, "missing PolicyAndRateLimit function node");
+    assert.ok(call && call.type === "link call", "missing link call to aiinsight.policy");
+    assert.deepEqual(call.links, ["aiinsight_policy_gate_in"]);
+    assert.ok(flow.find((n) => n.id === "fn_declare_lakehouse_reads_city"), "missing lakehouse reads declaration");
 
     assert.match(validateNode.func, /start_ts and end_ts must be valid timestamps/);
     assert.match(validateNode.func, /start_ts must be earlier than end_ts/);
-    assert.match(policyNode.func, /AI_INSIGHT_POLICY__ENABLED/);
-    assert.match(policyNode.func, /AI_INSIGHT_RATE_LIMIT__ENABLED/);
-    assert.match(policyNode.func, /Retry-After/);
+});
+
+test("latest and outputs flows call the shared role gate", () => {
+    for (const [file, callId] of [
+        ["ai-insight-latest.json", "link_call_rolegate_latest"],
+        ["ai-insight-outputs.json", "link_call_rolegate_outputs"],
+    ]) {
+        const flow = readJson(path.join("flows", file));
+        const call = flow.find((n) => n.id === callId);
+        assert.ok(call && call.type === "link call", `missing link call to aiinsight.rolegate in ${file}`);
+        assert.deepEqual(call.links, ["aiinsight_role_gate_in"]);
+        assert.equal(call.wires.length, 1, "link call returns on one wire only");
+        const sw = flow.find((n) => n.id === call.wires[0][0]);
+        assert.equal(sw && sw.type, "switch", "routed by a statusCode switch");
+        assert.equal(sw.property, "statusCode");
+        assert.deepEqual(sw.rules, [{ t: "gte", v: "400", vt: "num" }, { t: "else" }], "rule + otherwise, so allowed requests continue");
+    assert.equal(sw.checkall, "false");
+    }
+
+    const roleFlow = readJson(path.join("flows", "ai-insight-role-gate.json"));
+    const gateNode = roleFlow.find((n) => n.id === "fn_role_gate");
+    assert.ok(gateNode, "missing shared RequireVerifiedRole function node");
+    assert.match(gateNode.func, /AI_INSIGHT_POLICY__REQUIRED_ROLES/);
+    assert.match(gateNode.func, /authRejected/);
 });
 
 test("city-status flow wires Trino and execution subflows", () => {

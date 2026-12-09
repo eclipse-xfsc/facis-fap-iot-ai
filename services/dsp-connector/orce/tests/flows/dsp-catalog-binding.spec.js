@@ -90,3 +90,49 @@ test('unsupported filter still returns a typed CatalogError on the DSP path (400
     assert.equal(r.result[0].payload['@type'], 'CatalogError');
     assert.equal(r.result[0].payload.code, 'unsupported_filter');
 });
+
+test('offer with contractType publishes the ODRL agreement constraints (date window + role) from contracts.json', async () => {
+    const contractsPath = path.join(__dirname, '..', '..', 'config', 'contracts.json');
+    const catalogue = [{
+        id: 'dataset:facis:net-grid-hourly',
+        metadata: { title: 'Net Grid Hourly KPIs' },
+        offers: [
+            { id: 'offer:facis:net-grid-hourly:read', contractType: 'urn:facis:contract:net-grid-hourly:analytics-h1-2026' },
+            { id: 'offer:facis:net-grid-hourly:operations-recent', contractType: 'urn:facis:contract:net-grid-hourly:operations-recent' }
+        ]
+    }];
+    const r = await runNode(FLOW, 'dsp-cat-query', {
+        env: { DSP_CONTRACTS_PATH: contractsPath },
+        msg: { payload: {}, req: { url: '/dsp/catalog/request' } },
+        flowCtx: new Map([['catalogue', catalogue]])
+    });
+    const ds = r.result[0].payload['dcat:dataset'][0];
+    assert.equal(ds['odrl:hasPolicy'].length, 2);
+
+    const analytics = ds['odrl:hasPolicy'].find((o) => o['@id'] === 'offer:facis:net-grid-hourly:read');
+    const perm = analytics['odrl:permission'][0];
+    assert.equal(perm['odrl:target'], 'dataset:facis:net-grid-hourly');
+    assert.equal(perm['odrl:action'], 'odrl:use');
+    const constraints = perm['odrl:constraint'];
+    const dateOps = constraints.filter((c) => c['odrl:leftOperand'] === 'odrl:dateTime').map((c) => c['odrl:operator']);
+    assert.equal(JSON.stringify(dateOps.sort()), JSON.stringify(['odrl:gteq', 'odrl:lt']));
+    const roleC = constraints.find((c) => String(c['odrl:leftOperand']).endsWith('/role'));
+    assert.equal(roleC['odrl:operator'], 'odrl:eq');
+    assert.equal(roleC['odrl:rightOperand'], 'data_analyst');
+
+    const operations = ds['odrl:hasPolicy'].find((o) => o['@id'] === 'offer:facis:net-grid-hourly:operations-recent');
+    const roleOp = operations['odrl:permission'][0]['odrl:constraint'].find((c) => String(c['odrl:leftOperand']).endsWith('/role'));
+    assert.equal(roleOp['odrl:rightOperand'], 'operator');
+});
+
+test('offer without contractType keeps the plain odrl:use permission', async () => {
+    const r = await runNode(FLOW, 'dsp-cat-query', {
+        env: { DSP_CONTRACTS_PATH: path.join(__dirname, '..', '..', 'config', 'contracts.json') },
+        msg: { payload: {}, req: { url: '/dsp/catalog/request' } },
+        flowCtx: flowWithCatalogue()
+    });
+    const ds = r.result[0].payload['dcat:dataset'][0];
+    const perm = ds['odrl:hasPolicy'][0]['odrl:permission'][0];
+    assert.equal(perm['odrl:action'], 'odrl:use');
+    assert.equal(perm['odrl:constraint'], undefined);
+});

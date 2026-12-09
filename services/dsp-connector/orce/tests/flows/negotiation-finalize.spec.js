@@ -38,11 +38,13 @@ function createNegotiation(body, store) {
         agreementId: agrId,
         offerId: body.offerId,
         counterparty: body.counterparty,
+        // odrl:Agreement instance built from the contract template (contracts.json); null when the offer has no contractType — content covered by negotiation-odrl-agreement.spec.js against the real flow func
+        agreement: null,
         createdAt: now,
         updatedAt: now,
     };
     store[negId] = negotiation;
-    return { statusCode: 202, body: { negotiationId: negId } };
+    return { statusCode: 202, body: { negotiationId: negId, agreementId: agrId } };
 }
 
 function getNegotiation(id, store) {

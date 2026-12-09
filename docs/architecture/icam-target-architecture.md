@@ -169,6 +169,13 @@ The access and ID tokens carry the claims of the verified credential. Names and 
 APIs check the token signature against the guard's JWKS, then ask the policy engine. No API trusts
 role headers.
 
+**The APISIX lakehouse gateway (`infrastructure/apisix/apisix.yaml`) trusts the guard as its OIDC
+issuer** (its `openid-connect` discovery URL points at the guard's
+`/.well-known/openid-configuration`; the guard's tokens carry the flat `roles` claim, which the
+`facis.apisix` policy package reads alongside Keycloak's `realm_access.roles`). This is a
+deploy-time setting in the route manifest: point `discovery` at a Keycloak realm instead if the
+gateway must trust Keycloak tokens directly in a given deployment.
+
 ## 6. Organisation identity and DSP
 
 - The DSP connector is its participant's holder. The federation issuer offers the participant

@@ -1,0 +1,271 @@
+# Apache APISIX — REST data-access interface of the lakehouse (SRS §6.3.4
+# "Interface for REST protocol: API-Gateway (Apache Apisix)"; CR Flow D /
+# FR-IAM-009 "APISIX routes"). Standalone (declarative) mode: no etcd, routes
+# hot-reloaded from the ConfigMap-mounted apisix.yaml.
+#
+# Traffic: Browser/machine client -> ingress-nginx (TLS 1.3, /lakehouse) ->
+# facis-apisix:9080 -> openid-connect validates the Keycloak bearer token ->
+# opa plugin asks the policy engine (facis.apisix) -> proxy-rewrite forwards
+# to the DSP HTTP-pull endpoint GET /api/data/:assetId on the DSP ORCE pod.
+#
+# Deploy: kubectl apply -f infrastructure/apisix/apisix.yaml
+#   - Secret/facis-apisix-oidc (client_secret of the OIDC client
+#     facis-lakehouse-api) is NOT in this manifest: re-applying it would reset
+#     the real value. Create it via External Secrets Operator / OpenBao
+#     (same pattern as the helm charts, PR #30) — NFR-ICAM-01: never commit
+#     real values.
+#   - pin the image by digest at deploy time (infrastructure/wstack convention).
+#   - APISIX >= 3.8 is required for the core `opa` plugin.
+#   - Trusted issuer (OIDC discovery URL below): a deploy-time value with NO
+#     default. The guard is the intended issuer since PR #27 made it the login
+#     provider for web applications (its tokens carry the flat `roles` claim,
+#     which facis.apisix understands); the Keycloak realm URL works too. The
+#     egress NetworkPolicy has a matching rule for the guard namespace.
+#     Recorded in docs/architecture/icam-target-architecture.md §5.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: facis-apisix-config
+  namespace: orce
+  labels:
+    app.kubernetes.io/name: facis-apisix
+    app.kubernetes.io/component: gateway
+data:
+  # Main config: standalone data plane, explicit plugin list.
+  # ${APISIX_OIDC_CLIENT_SECRET} is substituted from the Secret's env below.
+  config.yaml: |
+    deployment:
+      role: data_plane
+      role_data_plane:
+        config_provider: yaml
+      admin:
+        allow_admin: []
+    apisix:
+      node_listen: 9080
+      enable_admin: false
+      enable_control: false
+    plugins:
+      - openid-connect
+      - opa
+      - limit-count
+      - proxy-rewrite
+      - http-logger
+    plugin_attr:
+      http-logger:
+        # FR-IAM-010 audit events — point at the existing log stack's HTTP
+        # intake at deploy time. NEVER log the Authorization header.
+        uri: "http://facis-log-intake.orce.svc.cluster.local:8080/apisix"
+        # APISIX 3.13 http-logger has no include_req_headers_except: an explicit
+        # log_format with only safe fields, so tokens/cookies are never logged.
+        log_format:
+          method: "$request_method"
+          uri: "$uri"
+          status: "$status"
+          latency: "$request_time"
+          route_id: "$route_id"
+          remote_addr: "$remote_addr"
+        timeout: 5
+  # Standalone route table (hot-reloaded every second).
+  apisix.yaml: |
+    routes:
+      - id: lakehouse-data
+        uri: /lakehouse/data/*
+        plugins:
+          # Flow D step 1: clients call APISIX with the Keycloak token.
+          # bearer_only + discovery: signature checked against Keycloak's
+          # JWKS; requests without a valid token are rejected with 401.
+          openid-connect:
+            # Trusted issuer — deploy-time value, NO default: set it to the
+            # guard's public endpoint (PR #27 login provider, flat `roles`
+            # claim which facis.apisix reads) or to the Keycloak realm URL.
+            # The egress NetworkPolicy below must allow this address.
+            discovery: "REPLACE-AT-DEPLOY: <trusted-issuer>/.well-known/openid-configuration"
+            client_id: "facis-lakehouse-api"
+            client_secret: "${{APISIX_OIDC_CLIENT_SECRET}}"
+            bearer_only: true
+            scope: "openid profile"
+            # verify the signature locally against the issuer's JWKS (the
+            # guard only serves JWKS on its admin port, so introspection
+            # would fail); audience + issuer are checked via claim_validator
+            use_jwks: true
+            claim_validator:
+              audience: ["facis-lakehouse-api"]
+              issuer:
+                valid_issuers: ["REPLACE-AT-DEPLOY: <trusted-issuer>"]
+            token_signing_alg_values_expected: "RS256"
+            realm: "facis"
+          # FR-IAM-009: OPA decides on the APISIX-verified token's claims
+          # (facis.apisix decodes the bearer token in input.request.headers).
+          # Deny -> 403. TC-GOV-001: denied without VC/token.
+          opa:
+            host: "http://guard-policy.guard-local.svc.cluster.local:8181"  # deploy-time: <guard-release>-policy.<guard-ns>:8181
+            # the plugin reads `allow` at the top of what this path returns —
+            # that is the `result` rule, not the whole package
+            policy: "facis/apisix/result"
+          # Externalized rate limiter (NF-12 follow-up / deviation D-2):
+          # 10 req/min per client. Keyed on the forwarded client address —
+          # behind ingress-nginx, remote_addr would be the ingress
+          # controller's own address, i.e. one bucket for everybody.
+          # The per-agreement limit stays enforced at the DSP endpoint itself.
+          limit-count:
+            count: 10
+            time_window: 60
+            # key_type defaults to "var": APISIX resolves the nginx variable
+            # named by `key`: "http_x_real_ip" (X-Real-IP, set by the ingress
+            # controller), NOT "$http_x_real_ip" (a literal "$..." name is
+            # not found and limit-count falls back to remote_addr, i.e. one
+            # bucket for everybody behind ingress-nginx).
+            key: "http_x_real_ip"
+            policy: "local"
+            rejected_code: 429
+          # /lakehouse/data/<assetId> -> GET /api/data/<assetId> (HMAC-signed
+          # URL params pass through untouched).
+          proxy-rewrite:
+            regex_uri: ["^/lakehouse/data/(.*)$", "/api/data/$1"]
+          # FR-IAM-010: every request emits a structured JSON audit event
+          # (method, uri, status, latency, route id) to the log stack.
+          http-logger:
+            uri: "http://facis-log-intake.orce.svc.cluster.local:8080/apisix"
+            # APISIX 3.13 http-logger has no include_req_headers_except: an explicit
+            # log_format with only safe fields, so tokens/cookies are never logged.
+            log_format:
+              method: "$request_method"
+              uri: "$uri"
+              status: "$status"
+              latency: "$request_time"
+              route_id: "$route_id"
+              remote_addr: "$remote_addr"
+            timeout: 5
+        upstream:
+          type: roundrobin
+          nodes:
+            "facis-dsp-connector-orce.orce.svc.cluster.local:1880": 1
+    #END
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: facis-apisix
+  namespace: orce
+  labels:
+    app.kubernetes.io/name: facis-apisix
+    app.kubernetes.io/component: gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: facis-apisix
+      app.kubernetes.io/component: gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: facis-apisix
+        app.kubernetes.io/component: gateway
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: apisix
+          # Pin by digest at deploy (infrastructure/wstack lock convention).
+          # Needs >= 3.8 for the core `opa` plugin.
+          image: "apache/apisix:3.13.0-debian"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 9080 }
+          env:
+            - name: APISIX_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: facis-apisix-oidc
+                  key: client-secret
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: config, mountPath: /usr/local/apisix/conf/config.yaml, subPath: config.yaml, readOnly: true }  # subPath: ConfigMap updates do NOT reach the pod; restart to reload config.yaml
+            - { name: config, mountPath: /usr/local/apisix/conf/apisix.yaml, subPath: apisix.yaml, readOnly: true }
+            - { name: logs, mountPath: /usr/local/apisix/logs }
+          resources:
+            requests: { cpu: "100m", memory: "128Mi" }
+            limits: { cpu: "500m", memory: "512Mi" }
+      volumes:
+        - name: config
+          configMap: { name: facis-apisix-config }
+        - name: logs
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: facis-apisix
+  namespace: orce
+  labels:
+    app.kubernetes.io/name: facis-apisix
+    app.kubernetes.io/component: gateway
+spec:
+  selector:
+    app.kubernetes.io/name: facis-apisix
+    app.kubernetes.io/component: gateway
+  ports:
+    - { name: http, port: 9080, targetPort: http }
+---
+# Gateway reachable only from the ingress controller; egress only to the DSP
+# ORCE pod + policy engine (orce ns), DNS, and Keycloak over 443.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: facis-apisix
+  namespace: orce
+  labels:
+    app.kubernetes.io/name: facis-apisix
+    app.kubernetes.io/component: gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: facis-apisix
+      app.kubernetes.io/component: gateway
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+      ports: [{ port: 9080 }]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: orce }
+      ports:
+        - { port: 1880 }   # facis-dsp-connector-orce (upstream /api/data)
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: guard-local }  # deploy-time: the guard's namespace
+      ports:
+        - { port: 8181 }   # guard-policy (OPA data API)
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        # external OIDC issuer (e.g. identity.facis.cloud Keycloak realm).
+        # DEPLOY-TIME: narrow this ipBlock to the issuer's address/CIDR; the
+        # guard issuer is covered by the guard-namespace rule above instead.
+        - ipBlock: { cidr: 0.0.0.0/0 }
+      ports:
+        - { port: 443 }
+    # In-cluster OIDC issuer (the guard, PR #27): allow egress to the
+    # namespace where the guard is deployed and to its HTTP port. Adjust the
+    # namespace label and port to the deploy-time `discovery` value above.
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: guard }
+      ports:
+        - { port: 8080 }   # guard public endpoint (discovery + JWKS)

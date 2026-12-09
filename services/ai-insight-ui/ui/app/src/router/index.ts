@@ -114,6 +114,10 @@ const routes: RouteRecordRaw[] = [
       { path: 'all',      name: 'AllProducts',    component: () => import('@/views/data-products/AllProductsView.vue'),    meta: { title: 'All Data Products' } },
       { path: 'energy',   name: 'EnergyProducts', component: () => import('@/views/data-products/EnergyProductsView.vue'), meta: { title: 'Energy Data Products' } },
       { path: 'city',     name: 'CityProducts',   component: () => import('@/views/data-products/CityProductsView.vue'),   meta: { title: 'City Data Products' } },
+      // dev-only: the filtered view posts to /demo/data on the local mock
+      ...(import.meta.env.DEV ? [
+        { path: 'my-data',  name: 'MyData',        component: () => import('@/views/data-products/FilteredDataView.vue'), meta: { title: 'My Data (filtered)', requiresAuth: true, roles: ['viewer', 'analyst', 'operator', 'admin'] as UserRole[] } },
+      ] : []),
       { path: ':id',      name: 'ProductDetail',  component: () => import('@/views/data-products/ProductDetailView.vue'),  meta: { title: 'Product Detail' } }
     ]
   },

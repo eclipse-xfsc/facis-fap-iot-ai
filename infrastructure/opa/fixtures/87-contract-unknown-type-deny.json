@@ -1,0 +1,6 @@
+{
+  "name": "87-contract-unknown-type-deny",
+  "query": "facis/contract/enforce",
+  "input": {"contract_type": "urn:facis:contract:does-not-exist", "roles": ["data_analyst"]},
+  "expect": "deny"
+}

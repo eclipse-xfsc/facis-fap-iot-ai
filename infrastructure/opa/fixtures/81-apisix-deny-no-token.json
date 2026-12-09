@@ -1,0 +1,6 @@
+{
+  "name": "81-apisix-deny-no-token",
+  "query": "facis/apisix/result",
+  "input": {"request": {"path": "/lakehouse/data/dataset:facis:net-grid-hourly", "method": "GET", "headers": {}}},
+  "expect": "deny"
+}

@@ -58,7 +58,7 @@
     "type": "function",
     "z": "subflow_trino_token",
     "name": "Prepare OIDC token request",
-    "func": "const normalizeVerify = (value, fallback) => {\n    if (value === undefined || value === null || value === '') return fallback;\n    const lowered = String(value).trim().toLowerCase();\n    if (['true', '1', 'yes', 'on'].includes(lowered)) return true;\n    if (['false', '0', 'no', 'off'].includes(lowered)) return false;\n    return String(value);\n};\n\nconst formEncode = (pairs) => Object.entries(pairs)\n    .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v))\n    .join('&');\n\nconst tokenUrl = env.get('AI_INSIGHT_TRINO__OIDC_TOKEN_URL') || '';\nconst clientId = env.get('AI_INSIGHT_TRINO__OIDC_CLIENT_ID') || '';\nconst clientSecret = env.get('AI_INSIGHT_TRINO__OIDC_CLIENT_SECRET') || '';\nconst username = env.get('AI_INSIGHT_TRINO__OIDC_USERNAME') || '';\nconst password = env.get('AI_INSIGHT_TRINO__OIDC_PASSWORD') || '';\nconst scope = env.get('AI_INSIGHT_TRINO__OIDC_SCOPE') || 'openid';\nconst oidcVerify = normalizeVerify(env.get('AI_INSIGHT_TRINO__OIDC_VERIFY'), true);\n\nconst now = Date.now();\nconst cacheKey = ['trino-auth', tokenUrl, clientId, username].join('|');\nconst cacheMap = global.get('aiInsightTrinoTokenCache') || {};\nconst cached = cacheMap[cacheKey];\nif (!msg.trinoForceRefresh && cached && cached.accessToken && Number(cached.expiresAt || 0) > now + 30000) {\n    msg.trinoAuth = {\n        access_token: cached.accessToken,\n        expires_at: cached.expiresAt,\n        source: 'cache',\n        oidc_verify: oidcVerify,\n    };\n    return [msg, null, null];\n}\n\nif (!tokenUrl || !clientId || !clientSecret || !username || !password) {\n    msg.statusCode = 502;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { detail: 'Trino authentication failed' };\n    return [null, msg, null];\n}\n\nmsg.method = 'POST';\nmsg.url = tokenUrl;\nmsg.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };\nmsg.payload = formEncode({\n    grant_type: 'password',\n    client_id: clientId,\n    client_secret: clientSecret,\n    username,\n    password,\n    scope,\n});\nmsg.rejectUnauthorized = oidcVerify !== false;\nmsg._tokenCacheKey = cacheKey;\nmsg._oidcVerify = oidcVerify;\nreturn [null, null, msg];\n",
+    "func": "const normalizeVerify = (value, fallback) => {\n    if (value === undefined || value === null || value === '') return fallback;\n    const lowered = String(value).trim().toLowerCase();\n    if (['true', '1', 'yes', 'on'].includes(lowered)) return true;\n    if (['false', '0', 'no', 'off'].includes(lowered)) return false;\n    return String(value);\n};\n\nconst formEncode = (pairs) => Object.entries(pairs)\n    .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v))\n    .join('&');\n\nconst tokenUrl = env.get('AI_INSIGHT_TRINO__OIDC_TOKEN_URL') || '';\nconst clientId = env.get('AI_INSIGHT_TRINO__OIDC_CLIENT_ID') || '';\nconst clientSecret = env.get('AI_INSIGHT_TRINO__OIDC_CLIENT_SECRET') || '';\nconst username = env.get('AI_INSIGHT_TRINO__OIDC_USERNAME') || '';\nconst password = env.get('AI_INSIGHT_TRINO__OIDC_PASSWORD') || '';\nconst scope = env.get('AI_INSIGHT_TRINO__OIDC_SCOPE') || 'openid';\nconst oidcVerify = normalizeVerify(env.get('AI_INSIGHT_TRINO__OIDC_VERIFY'), true);\n// Flow D / F8: a machine client can exchange its FapServiceCredential for a\n// short-lived token (JWT bearer grant) instead of a static password — no\n// credential material on the data path. The credential is a jwt_vc_json (a JWT),\n// supplied via AI_INSIGHT_TRINO__SERVICE_CREDENTIAL_JSON (mounted secret) or a\n// {\"jwt\": \"...\"} envelope. Schema: schemas/credentials/FapServiceCredential.schema.json.\nconst grant = String(env.get('AI_INSIGHT_TRINO__OIDC_GRANT') || 'password');\nlet assertion = '';\nif (grant === 'service_credential') {\n    assertion = String(env.get('AI_INSIGHT_TRINO__SERVICE_CREDENTIAL_JSON') || '').trim();\n    if (assertion.startsWith('{')) {\n        try { assertion = String(JSON.parse(assertion).jwt || ''); } catch (e) { assertion = ''; }\n    }\n    if (assertion.split('.').length !== 3) {\n        node.warn(JSON.stringify({ event: 'ai_insight.trino_token', result: 'invalid_service_credential', at: new Date().toISOString() }));\n        msg.statusCode = 502;\n        msg.headers = { 'Content-Type': 'application/json' };\n        msg.payload = { detail: 'Trino authentication failed' };\n        return [null, msg, null];\n    }\n}\n\nconst now = Date.now();\nconst cacheKey = ['trino-auth', tokenUrl, clientId, grant, grant === 'service_credential' ? 'svc' : username].join('|');\nconst cacheMap = global.get('aiInsightTrinoTokenCache') || {};\nconst cached = cacheMap[cacheKey];\nif (!msg.trinoForceRefresh && cached && cached.accessToken && Number(cached.expiresAt || 0) > now + 30000) {\n    msg.trinoAuth = {\n        access_token: cached.accessToken,\n        expires_at: cached.expiresAt,\n        source: 'cache',\n        oidc_verify: oidcVerify,\n    };\n    return [msg, null, null];\n}\n\nconst missing = grant === 'service_credential'\n    ? (!tokenUrl || !clientId || !clientSecret || !assertion)\n    : (!tokenUrl || !clientId || !clientSecret || !username || !password);\nif (missing) {\n    msg.statusCode = 502;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { detail: 'Trino authentication failed' };\n    return [null, msg, null];\n}\n\nmsg.method = 'POST';\nmsg.url = tokenUrl;\nmsg.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };\nmsg._grant = grant;\nmsg.payload = grant === 'service_credential'\n    ? formEncode({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion, client_id: clientId, client_secret: clientSecret, scope })\n    : formEncode({ grant_type: 'password', client_id: clientId, client_secret: clientSecret, username, password, scope });\nmsg.rejectUnauthorized = oidcVerify !== false;\nmsg._tokenCacheKey = cacheKey;\nmsg._oidcVerify = oidcVerify;\nreturn [null, null, msg];\n",
     "outputs": 3,
     "noerr": 0,
     "initialize": "",
@@ -103,7 +103,7 @@
     "type": "function",
     "z": "subflow_trino_token",
     "name": "Finalize token response",
-    "func": "if (Number(msg.statusCode || 0) < 200 || Number(msg.statusCode || 0) >= 300) {\n    msg.statusCode = 502;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { detail: 'Trino authentication failed' };\n    return [null, msg];\n}\n\nconst payload = msg.payload || {};\nconst accessToken = payload.access_token;\nif (!accessToken) {\n    msg.statusCode = 502;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { detail: 'Trino authentication failed' };\n    return [null, msg];\n}\n\nconst expiresIn = Number(payload.expires_in || 300);\nconst expiresAt = Date.now() + Math.max(expiresIn - 15, 30) * 1000;\nconst cacheMap = global.get('aiInsightTrinoTokenCache') || {};\nif (msg._tokenCacheKey) {\n    cacheMap[msg._tokenCacheKey] = { accessToken, expiresAt };\n    global.set('aiInsightTrinoTokenCache', cacheMap);\n}\n\nmsg.trinoAuth = {\n    access_token: String(accessToken),\n    expires_at: expiresAt,\n    source: 'oidc_password_grant',\n    oidc_verify: msg._oidcVerify,\n};\nreturn [msg, null];\n",
+    "func": "if (Number(msg.statusCode || 0) < 200 || Number(msg.statusCode || 0) >= 300) {\n    msg.statusCode = 502;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { detail: 'Trino authentication failed' };\n    return [null, msg];\n}\n\nconst payload = msg.payload || {};\nconst accessToken = payload.access_token;\nif (!accessToken) {\n    msg.statusCode = 502;\n    msg.headers = { 'Content-Type': 'application/json' };\n    msg.payload = { detail: 'Trino authentication failed' };\n    return [null, msg];\n}\n\nconst expiresIn = Number(payload.expires_in || 300);\nconst expiresAt = Date.now() + Math.max(expiresIn - 15, 30) * 1000;\nconst cacheMap = global.get('aiInsightTrinoTokenCache') || {};\nif (msg._tokenCacheKey) {\n    cacheMap[msg._tokenCacheKey] = { accessToken, expiresAt };\n    global.set('aiInsightTrinoTokenCache', cacheMap);\n}\n\nmsg.trinoAuth = {\n    access_token: String(accessToken),\n    expires_at: expiresAt,\n    source: (msg._grant === 'service_credential') ? 'fap_service_credential' : 'oidc_password_grant',\n    oidc_verify: msg._oidcVerify,\n};\nreturn [msg, null];\n",
     "outputs": 2,
     "noerr": 0,
     "initialize": "",
@@ -389,32 +389,43 @@
     "y": 160,
     "wires": [
       [
-        "fn_policy_rate_limit"
+        "sw_auth_anomaly"
       ]
     ]
   },
   {
-    "id": "fn_policy_rate_limit",
+    "id": "fn_declare_lakehouse_reads_anomaly",
     "type": "function",
     "z": "tab_ai_insight_anomaly",
-    "name": "PolicyAndRateLimit",
-    "func": "// The authorization decision, logged once with the correlation id of the request\n// (the token's own verification is logged by ai-insight-auth).\nconst decide = () => {\n    const toBool = (value, fallback) => {\n        if (value === undefined || value === null || value === '') return fallback;\n        const lowered = String(value).trim().toLowerCase();\n        if (['true', '1', 'yes', 'on'].includes(lowered)) return true;\n        if (['false', '0', 'no', 'off'].includes(lowered)) return false;\n        return fallback;\n    };\n\n    const parseList = (value, fallback) => {\n        if (value === undefined || value === null || value === '') return fallback;\n        try {\n            const parsed = JSON.parse(value);\n            if (Array.isArray(parsed)) return parsed.map((item) => String(item));\n        } catch (_) {\n            // ignore\n        }\n        return fallback;\n    };\n\n    // NF-6: authentication failures (401/503) come from the shared token\n    // verifier (ai-insight-auth) and pass through untouched.\n    if (msg.authRejected) {\n        return [null, msg, null];\n    }\n\n    const headers = (msg.req && msg.req.headers) || {};\n    const pickHeader = (name) => headers[String(name || '').toLowerCase()];\n\n    const policyEnabled = toBool(env.get('AI_INSIGHT_POLICY__ENABLED'), true);\n    const agreementHeader = env.get('AI_INSIGHT_POLICY__AGREEMENT_HEADER') || 'x-agreement-id';\n    const assetHeader = env.get('AI_INSIGHT_POLICY__ASSET_HEADER') || 'x-asset-id';\n    // At least one of these roles is required; the default is the AI Insight\n    // roles of the credential schemas.\n    const requiredRoles = parseList(env.get('AI_INSIGHT_POLICY__REQUIRED_ROLES'), ['administrator', 'data_scientist', 'data_analyst']);\n    const allowedAgreements = parseList(env.get('AI_INSIGHT_POLICY__ALLOWED_AGREEMENT_IDS'), []);\n    const allowedAssets = parseList(env.get('AI_INSIGHT_POLICY__ALLOWED_ASSET_IDS'), []);\n\n    // Request scope (what is being asked for) still travels as headers.\n    // Identity (who is asking) only ever comes from the verified token.\n    const agreementId = String(pickHeader(agreementHeader) || '').trim();\n    const assetId = String(pickHeader(assetHeader) || '').trim();\n\n    const roles = (msg.identity && Array.isArray(msg.identity.roles)) ? msg.identity.roles : [];\n\n    if (policyEnabled) {\n        if (!agreementId || !assetId) {\n            msg.statusCode = 403;\n            msg.headers = { 'Content-Type': 'application/json' };\n            msg.payload = { detail: 'Missing required governance headers' };\n            return [null, msg, null];\n        }\n\n        const hasRequiredRole = requiredRoles.length === 0 || requiredRoles.some((role) => roles.includes(role));\n        if (!hasRequiredRole) {\n            msg.statusCode = 403;\n            msg.headers = { 'Content-Type': 'application/json' };\n            msg.payload = { detail: 'Policy denied: none of the required roles (' + requiredRoles.join(', ') + ')' };\n            return [null, msg, null];\n        }\n\n        if (allowedAgreements.length > 0 && !allowedAgreements.includes(agreementId)) {\n            msg.statusCode = 403;\n            msg.headers = { 'Content-Type': 'application/json' };\n            msg.payload = { detail: 'Policy denied for agreement_id' };\n            return [null, msg, null];\n        }\n\n        if (allowedAssets.length > 0 && !allowedAssets.includes(assetId)) {\n            msg.statusCode = 403;\n            msg.headers = { 'Content-Type': 'application/json' };\n            msg.payload = { detail: 'Policy denied for asset_id' };\n            return [null, msg, null];\n        }\n    }\n\n    const rateLimitEnabled = toBool(env.get('AI_INSIGHT_RATE_LIMIT__ENABLED'), true);\n    const rpm = Math.max(1, Number(env.get('AI_INSIGHT_RATE_LIMIT__REQUESTS_PER_MINUTE') || 10));\n    // Keyed by the verified subject so a spoofed agreement header can neither\n    // evade nor pollute another caller's window.\n    const subject = (msg.identity && msg.identity.sub) || 'anonymous';\n    const limiterKey = subject + '|' + (agreementId || 'unknown-agreement');\n\n    if (rateLimitEnabled) {\n        const bucketKey = 'aiInsightRateLimitBuckets';\n        const buckets = global.get(bucketKey) || {};\n        const now = Date.now();\n        const windowMs = 60 * 1000;\n        let bucket = buckets[limiterKey];\n        if (!bucket || now - bucket.windowStart >= windowMs) {\n            bucket = { windowStart: now, count: 0 };\n        }\n        if (bucket.count >= rpm) {\n            const retryAfter = Math.max(1, Math.ceil((bucket.windowStart + windowMs - now) / 1000));\n            msg.statusCode = 429;\n            msg.headers = {\n                'Content-Type': 'application/json',\n                'Retry-After': String(retryAfter),\n            };\n            msg.payload = { detail: 'Agreement rate limit exceeded' };\n            buckets[limiterKey] = bucket;\n            global.set(bucketKey, buckets);\n            return [null, null, msg];\n        }\n        bucket.count += 1;\n        buckets[limiterKey] = bucket;\n        global.set(bucketKey, buckets);\n    }\n\n    msg.accessContext = {\n        agreement_id: agreementId || 'unknown-agreement',\n        asset_id: assetId || 'unknown-asset',\n        roles,\n        subject,\n    };\n\n    return [msg, null, null];\n};\nconst alreadyRejected = msg.authRejected === true;\nconst decision = decide();\nif (!alreadyRejected) {\n    const outs = Array.isArray(decision) ? decision : [decision];\n    const out = outs.find((m) => m) || {};\n    const allowed = !!outs[0] && !(Number(out.statusCode) >= 400);\n    node.warn(JSON.stringify({\n        event: 'ai_insight.decision',\n        correlationId: msg._authCorrelationId || null,\n        at: new Date().toISOString(),\n        result: allowed ? 'allowed' : 'denied',\n        code: (!allowed && out.payload && out.payload.detail) || null,\n        sub: (msg.identity && msg.identity.sub) || null,\n        roles: (msg.identity && msg.identity.roles) || []\n    }));\n}\nreturn decision;\n",
-    "outputs": 3,
+    "name": "declare lakehouse reads",
+    "func": "// Declares the lakehouse tables this endpoint reads, so the shared\n// aiinsight.policy gate can ask facis.lakehouse/read for each of them.\n// Table names stay configurable through env.\nmsg._lakehouseReads = [\n        { layer: 'gold', table: String(env.get('AI_INSIGHT_TRINO__TABLE_NET_GRID_HOURLY') || 'net_grid_hourly'), columns: ['hour', 'net_grid_kw'] },\n    ];\nreturn msg;\n",
+    "outputs": 1,
     "noerr": 0,
     "initialize": "",
     "finalize": "",
     "libs": [],
-    "x": 860,
+    "x": 770,
     "y": 100,
     "wires": [
       [
-        "node_get_trino_token"
-      ],
+        "link_call_policy_anomaly"
+      ]
+    ]
+  },
+  {
+    "id": "link_call_policy_anomaly",
+    "type": "link call",
+    "z": "tab_ai_insight_anomaly",
+    "name": "aiinsight.policy",
+    "links": [
+      "aiinsight_policy_gate_in"
+    ],
+    "timeout": "5",
+    "x": 900,
+    "y": 100,
+    "wires": [
       [
-        "http_resp_403_json"
-      ],
-      [
-        "http_resp_429_json"
+        "sw_gate_anomaly"
       ]
     ]
   },
@@ -624,5 +635,63 @@
     "x": 860,
     "y": 500,
     "wires": []
+  },
+  {
+    "id": "sw_auth_anomaly",
+    "type": "switch",
+    "z": "tab_ai_insight_anomaly",
+    "name": "route on statusCode (auth)",
+    "property": "statusCode",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "gte",
+        "v": "400",
+        "vt": "num"
+      },
+      {
+        "t": "else"
+      }
+    ],
+    "checkall": "false",
+    "repair": false,
+    "outputs": 2,
+    "wires": [
+      [
+        "http_resp_403_json"
+      ],
+      [
+        "fn_declare_lakehouse_reads_anomaly"
+      ]
+    ]
+  },
+  {
+    "id": "sw_gate_anomaly",
+    "type": "switch",
+    "z": "tab_ai_insight_anomaly",
+    "name": "route on statusCode (gate)",
+    "property": "statusCode",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "gte",
+        "v": "400",
+        "vt": "num"
+      },
+      {
+        "t": "else"
+      }
+    ],
+    "checkall": "false",
+    "repair": false,
+    "outputs": 2,
+    "wires": [
+      [
+        "http_resp_403_json"
+      ],
+      [
+        "node_get_trino_token"
+      ]
+    ]
   }
 ]

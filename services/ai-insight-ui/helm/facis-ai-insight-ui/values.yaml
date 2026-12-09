@@ -115,6 +115,47 @@ aiInsight:
   #    proxy calls the runtime's own loopback. Use http://ai-insight-service:8080
   #    only if the backend is split back into its own :8080 service.
   serviceUrl: "http://127.0.0.1:1880"
+  # -- Verified-token auth, shared by the UI dispatcher (flows/tabs/0-Dispatcher)
+  #    and the ai-insight flows running on the same ORCE. ISSUER/JWKS_URL/AUDIENCE
+  #    are all REQUIRED outside local dev: without them the dispatcher refuses
+  #    every action with not_configured (fail closed).
+  auth:
+    # -- AI_INSIGHT_AUTH__MODE — must be "verified" (the removed "off" fails closed with 401)
+    mode: "verified"
+    # -- AI_INSIGHT_AUTH__ISSUER — Keycloak: https://identity.facis.cloud/realms/facis ; guard: <publicUrl>/
+    issuer: ""
+    # -- AI_INSIGHT_AUTH__JWKS_URL — Keycloak: <issuer>/protocol/openid-connect/certs
+    jwksUrl: ""
+    # -- AI_INSIGHT_AUTH__AUDIENCE — required; the Keycloak client needs an audience mapper
+    audience: ""
+    # -- AI_INSIGHT_AUTH__ROLES_CLAIM — "roles" for guard tokens, "realm_access.roles" for Keycloak
+    rolesClaim: "roles"  # the guard (PR #27) issues a flat roles claim; Keycloak uses realm_access.roles
+  # -- Local policy gate + policy engine (OPA) of Flow D, read by the
+  #    PolicyAndRateLimit nodes of the ai-insight flows on this ORCE.
+  policy:
+    # -- AI_INSIGHT_POLICY__ENABLED
+    enabled: true
+    # -- AI_INSIGHT_POLICY__REQUIRED_ROLES — aligned with the OPA vocabulary
+    #    (infrastructure/opa/bundle/facis/vocabulary/data.json)
+    requiredRoles: ["administrator", "data_scientist", "data_analyst"]
+    # -- allow-lists; the UI proxy (1-AI-Insight-Proxy) sends agreement-ui / asset-ui
+    allowedAgreementIds: ["agreement-ui"]
+    allowedAssetIds: ["asset-ui"]
+    # -- AI_INSIGHT_POLICY__OPA_URL: policy engine serving infrastructure/opa/bundle:
+    #    the guard chart's policy-engine Service (<guard-release>-policy in the
+    #    guard's namespace; release "guard", namespace "guard-local" in the local
+    #    wstack), or `opa run --server --addr :8181` for a bare local OPA.
+    opaUrl: "http://guard-policy.guard-local.svc.cluster.local:8181"
+    # -- AI_INSIGHT_POLICY__OPA_ENABLED — set "false" only for local dev without OPA
+    opaEnabled: true
+    # -- AI_INSIGHT_POLICY__BUNDLE_VERSION — logged with every OPA decision event
+    bundleVersion: "demo"
+  # -- Rate limit (prompt-volume side of SRS §8.3), keyed by verified sub|agreement.
+  rateLimit:
+    # -- AI_INSIGHT_RATE_LIMIT__ENABLED
+    enabled: true
+    # -- AI_INSIGHT_RATE_LIMIT__REQUESTS_PER_MINUTE (429 + Retry-After beyond it)
+    requestsPerMinute: 10
 
 # ---------------------------------------------------------------------------
 # Keycloak / OIDC settings

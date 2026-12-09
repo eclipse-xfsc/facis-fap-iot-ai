@@ -1,0 +1,6 @@
+{
+  "name": "85-contract-enforce-operator-different-range",
+  "query": "facis/contract/enforce",
+  "input": {"contract_type": "urn:facis:contract:net-grid-hourly:operations-recent", "roles": ["operator"], "org_did": "did:web:facis.city.example"},
+  "expect": "allow"
+}
