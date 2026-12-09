@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Installs the FACIS local test CA into the operating system trust store so
 # browsers trust https://localhost:8443 natively, with no per-browser setup.
-# Usage: ./install-trust-ca.sh   (re-run after regenerating the CA)
+# The CA is generated per machine by ./generate-local-certs.sh; its key is
+# never committed, and the CA is name-constrained to localhost.
+# Usage: ./generate-local-certs.sh && ./install-trust-ca.sh
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CA_CRT="${SCRIPT_DIR}/local-test-ca.crt"
+CA_CRT="${SCRIPT_DIR}/generated/local-test-ca.crt"
 CA_NAME="facis-local-test-ca"
 
 if [[ ! -f "${CA_CRT}" ]]; then
-  echo "ERROR: ${CA_CRT} not found" >&2
+  echo "ERROR: ${CA_CRT} not found. Run ./generate-local-certs.sh first." >&2
   exit 1
 fi
 
