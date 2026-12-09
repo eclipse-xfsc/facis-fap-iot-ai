@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Local acceptance test (TC-SSO-001): NiFi authenticates through the guard
+     (Ory Hydra) like the other FAP web applications. The client
+     "facis-nifi" is registered by services/guard/local/values-local.yaml with
+     redirect URI https://localhost:8443/nifi/ -->
+<loginIdentityProviders>
+    <provider>
+        <identifier>guard-oidc</identifier>
+        <class>org.apache.nifi.web.security.oidc.OidcService</class>
+        <property name="OIDC Discovery URL">http://localhost:8444/.well-known/openid-configuration</property>
+        <property name="Client ID">facis-nifi</property>
+        <property name="Client Secret"></property>
+        <property name="Preferred JSON Web Token Signature Algorithm">RS256</property>
+        <property name="OIDC Connect Timeout">10 secs</property>
+        <property name="OIDC Read Timeout">10 secs</property>
+        <property name="OIDC Supported Scopes">openid</property>
+        <property name="OIDC Claim Identifying User">sub</property>
+    </provider>
+</loginIdentityProviders>

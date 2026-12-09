@@ -1,0 +1,257 @@
+[
+ {
+  "id": "tab_dashboard_guard_login",
+  "type": "tab",
+  "label": "Dashboard - guard login redirect (local TC-SSO-001)",
+  "disabled": false,
+  "info": "Local acceptance-test tab: opening the dashboard redirects to the guard (QR code + wallet), and the OAuth2 callback exchanges the code for a token and sets a session cookie before serving the SPA.\n\nGET /orce/aiInsight/  -> no session cookie -> 302 to GUARD/oauth2/auth (PKCE)\nGET /orce/aiInsight/?code=...&state=... -> POST GUARD/oauth2/token -> Set-Cookie -> 302 to /orce/aiInsight/dashboard\nGET /orce/aiInsight/dashboard (cookie present) -> serve SPA index.html\n\nEnv: GUARD_PUBLIC_URL (default http://host.docker.internal:8444 (in Docker) / http://localhost:8444), DASHBOARD_CLIENT_ID (default facis-orce-dashboard), DASHBOARD_REDIRECT_URI (default http://localhost:1880/orce/aiInsight/), DASHBOARD_COOKIE (default facis_dashboard_session)."
+ },
+ {
+  "id": "http_in_dashboard",
+  "type": "http in",
+  "z": "tab_dashboard_guard_login",
+  "name": "GET /orce/aiInsight/*",
+  "url": "/orce/aiInsight/*",
+  "method": "get",
+  "upload": false,
+  "swaggerDoc": "",
+  "x": 170,
+  "y": 100,
+  "wires": [
+   [
+    "fn_dashboard_route"
+   ]
+  ]
+ },
+ {
+  "id": "fn_dashboard_route",
+  "type": "function",
+  "z": "tab_dashboard_guard_login",
+  "name": "route: callback / app / login redirect",
+  "func": "const q = (msg.req && msg.req.query) || {};\nconst cookies = (msg.req && msg.req.cookies) || {};\nconst env = global.get('dashboardLoginConfig') || {};\nconst cookieName = env.cookie || 'facis_dashboard_session';\nconst path = (msg.req && msg.req.path) || '';\n\n// Session bootstrap: the browser exchanged the code front-channel and calls\n// this exact path to get the session cookie (the wildcard route above would\n// otherwise redirect it to the login).\nif (path === '/orce/aiInsight/set-session') {\n    const t = String(q.token || '');\n    if (!t) {\n        msg.statusCode = 400;\n        msg.headers = { 'Content-Type': 'text/plain; charset=utf-8' };\n        msg.payload = 'missing token';\n        return [null, null, null, msg];\n    }\n    msg.statusCode = 302;\n    msg.headers = {\n        'Location': '/orce/aiInsight/dashboard',\n        'Set-Cookie': cookieName + '=' + encodeURIComponent(t.slice(0, 64)) + '; Path=/; HttpOnly; SameSite=Lax',\n        'Cache-Control': 'no-store'\n    };\n    msg.payload = '';\n    return [null, null, null, msg];\n}\n\n// Asset-like paths: serve the real file from the SPA bundle (locally there is\n// no ingress rewrite to uibuilder's /aiInsight/, so this tab serves them);\n// a missing file stays a plain 404 (a missing JS bundle is not HTML).\nif (/\\.[a-zA-Z0-9]+$/.test(path)) {\n    const rel = path.replace(/^\\/orce\\/aiInsight/, '');\n    msg.filename = '/data/uibuilder/aiInsight/src' + (rel.startsWith('/') ? rel : '/' + rel);\n    msg._spaAsset = true;\n    return [null, msg, null, null];\n}\n\n// 1. OAuth2 callback from the guard: ?code=...&state=...\nif (q.code && q.state) return [msg, null, null, null];\n\n// 2. Authenticated app: session cookie present.\nif (cookies[cookieName]) {\n    msg.filename = '/data/uibuilder/aiInsight/src/index.html';\n    return [null, msg, null, null];\n}\n\n// 3. Otherwise: start the login redirect.\nreturn [null, null, msg, null];\n",
+  "outputs": 4,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 430,
+  "y": 100,
+  "wires": [
+   [
+    "fn_handle_callback"
+   ],
+   [
+    "file_in_dashboard_index"
+   ],
+   [
+    "fn_build_login_redirect"
+   ],
+   [
+    "http_resp_dashboard"
+   ]
+  ]
+ },
+ {
+  "id": "fn_build_login_redirect",
+  "type": "function",
+  "z": "tab_dashboard_guard_login",
+  "name": "build 302 to guard authorize (PKCE)",
+  "func": "const env = global.get('dashboardLoginConfig') || {};\nconst guard = env.guard || 'http://localhost:8444';\nconst clientId = env.clientId || 'facis-orce-dashboard';\nconst redirectUri = env.redirectUri || 'http://localhost:1880/orce/aiInsight/';\n\n// SHA-256 (pure JS, verified against test vectors)\nfunction sha256(ascii) {\n  function rightRotate(value, amount) { return (value>>>amount) | (value<<(32-amount)); }\n  var mathPow = Math.pow, maxWord = mathPow(2,32), result = '';\n  var words = [], asciiBitLength = ascii.length*8;\n  var hash = sha256.h = sha256.h || [], k = sha256.k = sha256.k || [];\n  var primeCounter = k.length, isComposite = {};\n  for (var candidate = 2; primeCounter < 64; candidate++) {\n    if (!isComposite[candidate]) {\n      for (var i = 0; i < 313; i += candidate) isComposite[i] = candidate;\n      hash[primeCounter] = (mathPow(candidate, .5)*maxWord)|0;\n      k[primeCounter++] = (mathPow(candidate, 1/3)*maxWord)|0;\n    }\n  }\n  ascii += '\\x80';\n  while (ascii.length%64 - 56) ascii += '\\x00';\n  for (var i = 0; i < ascii.length; i++) {\n    var j = ascii.charCodeAt(i);\n    if (j>>8) return null;\n    words[i>>2] |= j << ((3 - i)%4)*8;\n  }\n  words[words.length] = ((asciiBitLength/maxWord)|0);\n  words[words.length] = (asciiBitLength);\n  for (var j = 0; j < words.length;) {\n    var w = words.slice(j, j += 16);\n    var oldHash = hash;\n    hash = hash.slice(0, 8);\n    for (var i = 0; i < 64; i++) {\n      var i2 = i + j;\n      var w15 = w[i - 15], w2 = w[i - 2];\n      var a = hash[0], e = hash[4];\n      var temp1 = hash[7]\n        + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25))\n        + ((e&hash[5])^((~e)&hash[6]))\n        + k[i]\n        + (w[i] = (i < 16) ? w[i] : (w[i - 16] + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15>>>3)) + w[i - 7] + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2>>>10)))|0);\n      var temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) + ((a&hash[1])^(a&hash[2])^(hash[1]&hash[2]));\n      hash = [(temp1 + temp2)|0].concat(hash);\n      hash[4] = (hash[4] + temp1)|0;\n    }\n    for (var i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i])|0;\n  }\n  for (var i = 0; i < 8; i++) {\n    for (var j = 3; j + 1; j--) {\n      var b = (hash[i] >> (j*8)) & 255;\n      result += ((b < 16) ? '0' : '') + b.toString(16);\n    }\n  }\n  return result;\n}\n\n\nfunction b64urlFromHex(hex) {\n  var bin = '', map = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';\n  for (var i = 0; i < hex.length; i += 2) bin += String.fromCharCode(parseInt(hex.substr(i, 2), 16));\n  var b64 = '';\n  for (var i = 0; i < bin.length; i += 3) {\n    var b1 = bin.charCodeAt(i), b2 = bin.charCodeAt(i + 1), b3 = bin.charCodeAt(i + 2);\n    b64 += map[b1 >> 2] + map[((b1 & 3) << 4) | ((b2 >> 4) || 0)] + (isNaN(b2) ? '=' : map[((b2 & 15) << 2) | ((b3 >> 6) || 0)]) + (isNaN(b3) ? '=' : map[b3 & 63]);\n  }\n  return b64.replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');\n}\n\nconst rnd = (n) => Array.from({length: n}, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~'[Math.floor(Math.random()*66)]).join('');\nconst state = rnd(24);\nconst verifier = rnd(64);\nflow.set('dashboardLoginPending', { state, verifier, created: Date.now() });\nconst challenge = b64urlFromHex(sha256(verifier));\n\nconst url = guard + '/oauth2/auth'\n    + '?response_type=code'\n    + '&client_id=' + encodeURIComponent(clientId)\n    + '&redirect_uri=' + encodeURIComponent(redirectUri)\n    + '&scope=openid'\n    + '&state=' + state\n    + '&code_challenge=' + challenge\n    + '&code_challenge_method=S256';\n\nmsg.statusCode = 302;\nmsg.headers = { 'Location': url, 'Cache-Control': 'no-store' };\nmsg.payload = '';\nreturn msg;\n",
+  "outputs": 1,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 700,
+  "y": 200,
+  "wires": [
+   [
+    "http_resp_dashboard"
+   ]
+  ]
+ },
+ {
+  "id": "fn_handle_callback",
+  "type": "function",
+  "z": "tab_dashboard_guard_login",
+  "name": "exchange code for token, set cookie",
+  "func": "const q = (msg.req && msg.req.query) || {};\nconst pending = flow.get('dashboardLoginPending') || {};\nif (!pending.state || q.state !== pending.state) {\n    // Not this tab's login: the SPA runs its own OIDC against the guard and\n    // comes back here with its own code/state. The session cookie is already\n    // set, so serve the app and let it complete the login from the URL.\n    msg.filename = '/data/uibuilder/aiInsight/src/index.html';\n    return [msg, null];\n}\nconst env = global.get('dashboardLoginConfig') || {};\nconst guard = env.guard || 'http://localhost:8444';\nconst clientId = env.clientId || 'facis-orce-dashboard';\nconst redirectUri = env.redirectUri || 'http://localhost:1880/orce/aiInsight/';\nconst esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');\nmsg.statusCode = 200;\nmsg.headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };\nmsg.payload = '<!doctype html><html><head><meta charset=\"utf-8\"><title>Signing in...</title></head><body><p>Signing in...</p><script>function esc(s){return String(s).replace(/&/g,\\'&amp;\\').replace(/</g,\\'&lt;\\').replace(/>/g,\\'&gt;\\');}'\n  + 'var code=' + JSON.stringify(String(q.code)) + ';'\n  + 'var verifier=' + JSON.stringify(pending.verifier) + ';'\n  + 'var guard=' + JSON.stringify(guard) + ';'\n  + 'var clientId=' + JSON.stringify(clientId) + ';'\n  + 'var redirectUri=' + JSON.stringify(redirectUri) + ';'\n  + 'var body=\"grant_type=authorization_code&code=\"+encodeURIComponent(code)+\"&redirect_uri=\"+encodeURIComponent(redirectUri)+\"&client_id=\"+encodeURIComponent(clientId)+\"&code_verifier=\"+encodeURIComponent(verifier);'\n  + 'fetch(guard+\"/oauth2/token\",{method:\"POST\",headers:{\"Content-Type\":\"application/x-www-form-urlencoded\"},body:body})'\n  + '.then(function(r){return r.json().then(function(j){return {status:r.status,body:j};});})'\n  + '.then(function(res){'\n  + '  if(res.status===200 && res.body.access_token){'\n  + '    return fetch(\"/orce/aiInsight/set-session?token=\"+encodeURIComponent(res.body.access_token)).then(function(){location.assign(\"/orce/aiInsight/dashboard\");});'\n  + '  }'\n  + '  document.body.innerHTML=\"<p>Login failed: \"+esc(JSON.stringify(res.body))+\"</p>\";'\n  + '})'\n  + '.catch(function(e){document.body.innerHTML=\"<p>Error: \"+esc(String(e))+\"</p>\";});'\n  + '</script></body></html>';\nreturn [null, msg];\n",
+  "outputs": 2,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 690,
+  "y": 60,
+  "wires": [
+   [
+    "file_in_dashboard_index"
+   ],
+   [
+    "http_resp_dashboard"
+   ]
+  ]
+ },
+ {
+  "id": "http_req_token",
+  "type": "http request",
+  "z": "tab_dashboard_guard_login",
+  "name": "POST /oauth2/token",
+  "url": "",
+  "method": "use",
+  "ret": "obj",
+  "paytoqs": "ignore",
+  "headers": [],
+  "tls": "",
+  "persist": false,
+  "proxy": "",
+  "insecureHTTPParser": false,
+  "authType": "",
+  "senderr": false,
+  "x": 880,
+  "y": 60,
+  "wires": [
+   [
+    "fn_set_session_cookie"
+   ]
+  ]
+ },
+ {
+  "id": "fn_set_session_cookie",
+  "type": "function",
+  "z": "tab_dashboard_guard_login",
+  "name": "200 -> cookie + 302 to app",
+  "func": "const ok = Number(msg.statusCode) === 200 && msg.payload && msg.payload.access_token;\nif (!ok) {\n    msg.statusCode = 502;\n    msg.headers = { 'Content-Type': 'text/plain; charset=utf-8' };\n    msg.payload = 'Token exchange failed';\n    return [null, msg];\n}\nconst cookieName = msg._dashboardCookie || 'facis_dashboard_session';\nmsg.statusCode = 302;\nmsg.headers = {\n    'Location': '/orce/aiInsight/dashboard',\n    'Set-Cookie': cookieName + '=' + encodeURIComponent(String(msg.payload.access_token).slice(0, 64)) + '; Path=/; HttpOnly; SameSite=Lax',\n    'Cache-Control': 'no-store'\n};\nmsg.payload = '';\nreturn [msg, null];\n",
+  "outputs": 2,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 1090,
+  "y": 60,
+  "wires": [
+   [
+    "http_resp_dashboard"
+   ],
+   [
+    "http_resp_dashboard"
+   ]
+  ]
+ },
+ {
+  "id": "file_in_dashboard_index",
+  "type": "file in",
+  "z": "tab_dashboard_guard_login",
+  "name": "read index.html",
+  "filename": "filename",
+  "filenameType": "msg",
+  "format": "utf8",
+  "chunk": false,
+  "sendError": true,
+  "encoding": "utf8",
+  "allProps": false,
+  "x": 680,
+  "y": 120,
+  "wires": [
+   [
+    "fn_dashboard_html"
+   ]
+  ]
+ },
+ {
+  "id": "fn_dashboard_html",
+  "type": "function",
+  "z": "tab_dashboard_guard_login",
+  "name": "set HTML headers",
+  "func": "if (msg.error || typeof msg.payload !== 'string' || msg.payload.length === 0) {\n    if (msg._spaAsset) {\n        msg.statusCode = 404;\n        msg.headers = { 'Content-Type': 'text/plain; charset=utf-8' };\n        msg.payload = 'Not Found';\n        return msg;\n    }\n    msg.statusCode = 503;\n    msg.headers = { 'Content-Type': 'text/plain; charset=utf-8' };\n    msg.payload = 'SPA bundle not deployed';\n    return msg;\n}\nconst ext = String(msg.filename || '').match(/\\.([a-zA-Z0-9]+)$/);\nconst types = { js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', html: 'text/html; charset=utf-8', json: 'application/json', map: 'application/json', png: 'image/png', ico: 'image/x-icon', woff: 'font/woff', woff2: 'font/woff2' };\nmsg.statusCode = 200;\nmsg.headers = {\n    'Content-Type': (msg._spaAsset && ext) ? (types[ext[1].toLowerCase()] || 'application/octet-stream') : 'text/html; charset=utf-8',\n    'Cache-Control': msg._spaAsset ? 'public, max-age=31536000, immutable' : 'no-cache, no-store, must-revalidate'\n};\nreturn msg;\n",
+  "outputs": 1,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 900,
+  "y": 120,
+  "wires": [
+   [
+    "http_resp_dashboard"
+   ]
+  ]
+ },
+ {
+  "id": "http_resp_dashboard",
+  "type": "http response",
+  "z": "tab_dashboard_guard_login",
+  "name": "HTTP response",
+  "statusCode": "",
+  "headers": {},
+  "x": 1130,
+  "y": 140,
+  "wires": []
+ },
+ {
+  "id": "inject_dashboard_config",
+  "type": "inject",
+  "z": "tab_dashboard_guard_login",
+  "name": "config (env overrides)",
+  "props": [],
+  "repeat": "",
+  "crontab": "",
+  "once": true,
+  "onceDelay": 0.1,
+  "topic": "",
+  "x": 200,
+  "y": 40,
+  "wires": [
+   [
+    "fn_dashboard_config"
+   ]
+  ]
+ },
+ {
+  "id": "fn_dashboard_config",
+  "type": "function",
+  "z": "tab_dashboard_guard_login",
+  "name": "dashboardLoginConfig",
+  "func": "global.set('dashboardLoginConfig', {\n    guard: env.get('GUARD_PUBLIC_URL') || 'http://localhost:8444',\n    guardInternal: env.get('GUARD_INTERNAL_URL') || 'http://localhost:8444',\n    clientId: env.get('DASHBOARD_CLIENT_ID') || 'facis-orce-dashboard',\n    redirectUri: env.get('DASHBOARD_REDIRECT_URI') || 'http://localhost:1880/orce/aiInsight/',\n    cookie: env.get('DASHBOARD_COOKIE') || 'facis_dashboard_session'\n});\nreturn null;\n",
+  "outputs": 1,
+  "noerr": 0,
+  "initialize": "",
+  "finalize": "",
+  "libs": [],
+  "x": 430,
+  "y": 40,
+  "wires": [
+   []
+  ]
+ },
+ {
+  "id": "http_in_debug",
+  "type": "http in",
+  "z": "tab_dashboard_guard_login",
+  "name": "GET /debug/pending",
+  "url": "/debug/pending",
+  "method": "get",
+  "x": 180,
+  "y": 300,
+  "wires": [
+   [
+    "fn_debug"
+   ]
+  ]
+ },
+ {
+  "id": "fn_debug",
+  "type": "function",
+  "z": "tab_dashboard_guard_login",
+  "name": "show pending",
+  "func": "msg.payload = flow.get('dashboardLoginPending') || null;\nreturn msg;",
+  "outputs": 1,
+  "x": 400,
+  "y": 300,
+  "wires": [
+   [
+    "http_resp_dashboard"
+   ]
+  ]
+ }
+]

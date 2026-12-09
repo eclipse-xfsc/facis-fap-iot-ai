@@ -7,7 +7,7 @@
       "client_name" (default .clientId .name)
       "grant_types" (list "authorization_code")
       "response_types" (list "code")
-      "scope" "openid"
+      "scope" (default "openid" .scope)
       "redirect_uris" $redirects
       "post_logout_redirect_uris" (default list .postLogoutRedirectUris)
       "audience" (default list .audience)

@@ -120,7 +120,64 @@ Notes:
   Trino and the AI insights aren't available locally.
 - Delete `.env.local` before building the UI bundle, or the local issuer gets built in.
 
-## 6. Clean up
+## 6. The three GUI logins on one local cluster (TC-SSO-001)
+
+The acceptance test TC-SSO-001 asks for a wallet login on each of the three FAP GUIs. On a
+local kind cluster, all three go through the same guard:
+
+| GUI | URL | Wallet role (`present.sh`) |
+|---|---|---|
+| ORCE dashboard and the AI Insight UI it serves | http://localhost:1880/orce/ and http://localhost:1880/orce/aiInsight/ | `data_scientist` |
+| NiFi | https://localhost:8443/nifi/ | `operator` |
+
+Prerequisite: Part A steps 0 to 3 done, the guard at **http://localhost:8444**. `up.sh`
+registers the application clients from `values-local.yaml` (`facis-orce-dashboard`,
+`facis-nifi`) and the role policy from `policy-data/`, so re-running it is enough after a
+cluster reset.
+
+1. **ORCE with the AI Insight UI.** In the `orce` namespace, load the login tab and the SPA
+   bundle into the ORCE pod, and forward the port:
+
+   ```bash
+   kubectl -n orce create configmap orce-flows-json \
+     --from-file=flows.json=services/ai-insight-ui/orce/flows/dashboard-guard-login.json \
+     --dry-run=client -o yaml | kubectl apply -f -
+   printf '{"issuer":"http://localhost:8444","clientId":"facis-orce-dashboard","audience":"facis-orce","scope":"openid"}\n' \
+     > services/ai-insight-ui/ui/app/dist/auth-config.json
+   kubectl -n orce cp services/ai-insight-ui/ui/app/dist/. <orce-pod>:/data/uibuilder/aiInsight/src/
+   kubectl -n orce port-forward svc/orce 1880:1880 &
+   ```
+
+   Open **http://localhost:1880/orce/aiInsight/**, then run
+   `services/guard/local/present.sh data_scientist`. The ORCE pod's `/data` is an emptyDir:
+   re-run the `kubectl cp` after every pod restart.
+
+2. **NiFi.** Apply the standalone local manifest and forward the port:
+
+   ```bash
+   kubectl apply -f services/simulation/k8s/nifi/nifi-local-kind.yaml
+   kubectl -n nifi port-forward svc/nifi 8443:8443 &
+   ```
+
+   Open **https://localhost:8443/nifi/** (the OIDC login starts at
+   `/nifi-api/oauth2/authorization/consumer`). The HTTPS certificate is signed by the repo's
+   local test CA (`services/simulation/k8s/nifi/certs/local-test-ca.crt`): import it once into
+   your browser's trusted roots, or click through the warning once. No other machine-specific
+   change is needed; see
+   [`services/simulation/k8s/nifi/README.md`](../../simulation/k8s/nifi/README.md). Then run
+   `services/guard/local/present.sh operator`. `data_scientist` is refused for NiFi: the local
+   policy allows only `administrator` and `operator` for the `facis-nifi` client.
+
+Gotchas:
+
+- Port-forwards die with the shell that started them: start them detached (`setsid ... &`)
+  and re-check with `ss -tlnp`.
+- The OIDC callback URL is single-use and bound to the login session: never reload
+  `.../oidc/callback?code=...`, start a new login instead.
+- After login, the AI Insight UI lands on `/orce/aiInsight/dashboard`; the former `/app`
+  target has no router route and shows the SPA's 404.
+
+## 7. Clean up
 
 ```bash
 services/guard/local/down.sh                     # the port-forward and the namespace
