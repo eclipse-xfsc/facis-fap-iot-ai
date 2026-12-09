@@ -279,48 +279,84 @@ function send(res, code, obj, headers) {
 }
 
 const DEMO_HTML = `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Flow D demo — local panel</title>
+<html lang="en"><head><meta charset="utf-8"><title>Flow D demo: local panel</title>
 <style>
- body{font-family:system-ui,sans-serif;margin:16px;background:#0d1117;color:#c9d1d9}
- h1{font-size:18px} h2{font-size:14px;color:#8b949e;text-transform:uppercase;margin:18px 0 6px}
- button{background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:6px 12px;margin:3px;cursor:pointer}
- button:hover{background:#30363d} button.primary{background:#1f6feb;border-color:#1f6feb;color:#fff}
- .ok{color:#3fb950}.ko{color:#f85149}.warn{color:#d29922}
- pre{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:8px;max-height:260px;overflow:auto;font-size:12px;white-space:pre-wrap}
- #claims{color:#79c0ff}
+ /* Same design tokens as the product UI (services/ai-insight-ui/ui/app/src/styles/tokens.css) */
+ :root{
+   --color-canvas:#E1E7EF; --color-surface:#FFFFFF; --color-primary:#005FFF; --color-primary-hover:#2563EB;
+   --color-primary-soft:#ECF4FF; --color-secondary:#3B82F6; --color-text:#1F2937; --color-muted:#6B7280;
+   --color-border:#E5E7EB; --color-success:#10B981; --color-success-dark:#15803D; --color-success-soft:#DCFCE7;
+   --color-warning:#F59E0B; --color-warning-dark:#92400E; --color-warning-light:#FEF3C7;
+   --color-danger:#EF4444; --color-danger-dark:#991B1B; --color-danger-soft:#FEF2F2; --color-danger-light:#FEE2E2;
+   --color-info-dark:#1D4ED8; --color-info-light:#DBEAFE; --color-surface-2:#F3F4F6;
+   --radius-control:8px; --radius-small:6px; --shadow-soft:0 1px 4px rgba(0,0,0,.10);
+   --font-sans:-apple-system,BlinkMacSystemFont,'Segoe UI','Roboto','Helvetica Neue',Arial,sans-serif;
+   --font-mono:'JetBrains Mono','Fira Code','Cascadia Code',monospace;
+ }
+ body{font-family:var(--font-sans);margin:0;background:var(--color-canvas);color:var(--color-text)}
+ header{padding:16px 24px;background:var(--color-surface);border-bottom:1px solid var(--color-border);box-shadow:var(--shadow-soft)}
+ header h1{font-size:18px;margin:0 0 4px;color:var(--color-text)}
+ header .sub{font-size:12px;color:var(--color-muted)}
+ main{padding:24px;display:flex;flex-direction:column;gap:16px;max-width:1100px;margin:0 auto}
+ section.card{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-control);padding:16px 20px;box-shadow:var(--shadow-soft)}
+ h2{font-size:12px;color:var(--color-muted);text-transform:uppercase;letter-spacing:.05em;margin:0 0 10px;font-weight:600}
+ button{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:var(--radius-small);padding:6px 12px;margin:3px;cursor:pointer;font-size:13px;font-family:var(--font-sans);transition:all .15s}
+ button:hover{border-color:var(--color-primary);color:var(--color-primary)}
+ button.primary{background:var(--color-primary);border-color:var(--color-primary);color:#fff;font-weight:600}
+ button.primary:hover{background:var(--color-primary-hover);color:#fff}
+ .ok{color:var(--color-success-dark);background:var(--color-success-soft);padding:1px 6px;border-radius:20px;font-size:12px;font-weight:600}
+ .ko{color:var(--color-danger-dark);background:var(--color-danger-soft);padding:1px 6px;border-radius:20px;font-size:12px;font-weight:600}
+ .warn{color:var(--color-warning-dark);background:var(--color-warning-light);padding:1px 6px;border-radius:20px;font-size:12px;font-weight:600}
+ pre{background:var(--color-surface-2);border:1px solid var(--color-border);border-radius:var(--radius-small);padding:10px;max-height:260px;overflow:auto;font-size:12px;white-space:pre-wrap;font-family:var(--font-mono);color:var(--color-text)}
+ #claims{color:var(--color-info-dark)}
+ table{border-collapse:collapse;width:100%;font-size:12px;margin-top:10px}
+ th{background:var(--color-surface-2);text-align:left;padding:6px 10px;border-bottom:1px solid var(--color-border);font-size:11px;text-transform:uppercase;color:var(--color-muted)}
+ td{padding:6px 10px;border-bottom:1px solid var(--color-border);font-family:var(--font-mono)}
+ .hint{font-size:12px;color:var(--color-muted);margin-top:6px;line-height:1.5}
 </style></head><body>
-<h1>Flow D demo — Lakehouse &amp; AI access (local)</h1>
-<div>Guard: <span id="guard"></span> · OPA: <span id="opa"></span> · API mock: <span id="api"></span></div>
-
+<header><h1>Flow D demo: Lakehouse &amp; AI access (local)</h1>
+<div class="sub">Guard: <span id="guard"></span> · OPA: <span id="opa"></span> · API mock: <span id="api"></span></div></header>
+<main>
+<section class="card">
 <h2>1 · Persona (login via the guard, role presented to the stub)</h2>
 <button onclick="login('data_scientist')">data_scientist (200)</button>
 <button onclick="login('data_analyst')">data_analyst (403 purpose)</button>
 <button onclick="login('operator')">operator (403 role)</button>
 <pre id="claims">no token</pre>
 
-<h2>2 · Workflow steps (real API calls to the mock on :8080)</h2>
+</section>
+<section class="card">
+<h2>2 · Workflow steps (real API calls to the mock on :8090)</h2>
 <button class="primary" onclick="stepInsight()">Insight energy-summary (expect 200)</button>
 <button onclick="stepNoToken()">No token (expect 401)</button>
 <button onclick="stepSpam()">Spam 12× (expect 429)</button>
-<pre id="result">—</pre>
+<pre id="result">-</pre>
 
-<h2>3 · Policy engine (OPA) live — table / column / row / APISIX route</h2>
+</section>
+<section class="card">
+<h2>3 · Policy engine (OPA) live: table / column / row / APISIX route</h2>
 <button onclick="opa('facis/ai_insight/allow', {roles: claims.roles||[], purpose: claims.purpose||[]})">ai_insight.allow (purpose)</button>
 <button onclick="opa('facis/lakehouse/read', {roles: claims.roles||[], org_did: claims.org_did||'', layer:'gold', table:'net_grid_hourly', columns:['hour','net_grid_kw']})">lakehouse.read (table/column)</button>
 <button onclick="opa('facis/lakehouse/read', {roles: claims.roles||[], org_did: claims.org_did||'', layer:'silver', table:'consumer_load', columns:['load_kw']})">lakehouse.read consumer_load (restricted column)</button>
 <button onclick="opaRowFilter()">row_filter (row level, token org_did)</button>
 <button onclick="opaRowFilter('did:web:org-b.local.test')">row_filter other org (expect deny)</button>
 <button onclick="opaApisix()">route APISIX facis.apisix (/lakehouse/data/…)</button>
-<pre id="opa">—</pre>
+<pre id="opa">-</pre>
 
-<h2>3b · Filtered data preview: rows AND columns per profile (TC-GOV-001)</h2>
+</section>
+<section class="card">
+<h2>3b · Filtered data preview: rows and columns per profile (TC-GOV-001)</h2>
 <button class="primary" onclick="previewData()">Preview gold.net_grid_hourly as my profile</button>
-<div>Compare personas: <b>data_analyst</b> (H1 2026 rows, no cost_eur), <b>administrator</b> (all 9 rows, all columns — the unfiltered contrast), <b>data_scientist</b> (expect 403: no row filter for that role).</div>
+<div class="hint">Compare personas: <b>data_analyst</b> (H1 2026 rows, no cost_eur), <b>administrator</b> (all 9 rows, all columns: the unfiltered contrast), <b>data_scientist</b> (expect 403: no row filter for that role).</div>
 <pre id="preview">-</pre>
 <div id="table"></div>
+</section>
+</main>
 
+</section>
+<section class="card">
 <h2>4 · Decision journal (ai_insight.* events, credential-free)</h2>
-<pre id="events">—</pre>
+<pre id="events">-</pre>
 
 <script>
 var token = null, claims = {};
@@ -344,16 +380,16 @@ async function login(role) {
   if (r.status === 200) {
     token = r.body.accessToken; claims = r.body.claims;
     show('claims', claims);
-    show('result', 'logged in as ' + role + ' — 5 min token, claims roles=' + JSON.stringify(claims.roles) + ' purpose=' + JSON.stringify(claims.purpose) + ' org_did=' + claims.org_did, 'ok');
+    show('result', 'logged in as ' + role + ': 5 min token, claims roles=' + JSON.stringify(claims.roles) + ' purpose=' + JSON.stringify(claims.purpose) + ' org_did=' + claims.org_did, 'ok');
   } else show('result', r.body, 'ko');
 }
 async function stepInsight() {
   var r = await req('/api/v1/insights/energy-summary', { method: 'POST', body: JSON.stringify({ start_ts: new Date(Date.now()-86400000).toISOString(), end_ts: new Date().toISOString(), timezone: 'UTC' }) });
-  show('result', 'HTTP ' + r.status + (r.status === 200 ? ' — insight: ' + r.body.summary : ' — ' + JSON.stringify(r.body)), r.status === 200 ? 'ok' : 'ko');
+  show('result', 'HTTP ' + r.status + (r.status === 200 ? ': insight: ' + r.body.summary : ': ' + JSON.stringify(r.body)), r.status === 200 ? 'ok' : 'ko');
 }
 async function stepNoToken() {
   var r = await req('/api/v1/insights/energy-summary', { method: 'POST', noAuth: true, body: '{}' });
-  show('result', 'HTTP ' + r.status + ' WWW-Authenticate=' + r.headers.get('www-authenticate') + ' — ' + JSON.stringify(r.body), r.status === 401 ? 'warn' : 'ko');
+  show('result', 'HTTP ' + r.status + ' WWW-Authenticate=' + r.headers.get('www-authenticate') + ': ' + JSON.stringify(r.body), r.status === 401 ? 'warn' : 'ko');
 }
 async function stepSpam() {
   var codes = [];
