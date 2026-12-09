@@ -122,43 +122,48 @@ Notes:
 
 ## 6. The three GUI logins on one local cluster (TC-SSO-001)
 
-The acceptance test TC-SSO-001 asks for a wallet login on each of the three FAP GUIs. On a
-local kind cluster, all three go through the same guard:
+The acceptance test TC-SSO-001 asks for a wallet login on each of the three FAP GUIs
+(AI Insight UI, the Superset dashboard, NiFi). Locally, the AI Insight UI and NiFi go
+through the guard; the Superset dashboard is tested on the cluster only
+(`infrastructure/stackable/superset-oidc-config.yaml`):
 
 | GUI | URL | Wallet role (`present.sh`) |
 |---|---|---|
-| ORCE dashboard and the AI Insight UI it serves | http://localhost:1880/orce/ and http://localhost:1880/orce/aiInsight/ | `data_scientist` |
+| AI Insight UI (Vite dev server, or served by a local ORCE pod) | http://localhost:3000/orce/aiInsight/ or http://localhost:1880/orce/aiInsight/ | `data_scientist` |
 | NiFi | https://localhost:8443/nifi/ | `operator` |
 
-Prerequisite: Part A steps 0 to 3 done, the guard at **http://localhost:8444**. `up.sh`
-registers the application clients from `values-local.yaml` (`facis-orce-dashboard`,
-`facis-nifi`) and the role policy from `policy-data/`, so re-running it is enough after a
-cluster reset.
+Each GUI does its own single login in the browser (authorization code with PKCE, client
+`facis-ai-insight-ui` or `facis-nifi`); there is no server-side login tab. Prerequisite:
+Part A steps 0 to 3 done, the guard at **http://localhost:8444**. `up.sh` registers the
+application clients from `values-local.yaml` (`facis-ai-insight-ui`, `facis-nifi`,
+`facis-superset`) and the role policy from `policy-data/`, so re-running it is enough after
+a cluster reset.
 
-1. **ORCE with the AI Insight UI.** In the `orce` namespace, load the login tab and the SPA
-   bundle into the ORCE pod, and forward the port:
+1. **AI Insight UI.** Either the dev server of step 5, or served by a local ORCE pod: in
+   the `orce` namespace, copy the SPA bundle into the ORCE pod and forward the port:
 
    ```bash
-   kubectl -n orce create configmap orce-flows-json \
-     --from-file=flows.json=services/ai-insight-ui/orce/flows/dashboard-guard-login.json \
-     --dry-run=client -o yaml | kubectl apply -f -
-   printf '{"issuer":"http://localhost:8444","clientId":"facis-orce-dashboard","audience":"facis-orce","scope":"openid"}\n' \
+   printf '{"issuer":"http://localhost:8444","clientId":"facis-ai-insight-ui","audience":"facis-ai-insight","scope":"openid"}\n' \
      > services/ai-insight-ui/ui/app/dist/auth-config.json
    kubectl -n orce cp services/ai-insight-ui/ui/app/dist/. <orce-pod>:/data/uibuilder/aiInsight/src/
    kubectl -n orce port-forward svc/orce 1880:1880 &
    ```
 
-   Open **http://localhost:1880/orce/aiInsight/**, then run
+   Open **http://localhost:1880/orce/aiInsight/** (the dev-server variant:
+   **http://localhost:3000/orce/aiInsight/**), then run
    `services/guard/local/present.sh data_scientist`. The ORCE pod's `/data` is an emptyDir:
    re-run the `kubectl cp` after every pod restart.
 
 2. **NiFi.** Generate the local test PKI on your machine (into the git-ignored
-   `certs/generated/`, and into the `nifi-tls` Secret), then apply the standalone local
-   manifest and forward the port:
+   `certs/generated/`, and into the `nifi-tls` Secret), set the two per-machine
+   placeholders, then apply the standalone local manifest and forward the port:
 
    ```bash
+   GW=$(docker network inspect kind -f '{{(index .IPAM.Config 0).Gateway}}')
    services/simulation/k8s/nifi/certs/generate-local-certs.sh
-   kubectl apply -f services/simulation/k8s/nifi/nifi-local-kind.yaml
+   sed -e "s/KIND_GATEWAY/$GW/" -e "s/INITIAL_ADMIN_DID/did:key:z6MkLocalTestHolder/" \
+     services/simulation/k8s/nifi/nifi-local-kind.yaml | kubectl apply -f -
+   setsid kubectl -n guard-local port-forward --address 127.0.0.1,$GW svc/guard-edge 8444:8080 &
    kubectl -n nifi port-forward svc/nifi 8443:8443 &
    ```
 
@@ -166,17 +171,21 @@ cluster reset.
    `/nifi-api/oauth2/authorization/consumer`). The HTTPS certificate is signed by a local
    test CA generated on your machine (name-constrained to localhost, never committed):
    install it once with `services/simulation/k8s/nifi/certs/install-trust-ca.sh`, or click
-   through the warning once. No other machine-specific change is needed; see
-   [`services/simulation/k8s/nifi/README.md`](../../simulation/k8s/nifi/README.md). Then run
-   `services/guard/local/present.sh operator`. `data_scientist` is refused for NiFi: the local
+   through the warning once. Then run `services/guard/local/present.sh operator` within
+   one minute of opening the login page. `data_scientist` is refused for NiFi: the local
    policy allows only `administrator` and `operator` for the `facis-nifi` client.
+   See [`services/simulation/k8s/nifi/README.md`](../../simulation/k8s/nifi/README.md) for
+   the per-machine settings and the wallet DID.
 
 Gotchas:
 
-- Port-forwards die with the shell that started them: start them detached (`setsid ... &`)
-  and re-check with `ss -tlnp`.
-- The OIDC callback URL is single-use and bound to the login session: never reload
-  `.../oidc/callback?code=...`, start a new login instead.
+- Port-forwards die with the shell that started them, and the NiFi one also stops after a
+  connection error (NiFi speaks HTTPS): start them detached (`setsid ... &`, for NiFi in
+  a restart loop) and re-check with `ss -tlnp`.
+- The OIDC callback URL is single-use and bound to the login session, and NiFi keeps a
+  login in progress for 60 seconds only: never reload `.../oidc/callback?code=...`, start
+  a new login with the wallet at hand instead.
+- Wait for NiFi to boot: `kubectl -n nifi exec deploy/nifi -c nifi -- grep -c 'Started Application' /opt/nifi/nifi-current/logs/nifi-app.log`.
 - After login, the AI Insight UI lands on `/orce/aiInsight/dashboard`; the former `/app`
   target has no router route and shows the SPA's 404.
 
