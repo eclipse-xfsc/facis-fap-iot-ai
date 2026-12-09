@@ -73,7 +73,7 @@ You can re-run it safely. The first run pulls the images and takes a few minutes
 services/guard/local/e2e.sh
 ```
 
-Expect `21 passed`. It runs real OAuth2 logins through Hydra and the login provider, and checks:
+Expect `21 passed, 1 skipped`. It runs real OAuth2 logins through Hydra and the login provider, and checks:
 
 - the token: signature against the JWKS, issuer, audience, subject, claims, lifetime, no refresh
   token;
@@ -81,6 +81,18 @@ Expect `21 passed`. It runs real OAuth2 logins through Hydra and the login provi
   wrong nonce, another holder's credential;
 - the lockout after five refusals, and an administrator lifting it;
 - that the admin APIs aren't routed.
+
+The skipped case is the remembered login (single sign-on), off by default. To play it, install
+with it on, then run the check again; expect `27 passed`:
+
+```bash
+EXTRA_VALUES=services/guard/local/values-remember.yaml services/guard/local/up.sh
+services/guard/local/e2e.sh
+```
+
+It checks that a second application logs in without a presentation, with the claims of the first
+login; that a role the second application refuses, or a credential revoked since the first login,
+asks the wallet again; and that logout ends the remembered login.
 
 `e2e.sh --token <role>` prints one access token, for testing an API locally.
 
@@ -197,8 +209,9 @@ Without `PRESENT_CMD`, the check would play the stub verifier of Part A: on a le
 and says so. `services/ai-insight-service/orce/local/guard-roles-check.sh` needs it
 too, as an absolute path.
 
-Expect `14 passed, 3 skipped`. The skipped cases are those the wallet can't play: a revoked
-credential, an untrusted issuer, and therefore the lockout.
+Expect `14 passed, 4 skipped`. The skipped cases are those the wallet can't play: a revoked
+credential, an untrusted issuer, and therefore the lockout; and the remembered login, which the
+check plays with the stub only.
 
 ## B6. Log in from a browser
 

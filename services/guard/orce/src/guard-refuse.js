@@ -5,7 +5,11 @@
 // GUARD_LOCKOUT_SECONDS. Failures of the platform (verifier, status list or
 // policy engine unavailable) do not count. The page gets a generic message;
 // the reason goes to the audit log only.
-// Outputs: 1 = JSON answer.
+// A remembered login (no presentation was made) is not counted either: its
+// login session is ended, its stored claims dropped, and the authorization
+// starts again, so the user can present a credential (another role, a valid
+// one) instead of being held until the session ends.
+// Outputs: 1 = JSON answer, 2 = end the login session (remembered login).
 const cfg = global.get('guardConfig');
 const g = msg._guard || {};
 const r = g.refusal || { reason: 'refused', countsAsFailure: true };
@@ -13,6 +17,20 @@ const attempts = flow.get('guardAttempts') || {};
 const a = attempts[g.attemptId];
 const now = Date.now();
 let locked = false;
+
+if (a && a.remembered) {
+    delete attempts[g.attemptId];
+    flow.set('guardAttempts', attempts);
+    const sessions = flow.get('guardSessions') || {};
+    if (a.sessionId && sessions[a.sessionId]) { delete sessions[a.sessionId]; flow.set('guardSessions', sessions); }
+    node.log(JSON.stringify({ event: 'guard.login.refused', reason: r.reason, counted: false, client_id: a.appClient, remembered: true }));
+    msg._guard.restartUrl = a.requestUrl;
+    msg.method = 'DELETE';
+    msg.url = (cfg && cfg.hydraAdmin) + '/admin/oauth2/auth/sessions/login?sid=' + encodeURIComponent(a.sessionId || '');
+    msg.headers = { accept: 'application/json' };
+    msg.payload = '';
+    return [null, msg];
+}
 
 if (a) {
     a.busy = false;
@@ -48,4 +66,4 @@ msg.statusCode = 200;
 msg.headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
 delete msg.cookies;
 msg.payload = { state: 'refused', message: locked ? 'Too many failed attempts. Logins are paused for a while.' : (a ? a.message : 'The login was refused.') };
-return msg;
+return [msg, null];

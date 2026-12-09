@@ -61,7 +61,7 @@ async function startLogin(c, opts) {
     assert.ok(r.result[0], 'login start passes');
     let m = r.result[0];
     m.statusCode = 200;
-    m.payload = { challenge: 'chal-1', client: { client_id: opts.client || 'facis-ai-insight-ui' }, skip: false };
+    m.payload = { challenge: 'chal-1', client: { client_id: opts.client || 'facis-ai-insight-ui' }, skip: false, session_id: opts.sid };
     r = await run(c, 'guard-login-request', m);
     if (!r.result[0]) return { refused: r.result[1] };
     m = r.result[0];
@@ -448,7 +448,7 @@ test('policy: deny refuses; allow accepts the login with the holder as subject a
 
     acc.statusCode = 200; acc.payload = { redirect_to: 'https://login.example.org/oauth2/auth?login_verifier=v' };
     r = await run(c, 'guard-login-accepted', acc);
-    deq(r.result.payload, { state: 'done', redirect_to: 'https://login.example.org/oauth2/auth?login_verifier=v' });
+    deq(r.result[0].payload, { state: 'done', redirect_to: 'https://login.example.org/oauth2/auth?login_verifier=v' });
     // the attempt is over: a further poll answers from the attempt, not the verifier
     const again = await poll(c, pm._guard.attemptId, record(vpJwt()));
     assert.equal(again.answer.payload.state, 'done');
@@ -472,7 +472,7 @@ test('lockout: five counted refusals lock the address and the holder; the next s
         const p = await poll(c, s.id, record(vpJwt({ nonce: 'wrong' })));
         p.refused._guard.holder = HOLDER;
         const r = await run(c, 'guard-refuse', p.refused);
-        assert.equal(r.result.payload.state, 'refused');
+        assert.equal(r.result[0].payload.state, 'refused');
     }
     const locks = c.flowCtx.get('guardLockouts');
     assert.ok(locks['addr:203.0.113.7'].until > Date.now());
@@ -749,4 +749,172 @@ test('status: a disclosure neither replaces a claim the issuer signed nor sets a
         const reason = p.refused && p.refused._guard.refusal.reason;
         assert.ok(reason && /not acceptable|not readable/.test(reason), String(name) + ': ' + reason);
     }
+});
+
+// --- remembered login (single sign-on across the applications) ---------------------
+
+const REMEMBER = { GUARD_REMEMBER_FOR_SECONDS: '900' };
+const REQUEST_URL = 'https://login.example.org/oauth2/auth?client_id=facis-dashboard&state=abc';
+
+// A presented login up to the accept reply; returns the accept body.
+async function presentedLogin(c, opts) {
+    opts = opts || {};
+    const s = await startLogin(c, { sid: opts.sid === undefined ? 'sid-1' : opts.sid });
+    const p = await poll(c, s.id, record(opts.vp || vpJwt()));
+    const pm = (await checkList(c, p.next, statusList())).result[0];
+    pm.statusCode = 200; pm.payload = { result: { allow: true } };
+    const acc = (await run(c, 'guard-policy-decision', pm)).result[0];
+    const body = JSON.parse(acc.payload);
+    acc.statusCode = 200; acc.payload = { redirect_to: 'https://login.example.org/oauth2/auth?login_verifier=v' };
+    const r = await run(c, 'guard-login-accepted', acc);
+    return { body, answer: r.result[0] };
+}
+// The authorization server comes back with skip: the browser has a login session.
+async function remembered(c, over) {
+    let r = await run(c, 'guard-login-start', req({ login_challenge: 'chal-2' }, { 'x-forwarded-for': '203.0.113.7' }));
+    const m = r.result[0];
+    m.statusCode = 200;
+    m.payload = Object.assign({ challenge: 'chal-2', client: { client_id: 'facis-dashboard' }, skip: true, subject: HOLDER,
+        session_id: 'sid-1', request_url: REQUEST_URL }, over || {});
+    r = await run(c, 'guard-login-request', m);
+    return { create: r.result[0], error: r.result[1], status: r.result[2], end: r.result[3] };
+}
+
+test('remember: off by default, a login presents again and nothing is kept', async () => {
+    const c = await configured();
+    assert.equal(c.globalCtx.get('guardConfig').rememberFor, 0);
+    const { body } = await presentedLogin(c);
+    assert.equal(body.remember, false);
+    assert.equal(body.remember_for, undefined);
+    deq(c.flowCtx.get('guardSessions') || {}, {});
+    // a login session left from before (remembering switched off) asks the wallet again
+    const r = await remembered(c);
+    assert.equal(r.status, null);
+    assert.equal(r.end.method, 'DELETE');
+    assert.ok(r.end.url.endsWith('/admin/oauth2/auth/sessions/login?sid=sid-1'));
+});
+
+test('remember: an invalid setting fails closed', async () => {
+    for (const v of ['-1', 'x', '43201']) {
+        const c = await configured({ GUARD_REMEMBER_FOR_SECONDS: v });
+        assert.equal(c.globalCtx.get('guardConfig').ok, false, v);
+    }
+});
+
+test('remember: a presented login keeps the session, never beyond the credential', async () => {
+    let c = await configured(REMEMBER);
+    let { body, answer } = await presentedLogin(c);
+    assert.equal(body.remember, true);
+    assert.equal(body.remember_for, 900);
+    assert.equal(answer.payload.state, 'done');
+    const s = c.flowCtx.get('guardSessions')['sid-1'];
+    assert.equal(s.subject, HOLDER);
+    deq(s.credential.roles, ['data_analyst']);
+    assert.equal(s.statusUri, LIST_URI);
+    assert.equal(s.statusIndex, 5);
+    assert.ok(s.expires > Date.now() + 890000 && s.expires <= Date.now() + 900000);
+
+    // a credential that expires in two minutes is remembered for two minutes at most
+    c = await configured(REMEMBER);
+    const exp = Math.floor(Date.now() / 1000) + 120;
+    ({ body } = await presentedLogin(c, { vp: vpJwt({ vp: { holder: HOLDER, verifiableCredential: [roleVcJwt({ exp })] } }) }));
+    assert.ok(body.remember_for > 100 && body.remember_for <= 120, String(body.remember_for));
+
+    // no login session id from the authorization server: nothing to remember
+    c = await configured(REMEMBER);
+    ({ body } = await presentedLogin(c, { sid: '' }));
+    assert.equal(body.remember, false);
+    deq(c.flowCtx.get('guardSessions') || {}, {});
+});
+
+test('remember: the next application logs in without a presentation, checked again', async () => {
+    const c = await configured(REMEMBER);
+    await presentedLogin(c);
+    const r = await remembered(c);
+    assert.equal(r.create, null, 'no presentation request');
+    assert.equal(r.status.url, LIST_URI, 'the status list is read again');
+    // status list still clear, then the policy for this application
+    const pm = (await checkList(c, r.status, statusList())).result[0];
+    const input = JSON.parse(pm.payload).input;
+    assert.equal(input.client_id, 'facis-dashboard');
+    deq(input.roles, ['data_analyst']);
+    pm.statusCode = 200; pm.payload = { result: { allow: true } };
+    const acc = (await run(c, 'guard-policy-decision', pm)).result[0];
+    assert.ok(acc.url.endsWith('/login/accept?login_challenge=chal-2'));
+    const body = JSON.parse(acc.payload);
+    assert.equal(body.subject, HOLDER);
+    assert.equal(body.remember, true);
+    assert.equal(body.remember_for, undefined, 'the session is not extended');
+    deq(body.context.claims, { org_did: ORG, roles: ['data_analyst'], purpose: ['analytics'] });
+    acc.statusCode = 200; acc.payload = { redirect_to: 'https://login.example.org/oauth2/auth?login_verifier=w' };
+    const done = await run(c, 'guard-login-accepted', acc);
+    assert.equal(done.result[1].statusCode, 302);
+    assert.equal(done.result[1].headers.location, 'https://login.example.org/oauth2/auth?login_verifier=w');
+    assert.equal(c.flowCtx.get('guardAttempts')[pm._guard.attemptId], undefined, 'the remembered attempt is gone');
+    // still one session, with its first end
+    assert.equal(Object.keys(c.flowCtx.get('guardSessions')).length, 1);
+});
+
+async function restarted(c, refused) {
+    const r = await run(c, 'guard-refuse', refused);
+    assert.equal(r.result[0], null);
+    const end = r.result[1];
+    assert.equal(end.method, 'DELETE');
+    assert.ok(end.url.endsWith('/admin/oauth2/auth/sessions/login?sid=sid-1'));
+    end.statusCode = 204; end.payload = '';
+    const back = await run(c, 'guard-session-restart', end);
+    assert.equal(back.result[0].statusCode, 302);
+    assert.equal(back.result[0].headers.location, REQUEST_URL);
+    deq(c.flowCtx.get('guardSessions'), {});
+    deq(c.flowCtx.get('guardLockouts') || {}, {}, 'a remembered login is not counted as a failure');
+}
+
+test('remember: a role this application does not allow ends the session and asks the wallet', async () => {
+    const c = await configured(REMEMBER);
+    await presentedLogin(c);
+    const r = await remembered(c);
+    const pm = (await checkList(c, r.status, statusList())).result[0];
+    pm.statusCode = 200; pm.payload = { result: { allow: false, reason: 'role not allowed for this client' } };
+    const d = await run(c, 'guard-policy-decision', pm);
+    await restarted(c, d.result[1]);
+});
+
+test('remember: a credential revoked since the first login is refused at the next application', async () => {
+    const c = await configured(REMEMBER);
+    await presentedLogin(c);
+    const r = await remembered(c);
+    const d = await checkList(c, r.status, statusList(5));
+    assert.ok(d.result[1]._guard.refusal.reason.includes('revoked'));
+    await restarted(c, d.result[1]);
+});
+
+test('remember: an expired, unknown or another subject\'s session asks the wallet again', async () => {
+    for (const [name, setup, over] of [
+        ['expired', (c) => { const s = c.flowCtx.get('guardSessions'); s['sid-1'].expires = Date.now() - 1; }, {}],
+        ['unknown (login provider restarted)', (c) => c.flowCtx.set('guardSessions', {}), {}],
+        ['another subject', () => {}, { subject: 'did:key:z6MkOther' }],
+        ['another session', () => {}, { session_id: 'sid-2' }]
+    ]) {
+        const c = await configured(REMEMBER);
+        await presentedLogin(c);
+        setup(c);
+        const r = await remembered(c, over);
+        assert.equal(r.status, null, name);
+        assert.equal(r.end.method, 'DELETE', name);
+        assert.equal(r.end._guard.restartUrl, REQUEST_URL, name);
+        // the stored session is dropped, except another browser's (sid-2 names none)
+        assert.equal((c.flowCtx.get('guardSessions') || {})['sid-1'] !== undefined, name === 'another session', name);
+    }
+});
+
+test('remember: a restart goes only to the authorization endpoint, and fails closed', async () => {
+    const c = await configured(REMEMBER);
+    await presentedLogin(c);
+    c.flowCtx.set('guardSessions', {});
+    let r = await remembered(c, { request_url: 'https://evil.example.org/elsewhere' });
+    assert.equal(r.error._guardError.code, 502);
+    r = await remembered(c, { request_url: REQUEST_URL });
+    r.end.statusCode = 500; r.end.payload = {};
+    const back = await run(c, 'guard-session-restart', r.end);
+    assert.equal(back.result[1]._guardError.code, 502);
 });

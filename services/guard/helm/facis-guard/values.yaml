@@ -139,6 +139,16 @@ loginProvider:
   #    another credential's status: check it with a revoked credential.
   statusListBitOrder: msb
   attemptTtlSeconds: 300
+  # -- Remembered login (single sign-on across the applications), in seconds.
+  #    0 (default): every login asks the wallet. Otherwise a presented login
+  #    also logs the browser in to the other applications for that long (never
+  #    beyond the credential's expiry, at most 43200), without a new
+  #    presentation. Each of those logins is checked again: the status list
+  #    (a credential revoked since is refused) and the login policy for that
+  #    application (its roles). Logout ends it. With Keycloak as token issuer,
+  #    leave it at 0: Keycloak's own session gives the single sign-on. See the
+  #    README's "Remembered login".
+  rememberForSeconds: 0
   lockout:
     maxFailures: 5
     windowSeconds: 900

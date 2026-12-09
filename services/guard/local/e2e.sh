@@ -12,6 +12,10 @@
 #   3. five refusals lock the address out (429); an administrator lists and
 #      lifts the lockout, and a login works again
 #   4. a malformed login challenge, and the admin API not routed outside
+#   5. with remembering on (loginProvider.rememberForSeconds > 0, stub only):
+#      a second application logs in without a presentation; a role it does not
+#      allow, or a credential revoked since, asks the wallet again; logout ends
+#      the remembered login
 #
 # Usage: services/guard/local/e2e.sh                  run the checks
 #        services/guard/local/e2e.sh --token ROLE [CLIENT]
@@ -91,7 +95,7 @@ login() {
     state="$(urldecode "$(sed -n 's/.*request_uri=\([^&]*\).*/\1/p' <<<"${link}")" | sed -n 's#.*/proof/\([^/]*\)/request-object.*#\1#p')"
     [ -n "${id}" ] && [ -n "${state}" ] || { LOGIN_STATE="page-unreadable"; return 0; }
     if [ -n "${STUB}" ]; then
-        curl -sf --max-time 20 -o /dev/null -X POST -H 'content-type: application/json' "${BASE}/stub/present" \
+        curl -sf --max-time 20 -o "${work}/presented.json" -X POST -H 'content-type: application/json' "${BASE}/stub/present" \
             -d "$(jq -c --arg s "${state}" '. + {state: $s}' <<<"${present}")" || { LOGIN_STATE=stub-unreachable; return 0; }
     else
         local rc=0
@@ -226,6 +230,81 @@ echo "== 4. edge cases"
 [ "$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "${BASE}/guard/login?login_challenge=%3Cbad%3E")" = 400 ] && ok "malformed login challenge -> 400" || bad "malformed challenge accepted"
 [ "$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "${BASE}/admin/clients")" = 404 ] && ok "authorization server admin API not routed" || bad "admin API reachable from outside"
 [ "$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "${BASE}/guard/admin/lockouts")" = 404 ] && ok "lockout endpoints not routed" || bad "lockout endpoints reachable from outside"
+
+echo "== 5. remembered login (single sign-on)"
+# authorize CLIENT: one authorization with the cookie jar of the last login
+# (its login session); sets AUTH_END (callback, login-page or the last URL) and CODE
+authorize() {
+    local challenge url next
+    VERIFIER="$(openssl rand 32 | b64url)"
+    challenge="$(printf '%s' "${VERIFIER}" | openssl dgst -sha256 -binary | b64url)"
+    url="${BASE}/oauth2/auth?response_type=code&client_id=$1&redirect_uri=$(jq -rn --arg u "${REDIRECT}" '$u|@uri')"
+    url="${url}&scope=openid&audience=facis-ai-insight&state=$(openssl rand -hex 8)&nonce=$(openssl rand -hex 8)"
+    url="${url}&code_challenge=${challenge}&code_challenge_method=S256"
+    CODE=""
+    for _ in $(seq 1 10); do
+        case "${url}" in "${REDIRECT}"*) break ;; esac
+        next="$(location "${url}")"
+        [ -n "${next}" ] || break
+        url="${next}"
+    done
+    case "${url}" in
+        "${REDIRECT}"*) AUTH_END=callback; CODE="$(sed -n 's/.*[?&]code=\([^&]*\).*/\1/p' <<<"${url}")" ;;
+        */guard/login\?*)
+            curl -s --max-time 20 -b "${work}/jar" -c "${work}/jar" -o "${work}/page.html" "${url}" >/dev/null || true
+            grep -q 'var id="[0-9a-f]\{64\}"' "${work}/page.html" && AUTH_END=login-page || AUTH_END="${url}" ;;
+        *) AUTH_END="${url}" ;;
+    esac
+}
+remember="$(kubectl --context "${ctx}" -n "${ns}" get configmaps -o json 2>/dev/null | jq -r '[.items[].data.GUARD_REMEMBER_FOR_SECONDS // empty][0] // "0"' 2>/dev/null || echo 0)"
+if [ -z "${STUB}" ]; then
+    skip "remembered login (played with the stub only)"
+elif ! [ "${remember}" -gt 0 ] 2>/dev/null; then
+    skip "remembered login (off: loginProvider.rememberForSeconds is 0)"
+else
+    # a presented login to one application, then another one with the same browser
+    login facis-local-test "$(present '["data_analyst"]')"
+    if [ "${LOGIN_STATE}" = done ] && [ -n "${CODE}" ]; then
+        authorize facis-ai-insight-ui
+        if [ "${AUTH_END}" = callback ] && [ -n "${CODE}" ]; then
+            ok "a second application logs in without a presentation"
+            p="$(jwt_payload "$(token facis-ai-insight-ui | jq -r .access_token)")"
+            jq -e --arg o "${ORG}" '.org_did == $o and .roles == ["data_analyst"]' >/dev/null 2>&1 <<<"${p}" \
+                && ok "its token carries the claims verified at the first login" || bad "claims $(jq -c . <<<"${p}" 2>/dev/null)"
+        else
+            bad "second application: ${AUTH_END}"
+        fi
+    else
+        bad "first login of the remembered session (${LOGIN_STATE})"
+    fi
+
+    # a role the second application does not allow: the wallet is asked again
+    login facis-local-test "$(present '["operator"]')"
+    authorize facis-ai-insight-ui
+    [ "${AUTH_END}" = login-page ] && ok "a role the second application refuses asks the wallet again" || bad "role refused: ${AUTH_END}"
+
+    # a credential revoked after the first login
+    login facis-local-test "$(present '["data_analyst"]')"
+    idx="$(jq -r '.statusListIndex // empty' "${work}/presented.json" 2>/dev/null || true)"
+    if [ -n "${idx}" ] && curl -sf --max-time 20 -o /dev/null -X POST -H 'content-type: application/json' "${BASE}/stub/revoke" -d "{\"index\": ${idx}}"; then
+        authorize facis-ai-insight-ui
+        [ "${AUTH_END}" = login-page ] && ok "a credential revoked since the first login asks the wallet again" || bad "revoked: ${AUTH_END}"
+    else
+        bad "could not revoke the stub credential"
+    fi
+
+    # logout ends the remembered login
+    login facis-ai-insight-ui "$(present '["data_analyst"]')"
+    idt="$(token facis-ai-insight-ui | jq -r '.id_token // empty')"
+    out="${BASE}/oauth2/sessions/logout?id_token_hint=${idt}&post_logout_redirect_uri=$(jq -rn --arg u "${REDIRECT}" '$u|@uri')&state=$(openssl rand -hex 8)"
+    for _ in 1 2 3 4; do
+        case "${out}" in "${REDIRECT}"*) break ;; esac
+        n="$(location "${out}")"; [ -n "${n}" ] || break; out="${n}"
+    done
+    case "${out}" in "${REDIRECT}"*) ok "logout accepted" ;; *) bad "logout: ${out}" ;; esac
+    authorize facis-local-test
+    [ "${AUTH_END}" = login-page ] && ok "after logout the next login asks the wallet" || bad "after logout: ${AUTH_END}"
+fi
 
 echo; echo "${pass} passed, ${fail} failed, ${skipped} skipped"
 [ "${fail}" = 0 ]

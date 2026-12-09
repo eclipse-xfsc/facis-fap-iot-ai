@@ -45,6 +45,35 @@ policy engine unavailable) do not count. `GET /guard/admin/lockouts` lists the l
 `DELETE /guard/admin/lockouts?key=...` lifts one (bearer admin token, inside the cluster only).
 Every decision is logged as a JSON line without credential content.
 
+## Remembered login (single sign-on)
+
+By default every login asks the wallet: a user who opens the AI Insight UI, then NiFi, then the
+dashboard presents three times. `loginProvider.rememberForSeconds` (default `0`, at most `43200`)
+lets a presented login also log the browser in to the other applications for that long:
+
+- The login is accepted with `remember` for that many seconds, never beyond the credential's
+  expiry. The authorization server keeps a login session in a cookie on `publicUrl`; the
+  applications' next logins in that browser come to the login provider as already logged in
+  (`skip`), with no page.
+- The login provider keeps, per login session, what it verified: the claims, the credential's
+  status entry and the end of the session. Each remembered login is checked again, for the
+  application asking: the status list (a credential revoked since the first login is refused at
+  the next application), and the login policy (the roles that application allows). Only then is it
+  accepted, with the same subject and claims. A remembered login does not extend the session.
+- A refused remembered login ends the login session and starts the authorization again, so the
+  user presents a credential (another role, a valid one). It does not count toward the lockout.
+  The same happens when the login provider does not know the session (after a restart: the store
+  is in its memory) or when remembering was switched off since.
+- Logout from any application ends the login session.
+
+Trade-offs: within the window, the wallet is not asked again, so a credential revoked meanwhile is
+caught at the next application's login, not at the next presentation; tokens already issued keep
+their 5 minutes. On a shared machine, the next person at the same browser is logged in until the
+window ends or someone logs out. Keep the window short: 15 minutes (`900`) is enough to go through
+the applications for TC-SSO-001 in guard mode. With Keycloak as the applications' token issuer
+(the guard as its wallet login), leave it at `0`: Keycloak's own session gives the single sign-on,
+and Keycloak logs in through the guard once per Keycloak session anyway.
+
 ## Verifier releases
 
 The verifier routes are the same in the W-Stack releases 1.2.x and 1.3.x; only the body that
@@ -83,8 +112,8 @@ The ingress routes only `/oauth2/`, `/.well-known/`, `/userinfo` and the login p
 authorization server's admin API, the lockout endpoints and the policy engine stay inside the
 cluster, and network policies restrict who reaches them.
 
-Attempts and lockouts are held in the login provider's memory: one replica, and a restart ends
-the logins in progress.
+Attempts, lockouts and remembered logins are held in the login provider's memory: one replica,
+and a restart ends the logins in progress (a remembered login then presents again).
 
 ## Change the login provider
 
@@ -129,7 +158,10 @@ services/guard/local/down.sh    # remove everything
 presentation gives a JWT that verifies against the JWKS, with the expected issuer, audience,
 subject, claims and lifetime, and no refresh token; revoked credential, untrusted issuer, role not
 allowed for the application, wrong nonce and another holder's credential are refused; five
-refusals lock the address out and an administrator lifts it; the admin APIs are not routed.
+refusals lock the address out and an administrator lifts it; the admin APIs are not routed. With
+the remembered login on (`EXTRA_VALUES=services/guard/local/values-remember.yaml up.sh`), it also
+checks the single sign-on: a second application without a presentation, a refused role or a
+credential revoked since asking the wallet again, and logout.
 `e2e.sh --token <role>` prints one access token, for testing an application locally.
 
 To log in to an application from a browser against the local guard (for example the AI Insight
