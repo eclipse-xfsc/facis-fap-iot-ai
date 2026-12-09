@@ -71,7 +71,7 @@ spec:
     spec:
       initContainers:
         - name: conf-init
-          image: apache/nifi:2.1.0
+          image: apache/nifi:2.1.0@sha256:b29ca8ac499444acc83fcffb6502376b41b049dc4d313c5d552dfcf2dee9a2ba
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -82,11 +82,11 @@ spec:
             - { name: nifi-tls, mountPath: /tls }
       containers:
         - name: guard-fwd
-          image: alpine/socat:1.8.0.1
+          image: alpine/socat:1.8.0.1@sha256:87d88ff79bf42ca723fb360e9585c40e2923a2f4df9b9d148b127568ef6b99e7
           command: ["/bin/sh", "-c"]
           args: ["exec socat TCP-LISTEN:8444,fork,reuseaddr,bind=127.0.0.1 TCP:KIND_GATEWAY:8444"]
         - name: nifi
-          image: apache/nifi:2.1.0
+          image: apache/nifi:2.1.0@sha256:b29ca8ac499444acc83fcffb6502376b41b049dc4d313c5d552dfcf2dee9a2ba
           command: ["/opt/nifi/nifi-current/bin/nifi.sh", "run"]
           ports:
             - { name: https, containerPort: 8443 }

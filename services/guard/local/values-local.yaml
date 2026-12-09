@@ -34,15 +34,6 @@ clients:
     # client registration), so the client must allow both
     scope: "openid email"
     # server-side client: no browser calls, no CORS origins needed
-  - clientId: facis-superset
-    name: Dashboard Superset (local)
-    confidential: true
-    secret: local-superset-secret
-    redirectUris: [http://localhost:8444/callback]
-    postLogoutRedirectUris: [http://localhost:8444/callback]
-    audience: [facis-superset]
-    # FAB/Stackable request openid + email
-    scope: "openid email"
 loginProvider:
   verifier:
     url: http://guard-stub-verifier:8080

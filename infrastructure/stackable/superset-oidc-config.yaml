@@ -58,6 +58,8 @@ spec:
                   "authorize_url": "https://<guard-public-host>/oauth2/auth",
               },
           }]
+          # intended mapping: only administrator gets Superset Admin;
+          # data roles get Alpha (all datasources, no admin), operator Gamma
           AUTH_ROLES_MAPPING = {
               "administrator": ["Admin"],
               "data_scientist": ["Alpha"],
