@@ -198,15 +198,28 @@ held in memory: an offer made before the pod restarts can't be redeemed.
 this issuer. Give both the same token file, 32 characters or more, kept outside the repository:
 
 ```bash
-openssl rand -hex 32 > ~/.config/facis-credential-admin/issuer-api-token
+mkdir -p -m 700 ~/.config/facis-credential-admin
+(umask 077; openssl rand -hex 32 > ~/.config/facis-credential-admin/issuer-api-token)
 ISSUER_API_TOKEN_FILE=~/.config/facis-credential-admin/issuer-api-token infrastructure/wstack/local/issuer/deploy.sh
 ```
 
 With the token set, `POST /offers`, `GET /offers` and `GET /offers/<id>` answer only callers that send it
-as a Bearer token, and the issuing page can no longer create offers. `GET /offers/<id>` reports, once the
-wallet has redeemed the offer, the status list entry of the credential (`status: {statusListUri, index}`,
-read from its `status.status_list`), which is what a revocation needs. `deploy.sh` without the setting
-removes the token and brings the open page back.
+as a Bearer token (401 otherwise), and the issuing page can no longer create offers. A token that is blank,
+shorter than 32 characters or has whitespace inside is refused, by `deploy.sh` and by the issuer itself:
+it never leaves the offers open.
+
+`GET /offers/<id>` reports, once the wallet has redeemed the offer, the status list entry of the
+credential (`status: {statusListUri, index}`, read from its `status.status_list`), which is what a
+revocation needs. An offer can be redeemed once, within an hour; `GET /offers/<id>` answers until an hour
+after it was issued, failed or expired. A failed issuance is final: the wallet's retry is refused, and a
+new offer is needed.
+
+The token stays across runs of `deploy.sh` and `up.sh` without the setting: `ISSUER_API_TOKEN_FILE=off`
+removes it and brings the open page back. Put the setting in `settings.env` to keep it explicit.
+In token mode, the other callers of `POST /offers` send the token when `ISSUER_API_TOKEN_FILE` is set in
+their environment: the guard's `wstack/issue.sh` and the connector's `local/wstack-identity-check.sh`.
+A caller that sends no token, such as the connector's `iam.admin` flow (`IAM_ISSUER_URL`), needs an
+issuer without one.
 
 ### Show it: issue, receive, log in
 
