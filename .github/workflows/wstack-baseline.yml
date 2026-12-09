@@ -37,6 +37,9 @@ jobs:
       - name: Unit tests of the checks and scripts
         run: python3 -m unittest discover -s infrastructure/wstack/tests -v
 
+      - name: Unit tests of the test issuer's offers and API token
+        run: node --test infrastructure/wstack/local/issuer/offers.test.js
+
       - name: Unit tests of the inventory generator
         run: python3 -m unittest discover -s ops/icam/tests -v
 

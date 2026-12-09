@@ -16,10 +16,15 @@
 //   returns {id, offer, qr, configuration, title}; GET /offers the recent ones and
 //   what became of them; GET / a page that does both (ui.sh opens it on
 //   localhost); GET /api/schema/<type> the SD-JWT VC type metadata; GET /types;
-//   GET /healthz. GET /wallet/issuer-metadata, GET /wallet/oauth-metadata and POST
-//   /wallet/token, GET /wallet/request/<state>/request-object/request.jwt: the W-Stack's own answers, corrected where strict wallets
-//   refuse them (see strictIssuerMetadata and requestObject below). No authentication: whoever reaches it issues credentials, so it
-//   is only ever port-forwarded.
+//   GET /healthz. GET /offers/<id> one offer, with the status list entry of its
+//   credential once issued ({statusListUri, index}), for revoking it later.
+//   With API_TOKEN set (from a Secret), the offer routes answer only callers that
+//   send it as a Bearer token (the organisation credential administration app),
+//   and the page can no longer issue. Without it, whoever reaches the issuer
+//   issues credentials: it is only ever port-forwarded. GET /wallet/issuer-metadata,
+//   GET /wallet/oauth-metadata and POST /wallet/token, GET /wallet/request/<state>/request-object/request.jwt:
+//   the W-Stack's own answers, corrected where strict wallets refuse them (see
+//   strictIssuerMetadata and requestObject below). Offers and token checks: offers.js.
 // Node.js 18+, no dependencies.
 'use strict';
 const http = require('http');
@@ -27,6 +32,7 @@ const net = require('net');
 const crypto = require('crypto');
 const fs = require('fs');
 const qrcode = require('./qrcode.js');
+const { createOffers, statusOf, apiToken, bearerOk: bearerMatches } = require('./offers.js');
 
 const PORT = Number(process.env.PORT || 8080);
 const TENANT = process.env.TENANT || 'connector';
@@ -39,6 +45,8 @@ const BRIDGE = process.env.BRIDGE_URL || 'http://pre-authorization-bridge-servic
 const VERIFIER = process.env.VERIFIER_URL || 'http://credential-verification-service.ocm-wstack.svc.cluster.local:8080';
 const SIGN = process.env.SIGNER_SIGN_URL || 'http://signer.ocm-wstack.svc.cluster.local:8080/v1/sign';
 const TOPIC = 'facis.local.issuer';
+let API_TOKEN;
+try { API_TOKEN = apiToken(process.env); } catch (e) { console.error(e.message); process.exit(2); }
 if (!/^https:\/\/[^/]+$/.test(ORIGIN)) { console.error('ORIGIN must be https://<tenant host>'); process.exit(2); }
 
 const ROLES = { administrator: 'Administrator', data_engineer: 'Data engineer', data_scientist: 'Data scientist', data_analyst: 'Data analyst', operator: 'Operator' };
@@ -151,8 +159,7 @@ async function register() {
 }
 setInterval(register, 30000);
 
-const pending = new Map();     // offer code -> entry
-const recent = [];             // the last entries, newest first (the page's log)
+const offers = createOffers();
 // the key a wallet asked the credential for (thumbprint of the proof's jwk, or its DID), for display
 function holderOf(proof) {
     try {
@@ -172,32 +179,35 @@ async function offer(id, claims) {
             twoFactor: { enabled: false }, nonce: crypto.randomUUID() } }), 30000));
     const link = rep.CredentialOffer && rep.CredentialOffer.credential_offer;
     if (!link || !rep.Code) throw new Error('the issuance service returned no offer: ' + JSON.stringify(rep.error || rep).slice(0, 200));
-    for (const [k, v] of pending) if (v.until < Date.now()) pending.delete(k);
-    const entry = { id, claims, until: Date.now() + 3600000, offerId: crypto.randomUUID(), state: 'offered', created: Date.now() };
-    pending.set(rep.Code, entry);
-    recent.unshift(entry);
-    recent.length = Math.min(recent.length, 20);
+    const entry = offers.add(rep.Code, id, claims);
     return { id: entry.offerId, offer: link, qr: await qrcode.toString(link, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 }) };
 }
 async function issue(req) {
-    const p = pending.get(req.Code);
-    if (!p) throw new Error('no offer with this code (the issuer restarted?)');
-    const r = await fetch(SIGNER, { method: 'POST', signal: AbortSignal.timeout(20000),
-        headers: { 'content-type': 'application/json', 'x-origin': ORIGIN + '/api/status', 'x-tenantid': req.tenant_id, 'x-groupid': req.group_id || GROUP },
-        body: JSON.stringify({
-            '@context': ['https://www.w3.org/2018/credentials/v1', 'https://w3id.org/security/suites/jws-2020/v1'],
-            type: ['VerifiableCredential', TYPES[p.id].vct], issuer: 'did:web:' + new URL(ORIGIN).hostname, issuanceDate: new Date().toISOString(),
-            format: 'dc+sd-jwt', credentialSubject: Object.assign({}, p.claims, { vct: vctOf(p.id) }), holder: req.Holder || undefined,
-            namespace: req.Namespace, group: req.Group, key: req.SignerKey, status: true, statuslisttype: 'application/statuslist+jwt', nonce: req.Code }) });
-    const text = await r.text();
+    // taken out before signing: one redemption per offer, and a failure is final
+    const p = offers.take(req.Code);
+    if (!p) throw new Error('no offer with this code (used, expired, or the issuer restarted)');
+    let r;
+    try {
+        r = await fetch(SIGNER, { method: 'POST', signal: AbortSignal.timeout(20000),
+            headers: { 'content-type': 'application/json', 'x-origin': ORIGIN + '/api/status', 'x-tenantid': req.tenant_id, 'x-groupid': req.group_id || GROUP },
+            body: JSON.stringify({
+                '@context': ['https://www.w3.org/2018/credentials/v1', 'https://w3id.org/security/suites/jws-2020/v1'],
+                type: ['VerifiableCredential', TYPES[p.id].vct], issuer: 'did:web:' + new URL(ORIGIN).hostname, issuanceDate: new Date().toISOString(),
+                format: 'dc+sd-jwt', credentialSubject: Object.assign({}, p.claims, { vct: vctOf(p.id) }), holder: req.Holder || undefined,
+                namespace: req.Namespace, group: req.Group, key: req.SignerKey, status: true, statuslisttype: 'application/statuslist+jwt', nonce: req.Code }) });
+    } catch (e) {
+        offers.failed(p, 'the signer did not answer: ' + e.message);
+        throw e;
+    }
+    const text = await r.text().catch(() => '');
     if (!r.ok) {
-        Object.assign(p, { state: 'failed', ended: Date.now(), error: 'the signer answered HTTP ' + r.status });
+        offers.failed(p, 'the signer answered HTTP ' + r.status);
         throw new Error('signer: HTTP ' + r.status + ' ' + text.slice(0, 200));
     }
-    pending.delete(req.Code);
-    Object.assign(p, { state: 'issued', ended: Date.now(), holder: holderOf(req.Holder) });
+    const credential = text.replace(/"/g, '').trim();
+    offers.issued(p, { holder: holderOf(req.Holder), status: statusOf(credential) });
     console.log('issued: ' + TYPES[p.id].title);
-    return text.replace(/"/g, '').trim();
+    return credential;
 }
 subs.set(TOPIC + '.issue', { handler: async (data, reply) => {
     let req = {};
@@ -328,6 +338,7 @@ function foreign(req) {
     const site = req.headers['sec-fetch-site'];
     return (req.headers.origin !== undefined && req.headers.origin !== 'http://' + host) || (site !== undefined && !['same-origin', 'none'].includes(site));
 }
+const bearerOk = (req) => bearerMatches(API_TOKEN, req.headers.authorization);
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
 http.createServer((req, res) => {
     const path = new URL(req.url, 'http://issuer').pathname;
@@ -336,15 +347,23 @@ http.createServer((req, res) => {
     if (wallet) return relay(req, res, wallet);
     const ro = req.method === 'GET' && /^\/wallet\/request\/([A-Za-z0-9._~-]{1,512})\/request-object\/request\.jwt$/.exec(path);
     if (ro) return requestObject(req, res, ro[1]);
-    if (!path.startsWith('/api/schema/') && foreign(req)) return send(res, 403, { error: 'only from the issuing page' });
+    if (API_TOKEN && path.startsWith('/offers') && !bearerOk(req)) {
+        res.writeHead(401, { 'content-type': 'application/json', 'www-authenticate': 'Bearer' });
+        return res.end(JSON.stringify({ error: 'Bearer token required: offers are made through the credential administration app' }));
+    }
+    if (!path.startsWith('/api/schema/') && !(API_TOKEN && bearerOk(req)) && foreign(req)) return send(res, 403, { error: 'only from the issuing page' });
     if (req.method === 'GET' && Object.prototype.hasOwnProperty.call(FILES, path)) {
         const [file, type] = FILES[path];
         res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
             'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" });
         return res.end(fs.readFileSync(__dirname + '/' + file));
     }
-    if (req.method === 'GET' && path === '/offers') {
-        return send(res, 200, recent.map((e) => ({ id: e.offerId, title: TYPES[e.id].title, state: e.state, created: e.created, ended: e.ended, holder: e.holder, error: e.error, claims: e.claims })));
+    const view = (e) => ({ id: e.offerId, title: TYPES[e.id].title, state: e.state, created: e.created, ended: e.ended, holder: e.holder, error: e.error, claims: e.claims, status: e.status || null });
+    if (req.method === 'GET' && path === '/offers') return send(res, 200, offers.recent().map(view));
+    const one = req.method === 'GET' && /^\/offers\/([0-9a-f-]{36})$/.exec(path);
+    if (one) {
+        const e = offers.find(one[1]);
+        return e ? send(res, 200, view(e)) : send(res, 404, { error: 'no such offer (kept until an hour after it ended or expired)' });
     }
     if (req.method === 'GET' && path === '/types') return send(res, 200, Object.keys(TYPES).map((id) => ({ configuration: id, title: TYPES[id].title, vct: vctOf(id), role: TYPES[id].role })));
     const id = path.replace(/^\/api\/schema\//, '');
@@ -366,5 +385,5 @@ http.createServer((req, res) => {
             send(res, 502, { error: e.message });
         }
     });
-}).listen(PORT, () => console.log('local issuer on :' + PORT + ', ' + Object.keys(TYPES).length + ' types for ' + ORIGIN));
+}).listen(PORT, () => console.log('local issuer on :' + PORT + ', ' + Object.keys(TYPES).length + ' types for ' + ORIGIN + (API_TOKEN ? ', offers by API token only' : '')));
 connect();

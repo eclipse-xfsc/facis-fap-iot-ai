@@ -55,12 +55,22 @@ if [ -z "${ISSUE_CONFIGURATION:-}" ]; then
     for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:18183/healthz && break; sleep 1; done
 fi
 
+# POST to the test issuer's offers, with its API token when ISSUER_API_TOKEN_FILE
+# names one: the header is read from a file descriptor, never on the command line
+issuer_post() { # url, body on stdin
+    if [ -n "${ISSUER_API_TOKEN_FILE:-}" ] && [ "${ISSUER_API_TOKEN_FILE}" != off ]; then
+        curl -s --max-time 45 -X POST --data @- \
+            -H @<(printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' < "${ISSUER_API_TOKEN_FILE}")") "$1"
+    else
+        curl -s --max-time 45 -X POST --data @- "$1"
+    fi
+}
 # a credential offer from the issuer: the test issuer, or another issuing plugin
 # over NATS, from a short-lived pod in the W-Stack namespace
 offer() { # claims-json
     if [ -z "${ISSUE_CONFIGURATION:-}" ]; then
         jq -n --arg t "${conf}" --argjson c "$1" '{configuration: $t, claims: $c}' \
-            | curl -s --max-time 45 -X POST --data @- http://127.0.0.1:18183/offers | jq -r '.offer // empty'
+            | issuer_post http://127.0.0.1:18183/offers | jq -r '.offer // empty'
         return
     fi
     local script='const nats = require("nats");

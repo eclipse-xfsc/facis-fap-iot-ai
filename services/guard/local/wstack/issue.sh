@@ -19,6 +19,16 @@ ctx="${WSTACK_CONTEXT:?set WSTACK_CONTEXT (kubectl context of the W-Stack cluste
 ns="${NS:-ocm-wstack}"
 claims="$(jq -cn --argjson r "${roles}" --arg o "${ORG_DID:?set ORG_DID}" \
     '{org_did: $o, roles: $r, purposes: ["analytics", "ai_insight"], name: "Local Test", email: "local.test@example.org", given_name: "Local", family_name: "Test"}')"
+# POST to the test issuer's offers, with its API token when ISSUER_API_TOKEN_FILE
+# names one: the header is read from a file descriptor, never on the command line
+issuer_post() { # url, body on stdin
+    if [ -n "${ISSUER_API_TOKEN_FILE:-}" ] && [ "${ISSUER_API_TOKEN_FILE}" != off ]; then
+        curl -s --max-time 45 -X POST --data @- \
+            -H @<(printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' < "${ISSUER_API_TOKEN_FILE}")") "$1"
+    else
+        curl -s --max-time 45 -X POST --data @- "$1"
+    fi
+}
 if [ -z "${ISSUE_CONFIGURATION:-}" ]; then
     kubectl --context "${ctx}" -n "${ns}" get svc local-issuer >/dev/null 2>&1 || {
         echo "no test issuer in ${ns}: deploy it with infrastructure/wstack/local/issuer/deploy.sh (or set ISSUE_CONFIGURATION)" >&2; exit 1; }
@@ -27,7 +37,7 @@ if [ -z "${ISSUE_CONFIGURATION:-}" ]; then
     trap 'kill ${pf} 2>/dev/null || true' EXIT
     for _ in $(seq 1 20); do curl -s -o /dev/null "http://127.0.0.1:${port}/healthz" && break; sleep 0.5; done
     reply="$(jq -n --argjson r "${roles}" --argjson c "${claims}" '{roles: $r, claims: $c}' \
-        | curl -s --max-time 45 -X POST --data @- "http://127.0.0.1:${port}/offers")"
+        | issuer_post "http://127.0.0.1:${port}/offers")"
     offer="$(jq -r '.offer // empty' <<<"${reply}" 2>/dev/null || true)"
     [ -n "${offer}" ] || { echo "the issuer returned no offer: ${reply}" >&2; exit 1; }
     node "${here}/test-wallet.js" receive "${offer}"

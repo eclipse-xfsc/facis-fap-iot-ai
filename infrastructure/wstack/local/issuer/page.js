@@ -85,7 +85,17 @@ function render(offers) {
     if (mine && mine.state === 'issued') { $('offer').hidden = true; shown = null; }
 }
 async function refresh() {
-    try { render(await (await fetch('/offers', { cache: 'no-store' })).json()); } catch (e) { /* the port-forward may be restarting */ }
+    let r;
+    try { r = await fetch('/offers', { cache: 'no-store' }); } catch (e) { return; /* the port-forward may be restarting */ }
+    if (r.status === 401) {
+        // the issuer has an API token: offers are made through the credential administration app
+        $('create').disabled = true;
+        $('error').textContent = 'This issuer makes offers only through the credential administration app (it has an API token). '
+            + 'To use this page, redeploy it with ISSUER_API_TOKEN_FILE=off.';
+        $('error').hidden = false;
+        return;
+    }
+    try { if (r.ok) render(await r.json()); } catch (e) { /* not JSON: ignore this round */ }
 }
 async function poll() { await refresh(); setTimeout(poll, 2000); }
 init().catch((e) => { $('error').textContent = 'The issuer does not answer: ' + e.message; $('error').hidden = false; });
