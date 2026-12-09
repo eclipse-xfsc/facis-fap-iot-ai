@@ -135,8 +135,8 @@ through the guard; the Superset dashboard is tested on the cluster only
 Each GUI does its own single login in the browser (authorization code with PKCE, client
 `facis-ai-insight-ui` or `facis-nifi`); there is no server-side login tab. Prerequisite:
 Part A steps 0 to 3 done, the guard at **http://localhost:8444**. `up.sh` registers the
-application clients from `values-local.yaml` (`facis-ai-insight-ui`, `facis-nifi`,
-`facis-superset`) and the role policy from `policy-data/`, so re-running it is enough after
+application clients from `values-local.yaml` (`facis-ai-insight-ui`, `facis-nifi`)
+and the role policy from `policy-data/`, so re-running it is enough after
 a cluster reset.
 
 1. **AI Insight UI.** Use the Vite dev server of step 5: it is already configured against
