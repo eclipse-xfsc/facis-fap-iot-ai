@@ -94,7 +94,10 @@ hydra:
 
 # -- OAuth2 clients: the first-party web applications. Registered (created or
 #    updated) by a post-install/upgrade Job, and the only clients the login
-#    provider accepts. Public clients: authorization code with PKCE.
+#    provider accepts. Browser applications: public clients, authorization code
+#    with PKCE. Server-side applications (NiFi, Superset): confidential: true
+#    with their secret (local test values only; production reads it from an
+#    existing secret, see #42).
 clients: []
 #  - clientId: facis-ai-insight-ui
 #    name: AI Insight
@@ -118,6 +121,9 @@ clients: []
 #    redirectUris: [https://212.132.83.82:8443/nifi-api/access/oidc/callback]
 #    postLogoutRedirectUris: [https://212.132.83.82:8443/nifi/]
 #    audience: [facis-nifi]
+#    # server-side application: confidential client, secret via client_secret_basic
+#    confidential: true
+#    secret: <from an existing secret in production; local test values only>
 
 clientRegistration:
   # Image with curl and jq (the DSP connector chart uses the same one).

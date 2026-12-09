@@ -4,6 +4,16 @@
 # http://localhost:8444/ reach the host's port-forward of svc/guard-edge.
 # Prerequisite: certs/generate-local-certs.sh, which creates the nifi-tls
 # Secret (keystore/truststore) this pod mounts.
+# Two placeholders are set per machine with sed before applying:
+#   KIND_GATEWAY      the kind network's gateway, from
+#                     docker network inspect kind -f '{{(index .IPAM.Config 0).Gateway}}'
+#                     (the socat sidecar forwards the pod's 127.0.0.1:8444 to it,
+#                     so NiFi's OIDC back-channel reaches the host's port-forward
+#                     of svc/guard-edge, which must listen on that address too)
+#   INITIAL_ADMIN_DID the wallet holder DID that gets NiFi's admin rights;
+#                     with a real wallet, read it from nifi-user.log after a
+#                     refused login (identity[did:jwk:...]); the stub wallet's
+#                     is did:key:z6MkLocalTestHolder
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -59,7 +69,7 @@ spec:
           command: ["/bin/sh", "-c"]
           args:
             - |
-              cp -r /opt/nifi/nifi-current/conf/. /conf-out/ && cp /oidc/authorizers.xml /conf-out/authorizers.xml && cp /tls/keystore.p12 /conf-out/keystore.p12 && cp /tls/truststore.p12 /conf-out/truststore.p12 && for kv in 'nifi.web.https.host=0.0.0.0' 'nifi.web.https.port=8443' 'nifi.web.http.port=' 'nifi.security.keystorePasswd=changeit' 'nifi.security.truststorePasswd=changeit' 'nifi.security.user.login.identity.provider=' 'nifi.security.user.authorizer=managed-authorizer' 'nifi.security.user.oidc.discovery.url=http://localhost:8444/.well-known/openid-configuration' 'nifi.security.user.oidc.client.id=facis-nifi' 'nifi.security.user.oidc.client.secret=' 'nifi.security.user.oidc.additional.scopes=' 'nifi.security.user.oidc.claim.identifying.user=sub' 'nifi.security.user.oidc.claim.groups=roles' 'nifi.web.oidc.redirect.uri=https://localhost:8443/nifi-api/access/oidc/callback' 'nifi.initial.admin.identity=did:key:z6MkLocalTestHolder'; do k="${kv%%=*}"; if grep -q "^${k}=" /conf-out/nifi.properties; then sed -i "s|^${k}=.*|${kv}|" /conf-out/nifi.properties; else echo "${kv}" >> /conf-out/nifi.properties; fi; done
+              cp -r /opt/nifi/nifi-current/conf/. /conf-out/ && cp /oidc/authorizers.xml /conf-out/authorizers.xml && cp /tls/keystore.p12 /conf-out/keystore.p12 && cp /tls/truststore.p12 /conf-out/truststore.p12 && for kv in 'nifi.web.https.host=0.0.0.0' 'nifi.web.https.port=8443' 'nifi.web.http.port=' 'nifi.security.keystorePasswd=changeit' 'nifi.security.truststorePasswd=changeit' 'nifi.security.user.login.identity.provider=' 'nifi.security.user.authorizer=managed-authorizer' 'nifi.security.user.oidc.discovery.url=http://localhost:8444/.well-known/openid-configuration' 'nifi.security.user.oidc.client.id=facis-nifi' 'nifi.security.user.oidc.client.secret=local-nifi-secret' 'nifi.security.user.oidc.additional.scopes=' 'nifi.security.user.oidc.claim.identifying.user=sub' 'nifi.security.user.oidc.claim.groups=roles' 'nifi.web.oidc.redirect.uri=https://localhost:8443/nifi-api/access/oidc/callback' 'nifi.initial.admin.identity=INITIAL_ADMIN_DID'; do k="${kv%%=*}"; if grep -q "^${k}=" /conf-out/nifi.properties; then sed -i "s|^${k}=.*|${kv}|" /conf-out/nifi.properties; else echo "${kv}" >> /conf-out/nifi.properties; fi; done
           volumeMounts:
             - { name: nifi-conf, mountPath: /conf-out }
             - { name: oidc, mountPath: /oidc }
@@ -68,14 +78,16 @@ spec:
         - name: guard-fwd
           image: alpine/socat:1.8.0.1
           command: ["/bin/sh", "-c"]
-          args: ["exec socat TCP-LISTEN:8444,fork,reuseaddr,bind=127.0.0.1 TCP:172.18.0.1:8444"]
+          args: ["exec socat TCP-LISTEN:8444,fork,reuseaddr,bind=127.0.0.1 TCP:KIND_GATEWAY:8444"]
         - name: nifi
           image: apache/nifi:2.1.0
           command: ["/opt/nifi/nifi-current/bin/nifi.sh", "run"]
           ports:
             - { name: https, containerPort: 8443 }
+          # NiFi 2 answers 400 to an HTTPS request whose Host is not one it
+          # serves (the kubelet probes with the pod IP), so probe TCP only
           readinessProbe:
-            httpGet: { path: /nifi/, port: 8443, scheme: HTTPS }
+            tcpSocket: { port: 8443 }
             initialDelaySeconds: 60
             periodSeconds: 10
             timeoutSeconds: 5
