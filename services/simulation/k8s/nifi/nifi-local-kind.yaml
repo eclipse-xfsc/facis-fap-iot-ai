@@ -2,6 +2,8 @@
 # guard (Hydra). A socat sidecar listens on the pod's 127.0.0.1:8444 and forwards
 # to the kind gateway (the host), so NiFi's back-channel OIDC calls to
 # http://localhost:8444/ reach the host's port-forward of svc/guard-edge.
+# Prerequisite: certs/generate-local-certs.sh, which creates the nifi-tls
+# Secret (keystore/truststore) this pod mounts.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -13,26 +15,6 @@ metadata:
   name: nifi-oidc-login
   namespace: nifi
 data:
-  local-test-ca.crt: |
-    -----BEGIN CERTIFICATE-----
-    MIIDHTCCAgWgAwIBAgIUFuOSMq3xTLRtSPGCJCrrOZoYdwUwDQYJKoZIhvcNAQEL
-    BQAwHjEcMBoGA1UEAwwTRkFDSVMgbG9jYWwgdGVzdCBDQTAeFw0yNjEyMDkwODQw
-    MTFaFw0zNjEyMDYwODQwMTFaMB4xHDAaBgNVBAMME0ZBQ0lTIGxvY2FsIHRlc3Qg
-    Q0EwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQC18lGE0mYjB8i3B6Tt
-    zlMWMrRO8J6H0KsZa075B1wDxDnurMFReD4oCXO3PT9aTybtp4Kn04MZdGQ+fhhv
-    fqZZd9KZ0b2KLa8Snsqpo3O+ciSCZw4giz0u3huVxiH73k/FA/1BdZFcUxChW6mo
-    +VUAiUkXjYw56kcogLWpEombbkuWccoeyG2xCBfkHJFQN+cyG1N2DkJu6pHD9sLE
-    jp1KPZCEMRANZ+v+EFJDfg7O250PV3jeKKPVrGmgRIdF37qY+3wHffAB+TZ3ZdLo
-    Jf58EwKnWx3LmP8yGwRQ897GqJ3srD5RrAkO7C2Bz/aoDSzBZr8wtjZPlHBhpi2E
-    w6enAgMBAAGjUzBRMB0GA1UdDgQWBBTqakA94M2i8hBvFkCrhb+LrRZlFTAfBgNV
-    HSMEGDAWgBTqakA94M2i8hBvFkCrhb+LrRZlFTAPBgNVHRMBAf8EBTADAQH/MA0G
-    CSqGSIb3DQEBCwUAA4IBAQCX4ma2+aY3ZELc8j+mS9o4Yl4CdeL8RwWLcyth0J4J
-    LYA1BSyR3d1TrMtsSY4iHQjzjRky67I3BqBkdtmvur57MrHs4rY9vjTDcoZyvvtV
-    XDEFeRmt+Z08lpKq0FEnHGeRMZ590LdEDMFBuvcbmL9IkMNbQM5nDPWZqVWFPDCw
-    leU3rcsTvxjR9WMrrqFH0lQyCwMfRSW2fRTPkY+xRty6yynlNdTMbG98oDRW4a17
-    WX/gRHMwMylYh5WftkfEMSYdPd+mhJLnu5fq5kSaTHCMF+smIW22KQFrxIhOPnjO
-    aEE84Li4sUDVQDFjPR9T9GnmGsD06nRGyoRKrqKTpB49
-    -----END CERTIFICATE-----
   authorizers.xml: |
     <?xml version="1.0" encoding="UTF-8"?>
     <authorizers>
@@ -57,9 +39,6 @@ data:
             <property name="Access Policy Provider">file-access-policy-provider</property>
         </authorizer>
     </authorizers>
-binaryData:
-  keystore.p12: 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
-  truststore.p12: MIIETwIBAzCCBAUGCSqGSIb3DQEHAaCCA/YEggPyMIID7jCCA+oGCSqGSIb3DQEHBqCCA9swggPXAgEAMIID0AYJKoZIhvcNAQcBMF8GCSqGSIb3DQEFDTBSMDEGCSqGSIb3DQEFDDAkBBCGU9bsgng3ZiD5eb6LQx9RAgIIADAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQsiVnOaC8dZJW1YHuyQvza4CCA2DPiC2F8qvLIcVNVc5AQaqYTgdZsuz7GrRABfE1SAlbo8o7Wnm/lNQjqdcoFBZp/7Ex39wbTk2aWKEgIXcVvx0gL4fvWQkjvVS6NtY9zxJ8rbDkjHj1UpeQAPvIauOw1b5k4h0NDElflwfMhcXMOSmDEpaUbMBIA98ZZ+uCGXw3puJttT9L0bFYRcVlWBJMWnxX9XKmenic2FFbuZh4BNQzDRLFfPngv3pSvdX+MzWBHvNNg2KMFaTWd0mVSzyjDZDoYS9fr4eYoyDJ3qas13ZsgnuR50T8H6nbcNqdG7xoNzSgkSrMHOyKCAHEBPUUQMcrTuTL70vZ1713KiwdV0cWD9hlfRzatuNekbumiVHktje4FmmATQFnAvFTd4fdXaQgUdHKVWktPwBY12Qe0ZvoxwDZULpUnBg5eBGcGgZ+MGwdZrCVWfvxo87J2opelrI42D3pV+7Hsny8zdeaWhCjbN5katS7Z0hKqdPbDEUDV64ow8bZAUGe3RGBJMgI/7qJxYnjtnotx78lewMzl0T7E7mbw0JtEo/TB3UOlbjet1mCsyrLdAF1vdDc21kespr5e2kEHZj3lcPlZzAfU9KMU41Y6z9bOgmxeeQycmTfZtIrbc14y+MLKAd9e2vHANF5iOZ1//ZuwQJyLzgZn0N/QPYmAqqd4fHKNods3RsiIVn5y4uND3uDsk8s4Gmb+r0g+++WS6H1wZOPSNBjqeiXpKYk8s7h9cpsW2K/ouyuVtBKJxlBkt7jfJhYXQUm69mHGB3jZKImsmPenCrNkDETRn7WujKRrJUyQah7ZEgp0hyMMi0zEyGITcIkWrHZJxlxpNmXTeyXypvr3y2GUSytAs2GcahmzfyneNTn9rdtxALePFL08OWggvS3TNTyZ9ZZ4/zS26SQ+dakLk4JuZeG2slMEKEDNdVrVbEnUwYWDH2ZPQazZ2JsYClqciqkWMCNg71a0kGTUvyuSAGQuFxyH6R7Lc3EC6icXXtqCUXUrBDhXyO4/qSDp6Ntz+VMphQvvmuXdjInnI+xPB7JHOkP3e3F8i2w+Moick6qR3nBJJeHW2gH8Z43a+oW43bmnjgUFRl7ER1bpul7gwKs8hZB+VDT+KebdI/KGlhQqv82Z5XscDNklgQZcRBmIbt8tyQwQTAxMA0GCWCGSAFlAwQCAQUABCDcA3e2ycIF8nHvoyuvod7GUnPN/yhwMhceDPz2oFw1cgQICIw3kKqDRioCAggA
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -80,10 +59,11 @@ spec:
           command: ["/bin/sh", "-c"]
           args:
             - |
-              cp -r /opt/nifi/nifi-current/conf/. /conf-out/ && cp /oidc/authorizers.xml /conf-out/authorizers.xml && cp /oidc/keystore.p12 /conf-out/keystore.p12 && cp /oidc/truststore.p12 /conf-out/truststore.p12 && for kv in 'nifi.web.https.host=0.0.0.0' 'nifi.web.https.port=8443' 'nifi.web.http.port=' 'nifi.security.keystorePasswd=changeit' 'nifi.security.truststorePasswd=changeit' 'nifi.security.user.login.identity.provider=' 'nifi.security.user.authorizer=managed-authorizer' 'nifi.security.user.oidc.discovery.url=http://localhost:8444/.well-known/openid-configuration' 'nifi.security.user.oidc.client.id=facis-nifi' 'nifi.security.user.oidc.client.secret=' 'nifi.security.user.oidc.additional.scopes=' 'nifi.security.user.oidc.claim.identifying.user=sub' 'nifi.security.user.oidc.claim.groups=roles' 'nifi.web.oidc.redirect.uri=https://localhost:8443/nifi-api/access/oidc/callback' 'nifi.initial.admin.identity=did:key:z6MkLocalTestHolder'; do k="${kv%%=*}"; if grep -q "^${k}=" /conf-out/nifi.properties; then sed -i "s|^${k}=.*|${kv}|" /conf-out/nifi.properties; else echo "${kv}" >> /conf-out/nifi.properties; fi; done
+              cp -r /opt/nifi/nifi-current/conf/. /conf-out/ && cp /oidc/authorizers.xml /conf-out/authorizers.xml && cp /tls/keystore.p12 /conf-out/keystore.p12 && cp /tls/truststore.p12 /conf-out/truststore.p12 && for kv in 'nifi.web.https.host=0.0.0.0' 'nifi.web.https.port=8443' 'nifi.web.http.port=' 'nifi.security.keystorePasswd=changeit' 'nifi.security.truststorePasswd=changeit' 'nifi.security.user.login.identity.provider=' 'nifi.security.user.authorizer=managed-authorizer' 'nifi.security.user.oidc.discovery.url=http://localhost:8444/.well-known/openid-configuration' 'nifi.security.user.oidc.client.id=facis-nifi' 'nifi.security.user.oidc.client.secret=' 'nifi.security.user.oidc.additional.scopes=' 'nifi.security.user.oidc.claim.identifying.user=sub' 'nifi.security.user.oidc.claim.groups=roles' 'nifi.web.oidc.redirect.uri=https://localhost:8443/nifi-api/access/oidc/callback' 'nifi.initial.admin.identity=did:key:z6MkLocalTestHolder'; do k="${kv%%=*}"; if grep -q "^${k}=" /conf-out/nifi.properties; then sed -i "s|^${k}=.*|${kv}|" /conf-out/nifi.properties; else echo "${kv}" >> /conf-out/nifi.properties; fi; done
           volumeMounts:
             - { name: nifi-conf, mountPath: /conf-out }
             - { name: oidc, mountPath: /oidc }
+            - { name: nifi-tls, mountPath: /tls }
       containers:
         - name: guard-fwd
           image: alpine/socat:1.8.0.1
@@ -111,6 +91,7 @@ spec:
       volumes:
         - { name: nifi-conf, emptyDir: {} }
         - { name: oidc, configMap: { name: nifi-oidc-login } }
+        - { name: nifi-tls, secret: { secretName: nifi-tls } }
 ---
 apiVersion: v1
 kind: Service

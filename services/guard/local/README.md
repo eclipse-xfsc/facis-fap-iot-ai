@@ -152,18 +152,21 @@ cluster reset.
    `services/guard/local/present.sh data_scientist`. The ORCE pod's `/data` is an emptyDir:
    re-run the `kubectl cp` after every pod restart.
 
-2. **NiFi.** Apply the standalone local manifest and forward the port:
+2. **NiFi.** Generate the local test PKI on your machine (into the git-ignored
+   `certs/generated/`, and into the `nifi-tls` Secret), then apply the standalone local
+   manifest and forward the port:
 
    ```bash
+   services/simulation/k8s/nifi/certs/generate-local-certs.sh
    kubectl apply -f services/simulation/k8s/nifi/nifi-local-kind.yaml
    kubectl -n nifi port-forward svc/nifi 8443:8443 &
    ```
 
    Open **https://localhost:8443/nifi/** (the OIDC login starts at
-   `/nifi-api/oauth2/authorization/consumer`). The HTTPS certificate is signed by the repo's
-   local test CA (`services/simulation/k8s/nifi/certs/local-test-ca.crt`): import it once into
-   your browser's trusted roots, or click through the warning once. No other machine-specific
-   change is needed; see
+   `/nifi-api/oauth2/authorization/consumer`). The HTTPS certificate is signed by a local
+   test CA generated on your machine (name-constrained to localhost, never committed):
+   install it once with `services/simulation/k8s/nifi/certs/install-trust-ca.sh`, or click
+   through the warning once. No other machine-specific change is needed; see
    [`services/simulation/k8s/nifi/README.md`](../../simulation/k8s/nifi/README.md). Then run
    `services/guard/local/present.sh operator`. `data_scientist` is refused for NiFi: the local
    policy allows only `administrator` and `operator` for the `facis-nifi` client.
