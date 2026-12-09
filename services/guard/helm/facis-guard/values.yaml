@@ -96,8 +96,9 @@ hydra:
 #    updated) by a post-install/upgrade Job, and the only clients the login
 #    provider accepts. Browser applications: public clients, authorization code
 #    with PKCE. Server-side applications (NiFi, Superset): confidential: true
-#    with their secret (local test values only; in production the secret comes
-#    from a Kubernetes Secret, never committed).
+#    with their secret (local test values only; in production pass it with
+#    --set or a values file kept out of git, until the chart can read an
+#    existing Secret).
 clients: []
 #  - clientId: facis-ai-insight-ui
 #    name: AI Insight
@@ -118,8 +119,8 @@ clients: []
 #    # provider sets code_challenge_method S256
 #    scope: "openid email"
 #    confidential: true
-#    secret: <from a Kubernetes Secret, never committed>
-#    allowedCorsOrigins: [https://fap-iotai-superset.facis.cloud]
+#    secret: <--set / values file kept out of git>
+#    # server-side client: no browser calls, no CORS origins needed
 #  - clientId: facis-nifi
 #    name: NiFi
 #    # NiFi OIDC callback (see services/simulation/k8s/nifi/nifi-oidc-patch.yaml)
@@ -130,7 +131,7 @@ clients: []
 #    scope: "openid email"
 #    # server-side application: confidential client, secret via client_secret_basic
 #    confidential: true
-#    secret: <from a Kubernetes Secret, never committed>
+#    secret: <--set / values file kept out of git>
 
 clientRegistration:
   # Image with curl and jq (the DSP connector chart uses the same one).

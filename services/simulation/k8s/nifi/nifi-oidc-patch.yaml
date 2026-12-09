@@ -3,9 +3,9 @@
 # NiFi 2.x has no login identity provider named "oidc": OIDC is configured
 # through Stackable's authentication, i.e. an AuthenticationClass (OIDC against
 # the guard, infrastructure/stackable/guard-oidc-authenticationclass.yaml)
-# referenced from the NifiCluster's clusterConfig. The client credentials Secret
-# (keys clientId/clientSecret) is referenced per cluster via
-# clientAuthenticationOptions, one Secret per OAuth2 client.
+# referenced from the NifiCluster's clusterConfig.authentication. The client
+# credentials Secret (keys clientId/clientSecret) goes in each entry's
+# oidc.clientCredentialsSecret, one Secret per OAuth2 client.
 #
 # IMPORTANT: without clusterConfig.authorization the 26.11 CRD defaults to
 # singleUser, whose authorizer approves every request: any admitted wallet user
@@ -30,9 +30,8 @@ spec:
   clusterConfig:
     authentication:
       - authenticationClass: facis-guard-oidc
-    clientAuthenticationOptions:
-      - authenticationClass: facis-guard-oidc
-        clientCredentialsSecret: guard-oidc-client-credentials-nifi
+        oidc:
+          clientCredentialsSecret: guard-oidc-client-credentials-nifi
     authorization:
       standard:
         accessPolicyProvider:
