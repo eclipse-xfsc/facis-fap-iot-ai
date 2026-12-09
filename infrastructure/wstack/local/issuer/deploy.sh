@@ -28,6 +28,15 @@ k create configmap local-issuer-env --from-literal=TENANT="${TENANT}" --from-lit
     --dry-run=client -o yaml | k apply -f - >/dev/null
 if [[ -n "${ISSUER_API_TOKEN_FILE:-}" ]]; then
     [[ -r "${ISSUER_API_TOKEN_FILE}" ]] || { echo "FAIL: ISSUER_API_TOKEN_FILE is not readable" >&2; exit 2; }
+    # the issuer refuses to start on a blank, short or spaced token: say why here
+    # rather than waiting for the rollout to time out
+    tok="$(<"${ISSUER_API_TOKEN_FILE}")"
+    tok="${tok#"${tok%%[![:space:]]*}"}"; tok="${tok%"${tok##*[![:space:]]}"}"
+    if (( ${#tok} < 32 )) || [[ "${tok}" =~ [[:space:]] ]]; then
+        unset tok
+        echo "FAIL: the token in ISSUER_API_TOKEN_FILE must have 32 characters or more, without whitespace inside" >&2; exit 2
+    fi
+    unset tok
     k create secret generic local-issuer-api --from-file=API_TOKEN="${ISSUER_API_TOKEN_FILE}" --dry-run=client -o yaml | k apply -f - >/dev/null
 else
     k delete secret local-issuer-api --ignore-not-found >/dev/null

@@ -44,8 +44,15 @@ const VERIFIER = process.env.VERIFIER_URL || 'http://credential-verification-ser
 const SIGN = process.env.SIGNER_SIGN_URL || 'http://signer.ocm-wstack.svc.cluster.local:8080/v1/sign';
 const TOPIC = 'facis.local.issuer';
 // trimmed: a token file usually ends with a newline, which the Secret keeps
+// The token comes from an optional Secret. No Secret: no API_TOKEN, and the page
+// issues. A Secret whose token is blank, short or has whitespace inside is a
+// deployment error, never "no token": exit instead of answering everyone.
+const API_TOKEN_SET = Object.prototype.hasOwnProperty.call(process.env, 'API_TOKEN');
 const API_TOKEN = String(process.env.API_TOKEN || '').trim();
-if (API_TOKEN && API_TOKEN.length < 32) { console.error('API_TOKEN must have at least 32 characters'); process.exit(2); }
+if (API_TOKEN_SET && (API_TOKEN.length < 32 || /\s/.test(API_TOKEN))) {
+    console.error('API_TOKEN is set but blank, shorter than 32 characters or with whitespace inside');
+    process.exit(2);
+}
 if (!/^https:\/\/[^/]+$/.test(ORIGIN)) { console.error('ORIGIN must be https://<tenant host>'); process.exit(2); }
 
 const ROLES = { administrator: 'Administrator', data_engineer: 'Data engineer', data_scientist: 'Data scientist', data_analyst: 'Data analyst', operator: 'Operator' };
@@ -350,6 +357,7 @@ function foreign(req) {
     return (req.headers.origin !== undefined && req.headers.origin !== 'http://' + host) || (site !== undefined && !['same-origin', 'none'].includes(site));
 }
 function bearerOk(req) {
+    if (!API_TOKEN) return false;
     const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || '').trim());
     const given = Buffer.from(m ? m[1] : '');
     const want = Buffer.from(API_TOKEN);
