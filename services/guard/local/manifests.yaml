@@ -67,13 +67,12 @@ data:
         proxy_pass http://guard-hydra-public:4444;
       }
       location /oauth2/      { proxy_pass http://guard-hydra-public:4444; }
-      # OIDC discovery is public and read cross-origin by the apps' browsers
-      # (the SPA fetches it before login): allow any origin. Hydra adds no
-      # CORS header here, so this is the only one.
-      location /.well-known/ {
-        add_header Access-Control-Allow-Origin * always;
-        proxy_pass http://guard-hydra-public:4444;
-      }
+      # OIDC discovery is read cross-origin by the apps' browsers (the SPA
+      # fetches it before login): Hydra answers the CORS header itself, per
+      # client (allowedCorsOrigins); nginx must not add a second
+      # Access-Control-Allow-Origin (duplicate values make browsers fail
+      # the fetch).
+      location /.well-known/ { proxy_pass http://guard-hydra-public:4444; }
       location = /userinfo   { proxy_pass http://guard-hydra-public:4444; }
       location = /guard/login        { proxy_pass http://guard-login:1880; }
       location = /guard/login/status { proxy_pass http://guard-login:1880; }
