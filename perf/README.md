@@ -18,9 +18,9 @@ aggregator turns the collected outputs into the QA evidence report.
 
 ## Prerequisites
 
-- [k6](https://k6.io) ≥ 0.52 (single binary; no cluster tooling needed; ≥ 0.52
-  for ECDSA signing in `k6/crypto`, used by `vp-verify.js` to mint one fresh
-  presentation per request).
+- [k6](https://k6.io) ≥ 0.52 (single binary; no cluster tooling needed).
+  `vp-verify.js` signs ES256 in-script (k6 v2's `k6/crypto` has no asymmetric
+  sign) to mint one fresh presentation per request.
 - Python 3.11 + `pip install -r perf/requirements.txt` (confluent-kafka, trino).
 - Copy `env.example`, fill it in, `source` it. Notes:
   - AI Insight endpoints require a Bearer token since NF-6 (`FACIS_TOKEN`,
@@ -35,8 +35,15 @@ aggregator turns the collected outputs into the QA evidence report.
     issued by the local W-Stack issuer. Each iteration creates a presentation
     request, signs a VP with that request's nonce (the nonce replay cache
     rejects replays, so a canned VP cannot measure verification), posts it and
-    reads the verified record; the timed leg is the post plus the record read.
-    Run it with `PERF_VUS=50`.
+    polls the record until `presentation-received`; the timed leg is the post
+    plus that polling, recorded only when both succeed. Run it with
+    `PERF_VUS=50`.
+  - What NFR-ICAM-02's "50 concurrent" means here: `PERF_VUS=50` is 50
+    concurrent harness iterations, each spending most of its time creating the
+    request and signing in JavaScript, so fewer than 50 verifications are in
+    flight at the verifier at once. The achieved verification rate
+    (iterations/s) is printed in the report's Measured column; read it next to
+    the p95 when judging the NFR.
 
 ## Running
 
@@ -74,18 +81,24 @@ verification latency. Use it only to check that the harness works end to end
 
 ```bash
 node smoke/mock-verifier.js &                     # mock on 127.0.0.1:28099
-VERIFIER_BASE_URL=http://127.0.0.1:28099 VERIFIER_TENANT=connector \
+VERIFIER_BASE_URL=http://127.0.0.1:28099 VERIFIER_TENANT=fap \
 PERF_VP_HOLDER_JWK="$(node -e "console.log(JSON.stringify(require('crypto').generateKeyPairSync('ec',{namedCurve:'P-256'}).privateKey.export({format:'jwk'})))")" \
 PERF_VP_CREDENTIAL="aaa.bbb.ccc" \
 PERF_VUS=50 PERF_DURATION=60s \
   k6 run --summary-export evidence/k6-vp-verify.json k6/vp-verify.js
 ```
 
-Reference run (k6 v2.4.0, 2026-12-08, this harness against the mock):
-50 VUs / 60 s, 462,465 iterations, 924,930 checks, 0 failures, `vp_verify_ms`
-p(95) < 500 ms. This validates the harness only; NFR-ICAM-02 evidence requires
-a run against the real verifier on the Principal-provided cluster (see
-`docs/validation-register.md`, VR-7).
+The mock now serves the same paths the script calls and refuses a presentation
+whose key-binding JWT does not carry the issued nonce, so this run proves the
+harness end to end.
+
+Reference run (k6 v2.4.0, 2026-12-09, this harness against the mock):
+50 VUs / 60 s, 1,153 iterations, 6,918 checks, 0 failures, `vp_verify_ms`
+p(95) = 174 ms, 19 verif/s (the load generator reached 22 of the 50 VUs: the
+in-JavaScript ES256 signing is CPU-bound, which is why the achieved
+verification rate is far below 50 concurrent). This validates the harness
+only; NFR-ICAM-02 evidence requires a run against the real verifier on the
+Principal-provided cluster (see `docs/validation-register.md`, VR-7).
 
 ## Honest-labeling notes for the QA session
 

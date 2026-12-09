@@ -51,11 +51,47 @@ def k6_p95_ms(doc, stem: str) -> float | None:
     metrics = doc.get("metrics", {})
     metric = "vp_verify_ms" if stem == "k6-vp-verify" else "http_req_duration"
     dur = metrics.get(metric) or {}
-    # k6 summary export exposes percentiles as e.g. "p(95)".
+    # k6 summary export exposes percentiles as e.g. "p(95)", either at the
+    # metric's top level (k6 v2) or under "values" (older k6)
     for key in ("p(95)", "p95"):
         if key in dur:
             return float(dur[key])
+    values = dur.get("values") or {}
+    for key in ("p(95)", "p95"):
+        if key in values:
+            return float(values[key])
     return None
+
+
+def k6_breached_thresholds(doc) -> list:
+    """Threshold expressions k6 marked as crossed.
+
+    k6 v2 export: metrics.*.thresholds maps expr -> bool, True = crossed.
+    Older k6: expr -> {"ok": bool}, ok=False = crossed.
+    """
+    breached = []
+    for m in (doc.get("metrics") or {}).values():
+        for expr, t in (m.get("thresholds") or {}).items():
+            if isinstance(t, dict):
+                if not t.get("ok", True):
+                    breached.append(expr)
+            elif t:
+                breached.append(expr)
+    return breached
+
+
+def k6_checks_rate(doc):
+    checks = (doc.get("metrics") or {}).get("checks") or {}
+    if "value" in checks:  # k6 v2: rate is the metric value
+        return checks["value"]
+    return (checks.get("values") or {}).get("rate")
+
+
+def k6_iterations_rate(doc):
+    iters = (doc.get("metrics") or {}).get("iterations") or {}
+    if "rate" in iters:  # k6 v2
+        return iters["rate"]
+    return (iters.get("values") or {}).get("rate")
 
 
 def row_for(stem: str, label: str, threshold: str, doc):
@@ -67,8 +103,21 @@ def row_for(stem: str, label: str, threshold: str, doc):
         limit = K6_LIMITS_MS[stem]
         if p95 is None:
             return (label, threshold, "no p95 in export", "INCONCLUSIVE")
-        verdict = "PASS" if p95 < limit else "FAIL"
-        return (label, threshold, f"p95 {p95:.0f} ms", verdict)
+        # a run is a PASS only if the p95 is under the limit AND no threshold
+        # k6 marked as crossed (e.g. checks rate) and the check rate is >= 0.99
+        # for vp-verify, so quick refusals cannot produce a PASS
+        breached = k6_breached_thresholds(doc)
+        checks_rate = k6_checks_rate(doc)
+        ok = p95 < limit and not breached
+        if stem == "k6-vp-verify" and checks_rate is not None and checks_rate < 0.99:
+            ok = False
+        verdict = "PASS" if ok else "FAIL"
+        measured = f"p95 {p95:.0f} ms"
+        if stem == "k6-vp-verify":
+            rate = k6_iterations_rate(doc)
+            if rate:
+                measured += f", {rate:.0f} verif/s"
+        return (label, threshold, measured, verdict)
 
     if stem == "kafka-throughput":
         rate = doc.get("achieved_msg_per_sec", 0)
