@@ -98,7 +98,9 @@ It sets up, in the realm:
   - OpenID Connect, with PKCE.
   - The ID token signature is checked against the guard's JWKS.
   - Sync mode FORCE: every login rewrites what was imported.
-  - E-mail not trusted, `prompt=login`.
+  - E-mail not trusted.
+  - No `prompt` parameter: the guard decides whether the wallet is asked again (below, single
+    sign-on).
 - **Its mappers.**
   - The username is the holder DID (`sub`, in lower case): one Keycloak user per wallet key.
   - `org_did`, `purpose` and the holder DID (`sub`) go into user attributes.
@@ -123,6 +125,12 @@ It sets up, in the realm:
 
 A re-run repairs what differs: the flows get back their single execution, the realm settings,
 actions and default roles are set again.
+
+**Single sign-on (TC-SSO-001).** Keycloak reuses no session of its own: every login of every
+application goes to the guard. By default the guard asks the wallet each time. With the guard's
+remembered login (`loginProvider.rememberForSeconds`, see the guard README), a login within that
+window, in the same browser, needs no new presentation. The guard still checks it again against
+the status list and the login policy, so the revocation below holds the same way.
 
 **Revocation within 5 minutes (TC-IAM-005).**
 - Every Keycloak login in the realm goes through the guard, whatever the client, and the guard

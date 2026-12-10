@@ -10,7 +10,8 @@
 #      API audience, lives 5 minutes, and comes without a refresh token
 #   2. the roles follow the credential: a later login with other roles removes
 #      the earlier ones
-#   3. a Keycloak session doesn't skip the wallet: a new login asks for a
+#   3. a Keycloak session doesn't skip the guard: with the guard's remembered
+#      login off (the local default), a new login asks for a
 #      presentation again
 #   4. refused by the guard, so no Keycloak token: revoked credential, issuer
 #      not trusted, a role not allowed through Keycloak

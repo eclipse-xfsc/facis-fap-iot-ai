@@ -23,7 +23,10 @@
 #     visible and editable by administrators only;
 #   - the identity provider "facis-guard" (OpenID Connect, confidential client of
 #     the guard, PKCE, signature checked against the guard's JWKS, sync mode
-#     FORCE: every login rewrites the imported claims and roles);
+#     FORCE: every login rewrites the imported claims and roles). No prompt
+#     parameter: the guard decides whether the wallet is asked again (always,
+#     unless its remembered login is on: single sign-on, each login checked
+#     again against the status list and the login policy);
 #   - its mappers: the username from the holder DID (sub); org_did, purpose and
 #     the holder DID into user attributes; one mapper per FAP role, from the
 #     credential's roles claim to the realm role of the same name (granted when
@@ -250,7 +253,6 @@ jq -n --arg alias "${ALIAS}" --arg iss "${GUARD_ISSUER}" --arg back "${BACK}" --
         pkceEnabled: "true", pkceMethod: "S256",
         syncMode: "FORCE",
         backchannelSupported: "false",
-        prompt: "login",
         guiOrder: "0"
     }}' > "${work}/b"
 rm -f "${work}/gs"
