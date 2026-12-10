@@ -76,9 +76,10 @@ Trade-offs: within the window, the wallet is not asked again, so a credential re
 caught at the next application's login, not at the next presentation; tokens already issued keep
 their 5 minutes. On a shared machine, the next person at the same browser is logged in until the
 window ends or someone logs out. Keep the window short: 15 minutes (`900`) is enough to go through
-the applications for TC-SSO-001 in guard mode. With Keycloak as the applications' token issuer
-(the guard as its wallet login), leave it at `0`: Keycloak's own session gives the single sign-on,
-and Keycloak logs in through the guard once per Keycloak session anyway.
+the applications for TC-SSO-001. With Keycloak as the applications' token issuer (the guard as
+its wallet login, `docs/keycloak-broker.md`), this setting gives the single sign-on too: Keycloak
+reuses no session of its own and sends every login to the guard, where a remembered login is
+checked again as above, for Keycloak's client.
 
 ## Verifier releases
 
