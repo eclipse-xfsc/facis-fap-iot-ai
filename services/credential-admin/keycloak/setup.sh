@@ -81,7 +81,7 @@ ok "client role ${ADMIN_ROLE}"
 
 mapper="$(jq -n '{name: "org_did", protocol: "openid-connect", protocolMapper: "oidc-usermodel-attribute-mapper",
   config: {"user.attribute": "org_did", "claim.name": "org_did", "jsonType.label": "String", "id.token.claim": "true",
-           "access.token.claim": "true", "userinfo.token.claim": "true", "multivalued": "false", "aggregate.attrs": "false"}}')"
+           "access.token.claim": "true", "userinfo.token.claim": "true", "multivalued": "true", "aggregate.attrs": "true"}}')"
 mid="$(api GET "/clients/${cid}/protocol-mappers/models" | jq -r '.[] | select(.name=="org_did") | .id' | head -1)"
 if [[ -z "${mid}" ]]; then api POST "/clients/${cid}/protocol-mappers/models" "${mapper}" >/dev/null
 else api PUT "/clients/${cid}/protocol-mappers/models/${mid}" "$(jq --arg i "${mid}" '. + {id: $i}' <<<"${mapper}")" >/dev/null; fi

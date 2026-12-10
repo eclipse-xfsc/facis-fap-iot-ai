@@ -92,7 +92,7 @@ cd services/credential-admin && npm test
 
 They cover:
 - the rules (organisation and administrator from the token, grant validation, claims kept to the schema, status entries only on the issuer's own host);
-- the service with stand-ins for Keycloak, the issuer and the status list (grant, pick up, revoke on change, withdrawal, expiry, failed revocation, late redemption, offer limit);
+- the service with stand-ins for Keycloak, the issuer and the status list (grant, pick up, revoke on change, withdrawal, expiry, failed revocation and its retry, late redemption, people who left the organisation, history per organisation, offer limit);
 - the ID token checks with real signatures;
 - the HTTP layer (sessions, CSRF and origin check, sign-out).
 
@@ -101,10 +101,27 @@ They cover:
 - **No Helm chart or container image yet.** It runs with `node` on the host
   (`local/run.sh`).
 - **Each person belongs to one organisation.** A person in two organisation
-  groups is refused. Organisation groups are top-level groups.
-- **The issuing plugin keeps offers in memory.** If it restarts before a wallet
-  redeems an offer, that offer is lost and the person picks up a new one. It
-  also keeps only the last 20 offers: under heavy use, the app may miss an
-  issuance and then shows the offer as expired.
+  groups gets both DIDs in the token (the `org_did` mapper is multivalued and
+  aggregates the groups' attributes) and is refused. Organisation groups are
+  top-level groups; members are listed from the group itself, not its
+  subgroups, up to 1000.
+- **`org_did` is an unmanaged user attribute.** With Keycloak's default user
+  profile a user cannot set it, and a user attribute does not override the
+  group's. A realm that enables unmanaged attributes for users must not let
+  them edit `org_did`.
+- **People who leave an organisation.** Their pick-up is refused at once (the
+  membership is checked again, not taken from the session). Their grant stays
+  listed for the administrators, marked as having left, until it is withdrawn,
+  which revokes their credentials.
+- **The issuing plugin keeps offers in memory.** If it restarts before the app
+  has seen a redemption, the app reads 404 and shows the offer as expired, even
+  for an offer redeemed seconds before; that credential can then only be
+  revoked at the issuer by hand. An offer the issuer cannot be asked about is
+  followed for two hours.
 - **Credential expiry.** The credential carries no expiry of its own. Expiry
-  happens through revocation when the grant expires (sweep every 5 minutes).
+  happens through revocation when the grant expires (sweep every 5 minutes),
+  and the verifiers' status list caching adds to that delay. A revocation that
+  fails is tried again at each sweep.
+- **One client for both uses.** The app's client signs people in and, as a
+  service account with realm-wide `view-users`, lists the members: one client
+  secret serves both.

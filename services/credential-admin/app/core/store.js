@@ -12,7 +12,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const HISTORY_MAX = 5000;
+// The history is capped per organisation, so that one organisation's records
+// never push out another's; the overall cap only bounds the file.
+const HISTORY_PER_ORG = 2000;
+const HISTORY_MAX = 50000;
 
 class Store {
     constructor(file) {
@@ -37,12 +40,18 @@ class Store {
     // An audit record. Never holds offers, codes, credentials or tokens.
     record(event) {
         const e = Object.assign({ at: new Date().toISOString() }, event);
-        this.data.history.unshift(e);
-        if (this.data.history.length > HISTORY_MAX) this.data.history.length = HISTORY_MAX;
+        const h = this.data.history;
+        h.unshift(e);
+        let n = 0;
+        for (let i = 0; i < h.length; i++) {
+            if (h[i].orgDid !== e.orgDid) continue;
+            if (++n > HISTORY_PER_ORG) { h.splice(i, 1); break; }   // the oldest of this organisation
+        }
+        if (h.length > HISTORY_MAX) h.length = HISTORY_MAX;
         console.log(JSON.stringify(Object.assign({ event: 'credential-admin.' + e.action }, e)));
         return e;
     }
     historyOf(orgDid, limit) { return this.data.history.filter((e) => e.orgDid === orgDid).slice(0, limit || 200); }
 }
 
-module.exports = { Store };
+module.exports = { Store, HISTORY_PER_ORG };

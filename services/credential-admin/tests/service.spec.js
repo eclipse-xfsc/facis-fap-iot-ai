@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { Service } = require('../app/core/service');
-const { Store } = require('../app/core/store');
+const { Store, HISTORY_PER_ORG } = require('../app/core/store');
 const { fakes, ADMIN, ADA, OTHER_ORG_ADMIN } = require('./fakes');
 
 const until = new Date(Date.now() + 30 * 86400000).toISOString();
@@ -160,4 +160,113 @@ test('Keycloak client: the organisation\'s members come from the one group carry
     assert.deepStrictEqual(await kc.members('did:web:acme.example'), [{ sub: 'u1', username: 'ada', email: 'a@x', emailVerified: true, name: 'Ada B' }]);
     await assert.rejects(kc.members('did:web:nobody.example'), /no group carries/);
     assert.ok(asked.every((u) => u.startsWith('http://kc:8080/')));
+});
+
+function clocked() {
+    const f = fakes();
+    const clock = { now: Date.now() };
+    const svc = new Service({ store: new Store(null), keycloak: f.keycloak, issuer: f.issuer, statusList: f.statusList, issuerOrigin: 'https://tenant.example', now: () => clock.now });
+    return Object.assign(f, { svc, clock });
+}
+
+test('a redemption late in the hour is kept while the issuer was unreachable, then revocable', async () => {
+    const { svc, issuer, clock, calls } = clocked();
+    await svc.setGrant(ADMIN, ADA.sub, { roles: ['operator'], validUntil: until });
+    const o = await svc.pickUp(ADA);
+    clock.now += 59 * 60000;
+    issuer.redeem(o.id, 11);
+    issuer.down = true;
+    clock.now += 10 * 60000;                       // 69 minutes: past the hour, issuer still down
+    await svc.refresh();
+    assert.strictEqual(svc.my(ADA).credentials[0].state, 'offered', 'not concluded expired by the clock');
+    issuer.down = false;
+    await svc.refresh();
+    assert.strictEqual(svc.my(ADA).credentials[0].state, 'issued');
+    await svc.withdraw(ADMIN, ADA.sub);
+    assert.deepStrictEqual(calls.revoked, [{ listId: '1', index: 11 }]);
+});
+
+test('an offer is expired when the issuer still has it unredeemed past the hour, or no longer knows it', async () => {
+    const { svc, clock } = clocked();
+    await svc.setGrant(ADMIN, ADA.sub, { roles: ['operator'], validUntil: until });
+    await svc.pickUp(ADA);
+    clock.now += 30 * 60000;
+    await svc.refresh();
+    assert.strictEqual(svc.my(ADA).credentials[0].state, 'offered');
+    clock.now += 40 * 60000;
+    await svc.refresh();
+    assert.strictEqual(svc.my(ADA).credentials[0].state, 'expired');
+});
+
+test('an offer the issuer cannot be asked about is followed for two hours at most', async () => {
+    const { svc, issuer, clock } = clocked();
+    await svc.setGrant(ADMIN, ADA.sub, { roles: ['operator'], validUntil: until });
+    await svc.pickUp(ADA);
+    issuer.down = true;
+    clock.now += 119 * 60000;
+    await svc.refresh();
+    assert.strictEqual(svc.my(ADA).credentials[0].state, 'offered');
+    clock.now += 2 * 60000;
+    await svc.refresh();
+    assert.strictEqual(svc.my(ADA).credentials[0].state, 'expired');
+});
+
+test('someone who left the organisation picks up nothing, and stays listed until withdrawn', async () => {
+    const { svc, keycloak, issuer, calls } = setup();
+    await svc.setGrant(ADMIN, ADA.sub, { roles: ['operator'], validUntil: until });
+    const o = await svc.pickUp(ADA);
+    issuer.redeem(o.id, 4);
+    await svc.refresh();
+    keycloak.gone.add(ADA.sub);
+    await assert.rejects(svc.pickUp(ADA), { status: 403, message: /no longer a member/ });
+    const listed = (await svc.members(ADMIN)).find((m) => m.sub === ADA.sub);
+    assert.strictEqual(listed.left, true);
+    assert.strictEqual(listed.grant.roles[0], 'operator');
+    await svc.withdraw(ADMIN, ADA.sub);
+    assert.deepStrictEqual(calls.revoked, [{ listId: '1', index: 4 }]);
+    assert.strictEqual((await svc.members(ADMIN)).find((m) => m.sub === ADA.sub), undefined, 'gone once nothing is left to revoke');
+});
+
+test('a failed revocation on a grant change is reported, then retried by the sweep', async () => {
+    const { svc, issuer, statusList, calls } = setup();
+    await svc.setGrant(ADMIN, ADA.sub, { roles: ['operator'], validUntil: until });
+    const o = await svc.pickUp(ADA);
+    issuer.redeem(o.id, 6);
+    await svc.refresh();
+    statusList.fail = true;
+    const r = await svc.setGrant(ADMIN, ADA.sub, { roles: ['data_analyst'], validUntil: until });
+    assert.strictEqual(r.revocationFailures, 1);
+    await svc.expire();
+    assert.deepStrictEqual(calls.revoked, []);
+    statusList.fail = false;
+    await svc.expire();
+    assert.deepStrictEqual(calls.revoked, [{ listId: '1', index: 6 }]);
+    assert.strictEqual(svc.my(ADA).credentials[0].state, 'revoked');
+    const failed = svc.history(ADMIN).filter((e) => e.action === 'credential.revoke_failed');
+    assert.strictEqual(failed.length, 1, 'the unchanged failure of the sweep is not recorded again');
+    assert.strictEqual(svc.history(ADMIN)[0].reason, 'grant changed');
+});
+
+test('a credential stuck after its grant expired is recorded once, not at every sweep', async () => {
+    const { svc, issuer, statusList, clock } = clocked();
+    await svc.setGrant(ADMIN, ADA.sub, { roles: ['operator'], validUntil: new Date(clock.now + 86400000).toISOString() });
+    const o = await svc.pickUp(ADA);
+    issuer.redeem(o.id, 8);
+    await svc.refresh();
+    statusList.fail = true;
+    clock.now += 2 * 86400000;
+    for (let i = 0; i < 5; i++) await svc.expire();
+    const h = svc.history(ADMIN);
+    assert.strictEqual(h.filter((e) => e.action === 'grant.expired').length, 1);
+    assert.strictEqual(h.filter((e) => e.action === 'credential.revoke_failed').length, 1);
+});
+
+test('the history is capped per organisation: one organisation never pushes out another\'s', () => {
+    const store = new Store(null);
+    store.record({ action: 'grant.created', orgDid: 'did:web:quiet.example' });
+    for (let i = 0; i < HISTORY_PER_ORG + 50; i++) store.record({ action: 'grant.changed', orgDid: 'did:web:busy.example', n: i });
+    assert.strictEqual(store.historyOf('did:web:quiet.example', 10).length, 1);
+    const busy = store.historyOf('did:web:busy.example', HISTORY_PER_ORG + 100);
+    assert.strictEqual(busy.length, HISTORY_PER_ORG);
+    assert.strictEqual(busy[0].n, HISTORY_PER_ORG + 49, 'the newest kept');
 });

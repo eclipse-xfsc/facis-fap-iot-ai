@@ -97,6 +97,28 @@ test('a refusal by the issuer is a 502, never a 401 that signs the person out', 
     const ada = await signIn(ADA);
     const r = await fetch(base + '/api/my/offers', { method: 'POST', headers: { cookie: ada.cookie, 'x-csrf': ada.csrf, origin: cfg.publicUrl } });
     assert.strictEqual(r.status, 502);
-    assert.match((await r.json()).error, /issuer: HTTP 401/);
+    // the reason stays in the log: the page gets a reference only
+    const body = await r.json();
+    assert.doesNotMatch(body.error, /issuer|HTTP|Bearer/);
+    assert.match(body.error, new RegExp('reference ' + body.ref));
     assert.strictEqual((await fetch(base + '/api/my', { headers: { cookie: ada.cookie } })).status, 200);
+});
+
+test('a callback while signed in keeps the session (no sign-out from another site)', async (t) => {
+    const { srv, base, signIn } = await start();
+    t.after(() => srv.close());
+    const ada = await signIn(ADA);
+    const r = await fetch(base + '/callback?code=x&state=y', { redirect: 'manual', headers: { cookie: ada.cookie } });
+    assert.strictEqual(r.status, 303);
+    assert.strictEqual(r.headers.get('set-cookie'), null);
+    assert.strictEqual((await fetch(base + '/api/my', { headers: { cookie: ada.cookie } })).status, 200);
+});
+
+test('an oversized body is answered 413', async (t) => {
+    const { srv, base, signIn } = await start();
+    t.after(() => srv.close());
+    const admin = await signIn(ADMIN);
+    const r = await fetch(base + '/api/members/' + ADA.sub + '/grant', { method: 'PUT', body: JSON.stringify({ roles: ['operator'], pad: 'x'.repeat(40000) }),
+        headers: { cookie: admin.cookie, 'content-type': 'application/json', 'x-csrf': admin.csrf, origin: cfg.publicUrl } });
+    assert.strictEqual(r.status, 413);
 });

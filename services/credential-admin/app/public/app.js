@@ -85,9 +85,9 @@ async function loadPeople() {
     $('people').tBodies[0].replaceChildren(...people.map((m) => {
         const g = m.grant && !m.grant.withdrawn ? m.grant : null;
         const counts = g ? g.credentials.reduce((a, c) => { a[c.state] = (a[c.state] || 0) + 1; return a; }, {}) : {};
-        const b = el('button', { type: 'button', className: 'secondary small', textContent: m.self ? 'You' : g ? 'Change' : 'Grant roles', disabled: m.self });
+        const b = el('button', { type: 'button', className: 'secondary small', textContent: m.self ? 'You' : m.left ? 'Withdraw' : g ? 'Change' : 'Grant roles', disabled: m.self });
         b.addEventListener('click', () => openEditor(m));
-        return el('tr', {}, el('td', {}, m.name || m.username, el('small', { textContent: m.email || '(no e-mail)' })),
+        return el('tr', {}, el('td', {}, m.name || m.username || m.sub, el('small', { textContent: m.left ? 'left the organisation: withdraw the roles' : m.email || '(no e-mail)' })),
             el('td', { textContent: g ? roleNames(g.roles) : '—' }), el('td', { textContent: g ? day(g.validUntil) : '' }),
             el('td', { textContent: Object.entries(counts).map(([k, v]) => v + ' ' + k).join(', ') }), el('td', {}, b));
     }));
@@ -98,7 +98,8 @@ function checks(box, values, labels, chosen) {
 function openEditor(m) {
     editing = m;
     const g = m.grant && !m.grant.withdrawn ? m.grant : null;
-    $('ed-name').textContent = m.name || m.username;
+    $('ed-name').textContent = (m.name || m.username || m.sub) + (m.left ? ' (left the organisation)' : '');
+    $('ed-save').hidden = !!m.left;   // only a withdrawal for someone who left
     checks($('ed-roles'), Object.keys(me.roles), me.roles, g ? g.roles : []);
     checks($('ed-purposes'), me.purposes, null, g ? g.purposes : []);
     const def = new Date(Date.now() + 90 * 86400000);
@@ -118,7 +119,13 @@ $('ed-save').addEventListener('click', async () => {
         if (had && !confirm('Changing the roles revokes the credentials already issued; the person picks up a new one. Continue?')) return;
         editing.grant = await api('PUT', '/api/members/' + encodeURIComponent(editing.sub) + '/grant',
             { roles: picked($('ed-roles')), purposes: picked($('ed-purposes')), validUntil: $('ed-until').value + 'T23:59:59Z' });
-        $('editor').hidden = true;
+        if (editing.grant.revocationFailures) {
+            // saved, but earlier credentials are still valid: keep the editor open on them (retried every 5 minutes)
+            fail(new Error(editing.grant.revocationFailures + ' earlier credential(s) could not be revoked yet: see the list.'));
+            openEditor(editing);
+        } else {
+            $('editor').hidden = true;
+        }
         await loadPeople();
     } catch (e) { fail(e); }
 });

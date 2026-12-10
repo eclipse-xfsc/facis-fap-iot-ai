@@ -76,6 +76,10 @@ class Oidc {
         let jwk = await this.key(head.kid, false);
         if (!jwk) jwk = await this.key(head.kid, true);          // key rotation
         if (!jwk) throw new Error('unknown signing key');
+        // the algorithm must be the key's: an RSA key verifies RS/PS only, an EC key its own curve
+        const kty = { RS: 'RSA', PS: 'RSA', ES: 'EC' }[head.alg.slice(0, 2)];
+        const crv = { ES256: 'P-256', ES384: 'P-384' }[head.alg];
+        if (jwk.kty !== kty || (crv && jwk.crv !== crv) || (jwk.alg && jwk.alg !== head.alg)) throw new Error('ID token algorithm does not match its key');
         const pub = crypto.createPublicKey({ key: jwk, format: 'jwk' });
         const data = Buffer.from(parts[0] + '.' + parts[1]);
         const sig = Buffer.from(parts[2], 'base64url');

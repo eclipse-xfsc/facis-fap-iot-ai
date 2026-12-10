@@ -24,7 +24,10 @@ const env = (k, d) => (process.env[k] !== undefined && process.env[k] !== '' ? p
 const secret = (k) => {
     const f = env(k + '_FILE');
     if (!f) { console.error(k + '_FILE is required'); process.exit(2); }
-    return fs.readFileSync(f, 'utf8').trim();
+    const v = fs.readFileSync(f, 'utf8').trim();
+    // one line, no blank inside: a token with a line break would end up in an error message
+    if (!v || /\s/.test(v)) { console.error(k + '_FILE must hold one value on one line'); process.exit(2); }
+    return v;
 };
 function config() {
     const c = {
@@ -59,6 +62,8 @@ function config() {
 // --- sessions ---------------------------------------------------------------------
 const IDLE_MS = 30 * 60000;
 const ABSOLUTE_MS = 8 * 3600000;
+const PENDING_MS = 10 * 60000;          // a sign-in not finished in ten minutes is dropped
+const SESSIONS_MAX = 20000;
 class Sessions {
     constructor(secure) { this.map = new Map(); this.name = secure ? '__Host-cadm' : 'cadm'; this.secure = secure; }
     get(req) {
@@ -71,7 +76,9 @@ class Sessions {
         return s;
     }
     create(res, data) {
-        for (const [k, s] of this.map) if (Date.now() - s.seen > IDLE_MS) this.map.delete(k);
+        const now = Date.now();
+        for (const [k, s] of this.map) if (now - s.seen > IDLE_MS || (!s.p && now - s.created > PENDING_MS)) this.map.delete(k);
+        if (this.map.size >= SESSIONS_MAX) throw Object.assign(new Error('too many sessions'), { status: 503 });
         const id = crypto.randomBytes(32).toString('base64url');
         const s = Object.assign({ id, created: Date.now(), seen: Date.now(), csrf: crypto.randomBytes(24).toString('base64url') }, data);
         this.map.set(id, s);
@@ -92,12 +99,16 @@ function send(res, code, body, headers) {
     res.writeHead(code, Object.assign({ 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }, headers || {}));
     res.end(JSON.stringify(body));
 }
+// error text for the log: no bearer token or other credential, one line, bounded
+const redact = (m) => String(m).replace(/(bearer|basic)\s+\S+/gi, '$1 [redacted]').replace(/\s+/g, ' ').slice(0, 300);
 function redirect(res, to) { res.writeHead(303, { location: to, 'cache-control': 'no-store' }); res.end(); }
 function readJson(req) {
     return new Promise((resolve, reject) => {
         let b = '';
-        req.on('data', (c) => { b += c; if (b.length > 16384) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); } });
-        req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch (e) { reject(Object.assign(new Error('invalid JSON'), { status: 400 })); } });
+        let big = false;
+        // too large: answered 413 at once, the rest of the body is read and dropped
+        req.on('data', (c) => { if (big) return; b += c; if (b.length > 16384) { big = true; b = ''; reject(Object.assign(new Error('body too large'), { status: 413 })); } });
+        req.on('end', () => { if (big) return; try { resolve(b ? JSON.parse(b) : {}); } catch (e) { reject(Object.assign(new Error('invalid JSON'), { status: 400 })); } });
     });
 }
 
@@ -128,11 +139,13 @@ function makeServer(c, svc, oidc) {
             }
             if (req.method === 'GET' && p === '/login') {
                 const { url, pending } = await oidc.start();
-                sessions.create(res, { pending });
+                try { sessions.create(res, { pending }); } catch (e) { return send(res, 503, { error: 'Too many sign-ins in progress. Try again in a few minutes.' }); }
                 return redirect(res, url);
             }
             if (req.method === 'GET' && p === '/callback') {
                 const s = sessions.get(req);
+                // already signed in: a callback (from another site, say) does not end the session
+                if (s && s.p) return redirect(res, c.publicUrl + '/');
                 try {
                     const { claims, idToken } = await oidc.finish(Object.fromEntries(u.searchParams), s && s.pending);
                     const principal = P.principalOf(claims, c);
@@ -177,9 +190,12 @@ function makeServer(c, svc, oidc) {
         } catch (e) {
             // only the app's own refusals (403, 404, 413, 422, 400) keep their status; a failure
             // of a service behind the app is a 502, never a 401 that would sign the person out
+            // the reason goes to the log only (with a reference the person can quote), never to the page
             const code = [400, 403, 404, 413, 422].includes(e.status) ? e.status : 502;
-            if (code >= 500) console.error(JSON.stringify({ event: 'credential-admin.error', path: p, error: e.message }));
-            return send(res, code, { error: code >= 500 ? 'A service behind this app failed: ' + e.message : e.message });
+            if (code < 500) return send(res, code, { error: e.message });
+            const ref = crypto.randomBytes(6).toString('hex');
+            console.error(JSON.stringify({ event: 'credential-admin.error', ref, path: p, error: redact(e.message) }));
+            return send(res, code, { error: 'A service behind this app is unavailable. Try again later (reference ' + ref + ').', ref });
         }
     });
 }

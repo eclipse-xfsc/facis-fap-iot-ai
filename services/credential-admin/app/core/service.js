@@ -5,6 +5,7 @@
 const P = require('./policy');
 
 const OFFER_TTL_MS = 3600000;          // the issuer keeps an offer for an hour
+const FOLLOW_MS = 2 * 3600000;         // an offer is followed at the issuer for two hours at most
 const OPEN_OFFERS_MAX = 3;             // offers not yet redeemed, per person
 
 class Forbidden extends Error { constructor(m) { super(m); this.status = 403; } }
@@ -27,10 +28,16 @@ class Service {
         };
     }
 
+    // The organisation's members, then the people who left it while their grant
+    // is still in force (left: true), so that an administrator can withdraw it.
     async members(p) {
         this.admin(p);
         const people = await this.keycloak.members(p.orgDid);
-        return people.map((m) => Object.assign(m, { self: m.sub === p.sub, grant: this.view(this.store.grant(p.orgDid, m.sub)) }));
+        const listed = new Set(people.map((m) => m.sub));
+        const left = this.store.grantsOf(p.orgDid)
+            .filter((g) => !listed.has(g.sub) && (!g.withdrawn || g.credentials.some((c) => c.state === 'issued')))
+            .map((g) => ({ sub: g.sub, username: null, email: g.email || null, emailVerified: false, name: g.name || null, left: true }));
+        return people.concat(left).map((m) => Object.assign(m, { self: m.sub === p.sub, grant: this.view(this.store.grant(p.orgDid, m.sub)) }));
     }
 
     async member(p, sub) {
@@ -52,12 +59,12 @@ class Service {
         if (old && !old.withdrawn && P.sameGrant(old, v.grant)) return this.view(old);
         const g = Object.assign({ orgDid: p.orgDid, sub, credentials: old ? old.credentials : [] }, v.grant,
             { name: m.name, email: m.email, grantedBy: p.sub, grantedByName: p.name, grantedAt: new Date(this.now()).toISOString(), withdrawn: false });
-        if (old) await this.revokeAll(g, p, 'grant changed');
+        const failed = old ? await this.revokeAll(g, p, 'grant changed') : 0;
         this.store.putGrant(g);
         this.store.record({ action: old ? 'grant.changed' : 'grant.created', orgDid: p.orgDid, actor: p.sub, subject: sub,
             roles: g.roles, purposes: g.purposes, validUntil: g.validUntil });
         this.store.save();
-        return this.view(g);
+        return Object.assign(this.view(g), { revocationFailures: failed });
     }
 
     async withdraw(p, sub) {
@@ -94,7 +101,11 @@ class Service {
         return failed;
     }
 
+    // A failed revocation keeps the credential "issued" with revokeError set; the
+    // sweep (expire) tries it again. The sweep's retries are recorded when the
+    // state or the error changes, not every time; an administrator's are always.
     async revoke(g, c, actor, reason) {
+        const before = c.revokeError;
         const entry = P.statusEntry(c.status, this.issuerOrigin);
         if (!entry) {
             c.revokeError = 'no status list entry known for this credential: revoke it at the issuer by hand';
@@ -108,6 +119,8 @@ class Service {
                 c.revokeError = e.message;
             }
         }
+        if (c.state !== 'revoked') c.revokeReason = reason;
+        if (c.state !== 'revoked' && !actor && before === c.revokeError) return;   // an unchanged failure of the sweep
         this.store.record({ action: c.state === 'revoked' ? 'credential.revoked' : 'credential.revoke_failed', orgDid: g.orgDid,
             actor: actor ? actor.sub : 'system', subject: g.sub, credential: c.offerId, reason, error: c.revokeError || undefined });
     }
@@ -119,6 +132,9 @@ class Service {
         const g = this.store.grant(p.orgDid, p.sub);
         const usable = P.grantUsable(g, this.now());
         if (!usable.ok) throw new Forbidden(usable.reason);
+        // still a member now, not only when the session started (it lasts up to 8 hours)
+        const still = (await this.keycloak.members(p.orgDid)).some((m) => m.sub === p.sub);
+        if (!still) throw new Forbidden('you are no longer a member of this organisation');
         if (!p.email || !p.emailVerified) throw new Invalid('your account has no verified e-mail address: ask your administrator');
         const open = g.credentials.filter((c) => c.state === 'offered' && this.now() - c.created < OFFER_TTL_MS).length;
         if (open >= OPEN_OFFERS_MAX) throw new Invalid('you already have ' + open + ' offers waiting: use one, or wait an hour');
@@ -131,20 +147,27 @@ class Service {
     }
 
     // Follows the open offers at the issuer: when one is redeemed, keeps the
-    // status list entry of the credential, so it can be revoked later.
+    // status list entry of the credential, so it can be revoked later. The
+    // issuer is asked first: an offer is concluded expired only when the issuer
+    // no longer knows it (404) or still has it unredeemed past its hour, so a
+    // redemption late in the hour is not lost while the issuer or this app was
+    // unreachable. An offer the issuer could not be asked about is followed for
+    // two hours at most. A withdrawn offer is followed the same way: if it is
+    // redeemed, the credential is revoked at once.
     async refresh() {
         let changed = false;
         for (const g of this.store.allGrants()) {
             for (const c of g.credentials) {
-                if (c.state !== 'offered' && c.state !== 'withdrawn') continue;
-                if (this.now() - c.created > OFFER_TTL_MS + 300000) { if (c.state === 'offered') { c.state = 'expired'; changed = true; } continue; }
+                if ((c.state !== 'offered' && c.state !== 'withdrawn') || c.followEnded) continue;
+                const age = this.now() - c.created;
+                const stop = () => { if (c.state === 'offered') c.state = 'expired'; else c.followEnded = true; changed = true; };
                 let s;
                 try { s = await this.issuer.offerState(c.offerId); } catch (e) {
-                    if (e.upstreamStatus === 404) { c.state = c.state === 'offered' ? 'expired' : c.state; changed = true; }
+                    if (e.upstreamStatus === 404 || age > FOLLOW_MS) stop();
                     continue;
                 }
                 if (s.state === 'failed') { c.state = 'failed'; changed = true; continue; }
-                if (s.state !== 'issued') continue;
+                if (s.state !== 'issued') { if (age > OFFER_TTL_MS + 300000) stop(); continue; }
                 const wasWithdrawn = c.state === 'withdrawn';
                 c.state = 'issued';
                 c.issuedAt = new Date(s.ended || this.now()).toISOString();
@@ -160,15 +183,27 @@ class Service {
         if (changed) this.store.save();
     }
 
-    // Grants past their date: their credentials are revoked.
+    // The sweep: grants past their date get their credentials revoked (recorded
+    // once), and revocations that failed before are tried again, for every grant.
     async expire() {
         let changed = false;
         for (const g of this.store.allGrants()) {
-            if (g.withdrawn || Date.parse(g.validUntil) > this.now()) continue;
-            if (!g.credentials.some((c) => c.state === 'issued' || c.state === 'offered')) continue;
-            await this.revokeAll(g, null, 'grant expired');
-            this.store.record({ action: 'grant.expired', orgDid: g.orgDid, actor: 'system', subject: g.sub });
-            changed = true;
+            const ended = !g.withdrawn && Date.parse(g.validUntil) <= this.now();
+            if (ended && !g.expiredAt && g.credentials.some((c) => c.state === 'issued' || c.state === 'offered')) {
+                g.expiredAt = new Date(this.now()).toISOString();
+                this.store.record({ action: 'grant.expired', orgDid: g.orgDid, actor: 'system', subject: g.sub });
+                changed = true;
+            }
+            for (const c of g.credentials) {
+                if (ended && c.state === 'offered') { c.state = 'withdrawn'; changed = true; continue; }
+                if (c.state !== 'issued') continue;
+                if (ended) { await this.revoke(g, c, null, 'grant expired'); changed = true; continue; }
+                // a failed revocation with a known entry: again (no entry: only by hand)
+                if (c.revokeError && P.statusEntry(c.status, this.issuerOrigin)) {
+                    await this.revoke(g, c, null, c.revokeReason || 'revocation retried');
+                    changed = true;
+                }
+            }
         }
         if (changed) this.store.save();
     }

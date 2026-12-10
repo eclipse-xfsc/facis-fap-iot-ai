@@ -10,9 +10,10 @@ function fakes() {
     const offers = new Map();
     let n = 0;
     const keycloak = {
+        gone: new Set(),          // people removed from the organisation's group
         async members(org) {
             if (org !== ORG) return [];
-            return [ADMIN, ADA].map((p) => ({ sub: p.sub, username: p.email, email: p.email, emailVerified: true, name: p.name }));
+            return [ADMIN, ADA].filter((p) => !this.gone.has(p.sub)).map((p) => ({ sub: p.sub, username: p.email, email: p.email, emailVerified: true, name: p.name }));
         }
     };
     const issuer = {
@@ -22,7 +23,9 @@ function fakes() {
             offers.set(id, { id, state: 'offered' });
             return { id, offer: 'openid-credential-offer://?credential_offer_uri=x' + n, qr: '<svg/>', title: 't' };
         },
+        down: false,
         async offerState(id) {
+            if (this.down) throw new Error('issuer: fetch failed');
             if (!offers.has(id)) throw Object.assign(new Error('issuer: HTTP 404'), { upstreamStatus: 404 });
             return offers.get(id);
         },

@@ -62,3 +62,16 @@ test('login refused: wrong state, nonce, audience, issuer, expiry, signature or 
         await assert.rejects(o.finish({ code: 'c', state: pending.state }, pending), re);
     }
 });
+
+test('login refused: an algorithm that is not the key\'s', async () => {
+    const pv = provider();
+    const o = client(pv.fetch);
+    const { pending } = await o.start();
+    const now = Math.floor(Date.now() / 1000);
+    const good = { iss: ISS, aud: 'facis-credential-admin', exp: now + 300, nonce: pending.nonce, sub: 'u1' };
+    // an RS256 signature under alg PS256 or ES256: the RSA key, its alg RS256, accepts neither
+    for (const alg of ['ES256', 'PS256']) {
+        pv.state.idToken = pv.sign(good, { alg });
+        await assert.rejects(o.finish({ code: 'c', state: pending.state }, pending), /does not match its key/);
+    }
+});
