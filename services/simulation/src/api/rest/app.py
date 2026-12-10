@@ -193,9 +193,9 @@ class PublishOrchestrator:
                                 self._kafka_publisher.publish_streetlight(
                                     light.light_id, light.to_json_payload()
                                 )
-                            for traffic in city_snapshot.traffic_readings:
+                            for reading in city_snapshot.traffic_readings:
                                 self._kafka_publisher.publish_traffic(
-                                    traffic.zone_id, traffic.to_json_payload()
+                                    reading.zone_id, reading.to_json_payload()
                                 )
                             for event in city_snapshot.events:
                                 self._kafka_publisher.publish_city_event(
