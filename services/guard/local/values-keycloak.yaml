@@ -17,9 +17,9 @@ clients:
     name: Local test client
     redirectUris: [http://localhost:8444/callback]
     audience: [facis-ai-insight]
-  # the local Keycloak of keycloak-up.sh, realm facis, on http://localhost:8181
+  # the local Keycloak of keycloak-up.sh, realm facis-wallet, on http://localhost:8181
   - clientId: facis-keycloak-broker
     name: Keycloak (local)
     confidential: true
     tokenEndpointAuthMethod: client_secret_basic
-    redirectUris: [http://localhost:8181/realms/facis/broker/facis-guard/endpoint]
+    redirectUris: [http://localhost:8181/realms/facis-wallet/broker/facis-guard/endpoint]

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Keycloak as token issuer, locally (docs/keycloak-broker.md): runs a Keycloak in
 # the guard's namespace, at http://localhost:8181 (port-forward), and sets up its
-# realm "facis" with the guard as identity provider (../keycloak/setup-broker.sh)
+# realm "facis-wallet" (wallet logins only) with the guard as identity provider (../keycloak/setup-broker.sh)
 # and the AI Insight UI's client (redirect http://localhost:3000/orce/aiInsight/).
 #
 # Run after up.sh with the Keycloak values:
@@ -55,8 +55,8 @@ curl -sf -o /dev/null http://localhost:8181/realms/master || { echo "Keycloak do
 k get secret guard-keycloak-admin -o jsonpath='{.data.password}' | base64 -d > "${work}/pw"
 k get secret guard-clients-local -o jsonpath='{.data.facis-keycloak-broker}' | base64 -d > "${work}/broker"
 
-echo "== realm facis: the guard as identity provider"
-KC_URL=http://localhost:8181 KC_REALM=facis CREATE_REALM=1 KC_ADMIN_USER=admin KC_ADMIN_PASSWORD_FILE="${work}/pw" \
+echo "== realm facis-wallet: the guard as identity provider"
+KC_URL=http://localhost:8181 KC_REALM=facis-wallet CREATE_REALM=1 KC_ADMIN_USER=admin KC_ADMIN_PASSWORD_FILE="${work}/pw" \
 GUARD_ISSUER=http://localhost:8444/ GUARD_BACKCHANNEL_URL=http://guard-edge:8080/ \
 GUARD_CLIENT_ID=facis-keycloak-broker GUARD_CLIENT_SECRET_FILE="${work}/broker" \
 APP_CLIENT_ID=facis-ai-insight-ui APP_REDIRECT_URIS='http://localhost:3000/orce/aiInsight/*' \

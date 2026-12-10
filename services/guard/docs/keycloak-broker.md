@@ -13,6 +13,13 @@ with the W-Stack verifier, reads the status list, applies the login policy and t
 Keycloak adds no check of its own on the credential. It turns the guard's answer into a Keycloak
 user session and Keycloak tokens, for sites that want Keycloak as their one token issuer.
 
+**The realm is for wallet logins only** (default `facis-wallet`). Every login of every client in
+it goes to the guard, and nobody in it can have a password. A realm that also has password
+logins (people who sign in to the credential administration before they hold a credential, the
+quickstart's test user, service accounts) stays as it is, next to it: a password, or an existing
+Keycloak session, would otherwise give tokens without the wallet, and a revoked credential would
+not stop them. `setup-broker.sh` refuses a realm where a user has a password.
+
 ## What changes in Keycloak mode
 
 | | Guard mode | Keycloak mode |
@@ -48,13 +55,23 @@ clients:
     name: Keycloak
     confidential: true
     tokenEndpointAuthMethod: client_secret_basic
-    redirectUris: [https://keycloak.example.org/realms/facis/broker/facis-guard/endpoint]
+    redirectUris: [https://keycloak.example.org/realms/facis-wallet/broker/facis-guard/endpoint]
+```
+
+If Keycloak reaches the guard in-cluster (`GUARD_BACKCHANNEL_URL` below), the guard's network
+policy must admit it to the authorization server's public port:
+
+```yaml
+networkPolicy:
+  publicFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: keycloak } }
+      podSelector: { matchLabels: { app.kubernetes.io/name: keycloak } }
 ```
 
 **At Keycloak** (`keycloak/setup-broker.sh`, idempotent):
 
 ```bash
-KC_URL=https://keycloak.example.org KC_REALM=facis \
+KC_URL=https://keycloak.example.org KC_REALM=facis-wallet CREATE_REALM=1 \
 KC_ADMIN_CLIENT_ID=<admin client> KC_ADMIN_CLIENT_SECRET_FILE=/private/kc-admin-secret \
 GUARD_ISSUER=https://login.fap-iotai.example.org/ \
 GUARD_CLIENT_SECRET_FILE=/private/guard-broker-secret \
@@ -65,12 +82,25 @@ APP_REDIRECT_URIS='https://fap-iotai.example.org/orce/aiInsight/*' \
 
 It sets up, in the realm:
 
+- **Wallet logins only.**
+  - The realm's browser flow, "facis-guard wallet only", holds only the identity provider
+    redirector: every login of every client (Keycloak's account console included) goes to the
+    wallet login, with no password form and no reuse of an existing Keycloak session.
+  - The password grant is denied (flow "facis-guard no password grant"). Registration, password
+    reset and "remember me" are off.
+  - The "update password", "update profile", "verify profile" and "update e-mail" actions are
+    disabled, and the default roles no longer give account management (`manage-account`) or
+    offline tokens: nobody can add a password or change what the credential said.
+  - E-mail, first and last name are optional, so a credential without them never brings up a
+    profile form; e-mails need not be unique.
+
 - **The identity provider `facis-guard`.**
   - OpenID Connect, with PKCE.
   - The ID token signature is checked against the guard's JWKS.
   - Sync mode FORCE: every login rewrites what was imported.
   - E-mail not trusted, `prompt=login`.
 - **Its mappers.**
+  - The username is the holder DID (`sub`, in lower case): one Keycloak user per wallet key.
   - `org_did`, `purpose` and the holder DID (`sub`) go into user attributes.
   - Each of the five FAP roles has a mapper: "claim `roles` contains the role" gives the realm
     role of the same name. In FORCE mode Keycloak also removes that role when a later
@@ -78,24 +108,25 @@ It sets up, in the realm:
     login. Hard-coded role mappers would never take a role away.
 - **A first login flow that only creates a user** (`idp-create-user-if-unique`).
   - No account is linked on an e-mail address or a username.
-  - If a Keycloak user with the same username or e-mail already exists, the wallet login fails
-    for that person until an administrator links the accounts by hand.
+  - A person who reinstalls their wallet has a new key, so a new holder DID: they get a new
+    Keycloak user, with the roles of the credential they present. The former user stays, unused.
 - **The application's client.**
-  - Public, with PKCE.
-  - Its tokens carry `roles`, `org_did`, `purpose` and `holder_did` at the top level, plus the
-    API audience (`facis-ai-insight`).
+  - Public, with PKCE. The script marks the clients it manages, and refuses an existing client it
+    didn't set up (`ADOPT_CLIENT=1` takes it over). A re-run keeps the settings it doesn't set.
+  - Its tokens carry `roles` (the five FAP roles only: the client's role scope leaves out
+    Keycloak's defaults), `org_did`, `purpose` and `holder_did` at the top level, plus the API
+    audience (`facis-ai-insight`).
   - Access token and client session: 5 minutes. No refresh token, and the `offline_access`
     scope is removed.
-- **A browser flow for that client, "facis-guard wallet only".** It contains only the identity
-  provider redirector, so every login goes to the wallet login: no password form, and no
-  reuse of an existing Keycloak session (`APP_WALLET_ONLY=0` keeps Keycloak's own login page,
-  where the wallet login is one choice).
 - **The five realm roles, and the user profile attributes** `org_did`, `purpose` and
   `holder_did`, visible and editable by administrators only.
 
+A re-run repairs what differs: the flows get back their single execution, the realm settings,
+actions and default roles are set again.
+
 **Revocation within 5 minutes (TC-IAM-005).**
-- Every Keycloak login goes through the guard, and the guard reads the status list at every
-  login.
+- Every Keycloak login in the realm goes through the guard, whatever the client, and the guard
+  reads the status list at every login. No password can stand in for the wallet.
 - Tokens live 5 minutes and can't be refreshed.
 - So a revoked credential stops working within 5 minutes, as in guard mode.
 - The trade-off: users of that client log in with their wallet every 5 minutes of activity,
@@ -106,9 +137,9 @@ It sets up, in the realm:
 
 | Setting | Guard mode | Keycloak mode |
 |---|---|---|
-| UI `auth-config.json` (or `VITE_OIDC_ISSUER`) `issuer` | `https://login.fap-iotai.example.org/` | `https://keycloak.example.org/realms/facis` |
+| UI `auth-config.json` (or `VITE_OIDC_ISSUER`) `issuer` | `https://login.fap-iotai.example.org/` | `https://keycloak.example.org/realms/facis-wallet` |
 | UI `clientId` | `facis-ai-insight-ui` | `facis-ai-insight-ui` (the Keycloak client) |
-| `AI_INSIGHT_AUTH__ISSUER` | `https://login.fap-iotai.example.org/` | `https://keycloak.example.org/realms/facis` |
+| `AI_INSIGHT_AUTH__ISSUER` | `https://login.fap-iotai.example.org/` | `https://keycloak.example.org/realms/facis-wallet` |
 | `AI_INSIGHT_AUTH__JWKS_URL` | `<guard>/.well-known/jwks.json` | `<realm>/protocol/openid-connect/certs` |
 | `AI_INSIGHT_AUTH__AUDIENCE` | `facis-ai-insight` | `facis-ai-insight` (audience mapper) |
 | `AI_INSIGHT_AUTH__ROLES_CLAIM` | `roles` | `roles` (top-level mapper; `realm_access.roles` also works) |
@@ -143,14 +174,17 @@ about 1 GiB of memory more.
    ```bash
    services/guard/local/keycloak-e2e.sh
    ```
-   Expected: `13 passed, 0 failed`.
+   Expected: `19 passed, 0 failed`. Besides the logins and refusals, it checks that Keycloak's
+   own account console also goes to the guard, that the password grant gives no token, that a
+   request to set a password shows no password form, and that a credential without name or
+   e-mail, or a new wallet key with a known e-mail, logs in without a profile form.
 
 ### A. Log in to the UI through Keycloak
 
 4. Start the UI against Keycloak:
    ```bash
    cd services/ai-insight-ui/ui/app && npm ci
-   printf 'VITE_OIDC_ISSUER=http://localhost:8181/realms/facis\nVITE_OIDC_CLIENT_ID=facis-ai-insight-ui\nVITE_OIDC_AUDIENCE=facis-ai-insight\n' > .env.local
+   printf 'VITE_OIDC_ISSUER=http://localhost:8181/realms/facis-wallet\nVITE_OIDC_CLIENT_ID=facis-ai-insight-ui\nVITE_OIDC_AUDIENCE=facis-ai-insight\n' > .env.local
    npm run dev
    ```
 5. In a private browser window, open **http://localhost:3000/orce/aiInsight/**.
@@ -165,14 +199,15 @@ about 1 GiB of memory more.
    jq -R 'split(".")[1] | @base64d | fromjson | {iss, aud, exp_minus_iat: (.exp - .iat), roles, org_did, purpose, holder_did}' <<<'<paste the token>'
    ```
    Expected:
-   - `iss` is `http://localhost:8181/realms/facis`, and `aud` includes `facis-ai-insight`;
+   - `iss` is `http://localhost:8181/realms/facis-wallet`, and `aud` includes `facis-ai-insight`;
    - `exp_minus_iat` is at most 300;
    - `roles` contains `data_analyst`, `org_did` is `did:web:org-a.local.test`, `purpose` holds
      `analytics` and `ai_insight`, and `holder_did` is `did:key:z6MkLocalTestHolder`.
 8. In the Keycloak console (http://localhost:8181/admin, user `admin`, password from
    `kubectl -n guard-local get secret guard-keycloak-admin -o jsonpath='{.data.password}' | base64 -d`),
-   realm `facis` → Users.
-   Expected: one user, `facis-guard` under Identity provider links, attributes `org_did`,
+   realm `facis-wallet` → Users.
+   Expected: the user `did:key:z6mklocaltestholder` (the holder DID, lower case; after
+   `keycloak-e2e.sh` there are two more), `facis-guard` under Identity provider links, attributes `org_did`,
    `purpose`, `holder_did`, and the realm role `data_analyst` under Role mapping.
 
 ### B. The roles follow the credential
@@ -238,8 +273,9 @@ credential is real and its revocation can be timed:
 | The guard's page says "Application not allowed" | The guard was installed without `values-keycloak.yaml`: run step 1 again. If it was, the login pod still runs with the old client list (charts before this branch didn't restart it): `kubectl -n guard-local rollout restart deploy/guard-login` |
 | Keycloak shows "Unexpected error when authenticating with identity provider" | It can't reach the guard's token endpoint or keys: `kubectl -n guard-local logs deploy/guard-keycloak` names the call. Check `guard-edge` is running |
 | "Invalid token issuer" in Keycloak's log | `GUARD_ISSUER` must be the guard's issuer exactly, with the trailing slash |
-| Keycloak asks for a first or last name | The credential's `name` has a single word, so Keycloak can't fill both. Enter one, or make the last name optional in the realm's user profile |
-| Keycloak shows "User with email ... already exists" | A Keycloak user has the credential's e-mail address. That's by design: link the accounts in the console, or remove the other user |
+| `setup-broker.sh`: "user ... has a password" | The realm has password logins: wallet logins need a realm of their own (`KC_REALM`, default `facis-wallet`) |
+| `setup-broker.sh`: "client ... was not set up by this script" | A client of that id exists in the realm: `ADOPT_CLIENT=1` takes it over, or choose another `APP_CLIENT_ID` |
+| Keycloak's log shows a call to the guard timing out | With an in-cluster `GUARD_BACKCHANNEL_URL`, the guard's network policy must admit Keycloak: `networkPolicy.publicFrom` |
 | `keycloak-e2e.sh` says the guard uses a real verifier | It runs at level 1 only; at level 2 follow parts A–D by hand |
 
 ## Limits
@@ -250,6 +286,9 @@ credential is real and its revocation can be timed:
   login presents again), so there's nothing to end there.
 - **Users stay in the realm** after their last login, with the roles of their last credential.
   They can't log in again without a valid credential, but an administrator may want to clean
-  them up from time to time.
+  them up from time to time (a reinstalled wallet leaves one behind).
+- **Roles per credential, not per application.** Keycloak keeps every FAP role the credential
+  holds, whatever the application: which roles an application accepts stays that application's
+  check (the guard's policy data only says which roles may come through Keycloak at all).
 - **Keycloak's own OID4VP verifier** (26.8, experimental) isn't used: the presentation is checked
   by the W-Stack verifier through the guard.

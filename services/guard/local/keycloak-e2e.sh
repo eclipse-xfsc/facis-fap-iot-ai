@@ -14,6 +14,12 @@
 #      presentation again
 #   4. refused by the guard, so no Keycloak token: revoked credential, issuer
 #      not trusted, a role not allowed through Keycloak
+#   5. wallet logins only, in every client of the realm: Keycloak's own account
+#      console goes to the guard, the password grant gives no token, and a
+#      request to set a password ends without a password form
+#   6. no self-asserted profile: a credential without name or e-mail logs in
+#      without a profile form, and a new wallet key with an e-mail already known
+#      logs in as another user (the username is the holder DID)
 #
 # Usage: services/guard/local/keycloak-e2e.sh
 # Env:   KC (default http://localhost:8181), BASE (the guard, default
@@ -23,11 +29,18 @@ set -euo pipefail
 
 KC="${KC:-http://localhost:8181}"
 BASE="${BASE:-http://localhost:8444}"
-REALM_URL="${KC}/realms/facis"
-CLIENT=facis-ai-insight-ui
-REDIRECT=http://localhost:3000/orce/aiInsight/
+REALM="${KC_REALM:-facis-wallet}"
+REALM_URL="${KC}/realms/${REALM}"
+APP_CLIENT=facis-ai-insight-ui
+APP_REDIRECT=http://localhost:3000/orce/aiInsight/
+CLIENT="${APP_CLIENT}" REDIRECT="${APP_REDIRECT}" EXTRA_QUERY=""
+ROLES='["administrator","data_engineer","data_scientist","data_analyst","operator"]'
 ns="${NAMESPACE:-guard-local}"
 ctx="${KUBE_CONTEXT:-$(kubectl config current-context)}"
+case "${ctx}" in
+    kind-*|k3d-*|minikube|docker-desktop|rancher-desktop|orbstack) ;;
+    *) [ "${ALLOW_ANY_CONTEXT:-}" = 1 ] || { echo "refusing context ${ctx}: not a local cluster (ALLOW_ANY_CONTEXT=1 to override); this check restarts the login provider" >&2; exit 2; } ;;
+esac
 ISSUER_DID=did:web:guard-stub-verifier%3A8080 ORG=did:web:org-a.local.test HOLDER=did:key:z6MkLocalTestHolder
 work="$(mktemp -d)"; trap 'rm -rf "${work}"' EXIT
 pass=0; fail=0
@@ -40,7 +53,7 @@ case "${verifier}" in
     ""|*//guard-stub-verifier[:./]*) ;;
     *) echo "this guard uses a real verifier (${verifier}): this check runs at level 1; at level 2, follow the manual test (docs/keycloak-broker.md)" >&2; exit 2 ;;
 esac
-curl -sf --max-time 20 -o /dev/null "${REALM_URL}/.well-known/openid-configuration" || { echo "no realm facis on ${KC}: run keycloak-up.sh first" >&2; exit 2; }
+curl -sf --max-time 20 -o /dev/null "${REALM_URL}/.well-known/openid-configuration" || { echo "no realm ${REALM} on ${KC}: run keycloak-up.sh first" >&2; exit 2; }
 
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 urldecode() { local s="${1//+/ }"; printf '%b' "${s//%/\\x}"; }
@@ -53,7 +66,7 @@ start_login() {
     VERIFIER="$(openssl rand 32 | b64url)"
     challenge="$(printf '%s' "${VERIFIER}" | openssl dgst -sha256 -binary | b64url)"
     url="${REALM_URL}/protocol/openid-connect/auth?response_type=code&client_id=${CLIENT}&redirect_uri=$(jq -rn --arg u "${REDIRECT}" '$u|@uri')"
-    url="${url}&scope=openid&state=$(openssl rand -hex 8)&nonce=$(openssl rand -hex 8)&code_challenge=${challenge}&code_challenge_method=S256"
+    url="${url}&scope=openid&state=$(openssl rand -hex 8)&nonce=$(openssl rand -hex 8)&code_challenge=${challenge}&code_challenge_method=S256${EXTRA_QUERY}"
     PAGE_URL=""; ATTEMPT=""; STATE=""; FIRST_HOP=""
     for _ in $(seq 1 8); do
         hop="$(location "${url}")"; code="${hop%% *}"
@@ -68,12 +81,15 @@ start_login() {
     STATE="$(urldecode "$(sed -n 's/.*request_uri=\([^&]*\).*/\1/p' <<<"${link}")" | sed -n 's#.*/proof/\([^/]*\)/request-object.*#\1#p')"
 }
 
-# login ROLES-JSON [EXTRA-JSON] -> LOGIN_STATE (done|refused|...), CODE, KC_PAGE
+# login ROLES-JSON [EXTRA-JSON] -> LOGIN_STATE (done|refused|...), CODE, KC_PAGE,
+# FINAL_URL (where Keycloak sent the browser back), PASSWORD_FORM (1 when a page
+# asked for a new password)
 login() {
     local s url hop code
     rm -f "${work}/jar"
-    LOGIN_STATE=""; CODE=""; KC_PAGE=""
+    LOGIN_STATE=""; CODE=""; KC_PAGE=""; FINAL_URL=""; PASSWORD_FORM=0
     start_login
+    grep -q 'password-new' "${work}/hop.html" 2>/dev/null && PASSWORD_FORM=1
     [ -n "${ATTEMPT}" ] && [ -n "${STATE}" ] || { LOGIN_STATE="no-wallet-page(${PAGE_URL})"; return 0; }
     jq -cn --argjson r "$1" --argjson x "${2:-{\}}" --arg s "${STATE}" --arg i "${ISSUER_DID}" --arg o "${ORG}" --arg h "${HOLDER}" \
         '{state: $s, roles: $r, issuer: $i, org_did: $o, holder: $h, purposes: ["analytics", "ai_insight"]} + $x' > "${work}/present.json"
@@ -90,8 +106,9 @@ login() {
     url="$(jq -r .redirect_to <<<"${s}")"
     for _ in $(seq 1 10); do
         hop="$(location "${url}")"; code="${hop%% *}"; url="${hop#* }"
-        case "${url}" in "${REDIRECT}"*) break ;; esac
-        if [ -z "${url}" ]; then KC_PAGE="HTTP ${code}: $(sed -e 's/<[^>]*>//g' "${work}/hop.html" | tr -s ' \n' ' ' | head -c 200)"; LOGIN_STATE=keycloak-stopped; return 0; fi
+        grep -q 'password-new' "${work}/hop.html" 2>/dev/null && PASSWORD_FORM=1
+        case "${url}" in "${REDIRECT}"*) FINAL_URL="${url}"; break ;; esac
+        if [ -z "${url}" ]; then FINAL_URL="page"; KC_PAGE="HTTP ${code}: $(sed -e 's/<[^>]*>//g' "${work}/hop.html" | tr -s ' \n' ' ' | head -c 200)"; LOGIN_STATE=keycloak-stopped; return 0; fi
     done
     CODE="$(sed -n 's/.*[?&]code=\([^&]*\).*/\1/p' <<<"${url}")"
     [ -n "${CODE}" ] || LOGIN_STATE="no-code(${url})"
@@ -125,6 +142,7 @@ if [ "${LOGIN_STATE}" = done ] && [ -n "${CODE}" ]; then
     [ "$(jq -r '.[0]' <<<"${v}")" = true ] && ok "access token verified: Keycloak's JWKS, issuer ${REALM_URL}, audience facis-ai-insight" || bad "access token does not verify: $(jq -c '.[2] | {iss, aud}' <<<"${v}")"
     p="$(jq '.[2]' <<<"${v}")"
     jq -e '.roles | index("data_analyst")' >/dev/null <<<"${p}" && ok "roles claim carries data_analyst" || bad "roles $(jq -c .roles <<<"${p}")"
+    jq -e --argjson f "${ROLES}" '(.roles - $f) == []' >/dev/null <<<"${p}" && ok "roles claim holds FAP roles only (no Keycloak defaults)" || bad "roles $(jq -c .roles <<<"${p}")"
     jq -e --arg o "${ORG}" --arg h "${HOLDER}" '.org_did == $o and .holder_did == $h' >/dev/null <<<"${p}" \
         && ok "org_did and holder_did from the credential" || bad "claims $(jq -c '{org_did, holder_did}' <<<"${p}")"
     jq -e '(.purpose | sort) == ["ai_insight", "analytics"]' >/dev/null <<<"${p}" && ok "purpose from the credential" || bad "purpose $(jq -c .purpose <<<"${p}")"
@@ -157,6 +175,33 @@ refused() { # name roles-json [extra-json]
 refused "revoked credential" '["data_analyst"]' '{"revoked": true}'
 refused "issuer not trusted" '["data_analyst"]' '{"issuer": "did:web:untrusted.local.test"}'
 refused "role not allowed through Keycloak" '["operator"]'
+
+echo "== 5. wallet logins only, in every client of the realm"
+CLIENT=account-console REDIRECT="${REALM_URL}/account/"
+start_login
+case "${FIRST_HOP}" in *"/broker/facis-guard/"*|"${BASE}"*) ok "Keycloak's account console sends its login to the guard" ;; *) bad "account console first hop ${FIRST_HOP} (${PAGE_URL})" ;; esac
+EXTRA_QUERY="&kc_action=UPDATE_PASSWORD"
+login '["data_analyst"]'
+if [ "${PASSWORD_FORM}" = 1 ]; then
+    bad "a request to set a password showed the password form"
+else
+    ok "a request to set a password ends without a password form (${LOGIN_STATE}${FINAL_URL:+, back to ${FINAL_URL%%\?*}})"
+fi
+EXTRA_QUERY=""
+CLIENT="${APP_CLIENT}" REDIRECT="${APP_REDIRECT}"
+holder_user="$(tr '[:upper:]' '[:lower:]' <<<"${HOLDER}")"
+g="$(curl -s --max-time 20 -X POST "${REALM_URL}/protocol/openid-connect/token" -d grant_type=password -d client_id=admin-cli \
+    --data-urlencode "username=${holder_user}" -d password=any-password || echo '{}')"
+[ -z "$(jq -r '.access_token // empty' <<<"${g}" 2>/dev/null)" ] && ok "the password grant gives no token ($(jq -r '.error // "no answer"' <<<"${g}" 2>/dev/null))" \
+    || bad "the password grant gave a token"
+
+echo "== 6. no self-asserted profile"
+login '["data_analyst"]' '{"anonymous": true, "holder": "did:key:z6MkLocalTestNoNameHolder"}'
+[ "${LOGIN_STATE}" = done ] && [ -n "${CODE}" ] && ok "a credential without name or e-mail logs in, no profile form" \
+    || bad "credential without name or e-mail -> ${LOGIN_STATE}${KC_PAGE:+: ${KC_PAGE}}"
+login '["data_analyst"]' '{"holder": "did:key:z6MkLocalTestNewWalletKey"}'
+[ "${LOGIN_STATE}" = done ] && [ -n "${CODE}" ] && ok "a new wallet key with a known e-mail logs in (another user)" \
+    || bad "new wallet key, same e-mail -> ${LOGIN_STATE}${KC_PAGE:+: ${KC_PAGE}}"
 
 echo; echo "${pass} passed, ${fail} failed"
 [ "${fail}" = 0 ]

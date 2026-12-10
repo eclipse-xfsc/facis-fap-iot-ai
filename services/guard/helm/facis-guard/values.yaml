@@ -82,7 +82,7 @@ clients: []
 #    # through Keycloak.
 #    confidential: true
 #    tokenEndpointAuthMethod: client_secret_basic   # or client_secret_post
-#    redirectUris: [https://keycloak.example.org/realms/facis/broker/facis-guard/endpoint]
+#    redirectUris: [https://keycloak.example.org/realms/facis-wallet/broker/facis-guard/endpoint]
 
 clientRegistration:
   # Image with curl and jq (the DSP connector chart uses the same one).
@@ -210,3 +210,9 @@ networkPolicy:
   enabled: true
   # -- Namespace of the ingress controller, allowed to reach the public ports.
   ingressNamespace: ingress-nginx
+  # -- More peers allowed to reach the authorization server's public port
+  #    (NetworkPolicyPeer entries), e.g. Keycloak calling the token endpoint and
+  #    the keys in-cluster (Keycloak mode, GUARD_BACKCHANNEL_URL):
+  #    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: keycloak } }
+  #      podSelector: { matchLabels: { app.kubernetes.io/name: keycloak } }
+  publicFrom: []
