@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credentials · FACIS</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header>
+  <img src="/facis-logo.svg" alt="FACIS">
+  <div class="grow"><h1>Organisation credentials</h1><p id="who">IoT &amp; AI roles of your organisation's people</p></div>
+  <nav id="nav" hidden>
+    <button type="button" class="tab secondary" data-view="mine">My credential</button>
+    <button type="button" class="tab secondary" data-view="people" data-admin hidden>People</button>
+    <button type="button" class="tab secondary" data-view="history" data-admin hidden>History</button>
+    <button type="button" id="logout" class="secondary">Sign out</button>
+  </nav>
+</header>
+<main>
+  <section class="card wide" id="signin" hidden>
+    <h2>Sign in</h2>
+    <p class="hint">Use your FACIS account. Your organisation's credential administrator gives you your roles; you then add your role credential to your wallet here.</p>
+    <a class="button narrow" href="/login">Sign in with FACIS</a>
+  </section>
+  <p id="error" class="wide" role="alert" hidden></p>
+
+  <section class="card wide view" id="view-mine" hidden>
+    <h2>My role credential</h2>
+    <div id="mine-none" class="hint" hidden>No role has been granted to you yet. Ask your organisation's credential administrator.</div>
+    <div id="mine-grant" hidden>
+      <dl class="facts">
+        <dt>Roles</dt><dd id="mine-roles"></dd>
+        <dt>Purposes</dt><dd id="mine-purposes"></dd>
+        <dt>Valid until</dt><dd id="mine-until"></dd>
+        <dt>Granted by</dt><dd id="mine-by"></dd>
+      </dl>
+      <button type="button" id="pickup" class="narrow">Add to my wallet</button>
+      <div id="offer" hidden>
+        <p class="hint">Scan the code with your wallet app, or open it in your web wallet. The offer works once, for an hour, and only for you: don't forward it.</p>
+        <div id="qr"></div>
+        <div class="row" id="wallets"></div>
+        <textarea id="link" readonly rows="3" aria-label="Offer link"></textarea>
+      </div>
+      <h3>My credentials</h3>
+      <ol id="mine-creds" class="creds"></ol>
+    </div>
+  </section>
+
+  <section class="card wide view" id="view-people" hidden>
+    <h2>People of <span id="org"></span></h2>
+    <p class="hint">Members of your organisation's group in the FACIS realm. Changing or withdrawing a grant revokes the credentials issued under it.</p>
+    <table id="people"><thead><tr><th>Person</th><th>Roles</th><th>Valid until</th><th>Credentials</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="card wide" id="editor" hidden>
+    <h2>Roles of <span id="ed-name"></span></h2>
+    <fieldset><legend>Roles</legend><div id="ed-roles" class="checks"></div></fieldset>
+    <fieldset><legend>Purposes (optional)</legend><div id="ed-purposes" class="checks"></div></fieldset>
+    <label>Valid until <input type="date" id="ed-until"></label>
+    <div class="row">
+      <button type="button" id="ed-save">Save</button>
+      <button type="button" id="ed-withdraw" class="danger">Withdraw all roles</button>
+      <button type="button" id="ed-cancel" class="secondary">Cancel</button>
+    </div>
+    <h3>Credentials</h3>
+    <ol id="ed-creds" class="creds"></ol>
+  </section>
+
+  <section class="card wide view" id="view-history" hidden>
+    <h2>History</h2>
+    <ol id="history" class="creds"></ol>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
