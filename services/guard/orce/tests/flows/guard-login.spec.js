@@ -907,6 +907,30 @@ test('remember: an expired, unknown or another subject\'s session asks the walle
     }
 });
 
+test('remember: a holder locked out since the first login is sent back to the wallet', async () => {
+    const c = await configured(REMEMBER);
+    await presentedLogin(c);
+    // five refusals for the same holder from another browser
+    c.flowCtx.set('guardLockouts', { ['holder:' + HOLDER]: { failures: [], until: Date.now() + 60000 } });
+    const r = await remembered(c);
+    assert.equal(r.status, null, 'no remembered login');
+    assert.equal(r.end.method, 'DELETE');
+    assert.equal(r.end._guard.restartUrl, REQUEST_URL);
+    deq(c.flowCtx.get('guardSessions'), {}, 'the stored session is dropped');
+    // a lockout that has ended does not stop it
+    const c2 = await configured(REMEMBER);
+    await presentedLogin(c2);
+    c2.flowCtx.set('guardLockouts', { ['holder:' + HOLDER]: { failures: [], until: Date.now() - 1 } });
+    assert.equal((await remembered(c2)).status.url, LIST_URI);
+});
+
+test('remember: the stored session ends with the credential, to the millisecond', async () => {
+    const c = await configured(REMEMBER);
+    const exp = Math.floor(Date.now() / 1000) + 120;
+    await presentedLogin(c, { vp: vpJwt({ vp: { holder: HOLDER, verifiableCredential: [roleVcJwt({ exp })] } }) });
+    assert.ok(c.flowCtx.get('guardSessions')['sid-1'].expires <= exp * 1000);
+});
+
 test('remember: a restart goes only to the authorization endpoint, and fails closed', async () => {
     const c = await configured(REMEMBER);
     await presentedLogin(c);

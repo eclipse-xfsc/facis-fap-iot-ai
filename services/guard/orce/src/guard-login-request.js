@@ -9,8 +9,9 @@
 // guard's session store, and the login goes through the same checks as a
 // presented credential, for this application: the status list (still not
 // revoked) and the login policy (roles allowed for this client). An unknown
-// or expired session, or remembering switched off, ends that login session
-// and starts the authorization again, so the wallet is asked.
+// or expired session, a holder locked out since, or remembering switched off,
+// ends that login session and starts the authorization again, so the wallet
+// is asked.
 // libs: crypto, url. Outputs: 1 = verifier request, 2 = error page,
 // 3 = status list fetch (remembered login), 4 = end the login session (restart).
 const cfg = global.get('guardConfig');
@@ -44,7 +45,12 @@ if (lr.skip === true) {
     const now = Date.now();
     const sessions = flow.get('guardSessions') || {};
     const s = sid ? sessions[sid] : null;
-    const usable = cfg.rememberFor > 0 && s && s.expires > now && typeof lr.subject === 'string' && s.subject === lr.subject;
+    const same = cfg.rememberFor > 0 && s && s.expires > now && typeof lr.subject === 'string' && s.subject === lr.subject;
+    // a holder locked out since (failures from another browser) is not let in
+    // by a session opened before: the wallet is asked, and refuses it there
+    const hl = same ? (flow.get('guardLockouts') || {})['holder:' + s.subject] : null;
+    const locked = !!(hl && hl.until > now);
+    const usable = same && !locked;
     if (!usable) {
         // the wallet must be asked: end the login session, then start the
         // authorization again (the authorization server then asks for a login)
@@ -58,7 +64,7 @@ if (lr.skip === true) {
         }
         if (!sid || !restart) return fail(502, 'Login unavailable', 'Start the login again from the application.');
         node.log(JSON.stringify({ event: 'guard.session.restart', client_id: clientId,
-            reason: cfg.rememberFor > 0 ? (s ? 'session expired or another subject' : 'session unknown') : 'remembering off' }));
+            reason: cfg.rememberFor <= 0 ? 'remembering off' : (locked ? 'holder locked out' : (s ? 'session expired or another subject' : 'session unknown')) }));
         msg._guard.restartUrl = restart;
         msg.method = 'DELETE';
         msg.url = cfg.hydraAdmin + '/admin/oauth2/auth/sessions/login?sid=' + encodeURIComponent(sid);

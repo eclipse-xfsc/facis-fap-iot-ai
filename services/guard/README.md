@@ -63,8 +63,14 @@ lets a presented login also log the browser in to the other applications for tha
 - A refused remembered login ends the login session and starts the authorization again, so the
   user presents a credential (another role, a valid one). It does not count toward the lockout.
   The same happens when the login provider does not know the session (after a restart: the store
-  is in its memory) or when remembering was switched off since.
+  is in its memory), when the holder was locked out since (failures from another browser), or when
+  remembering was switched off since.
+- A remembered login that cannot be checked (the status list, the issuer's DID document or the
+  policy engine briefly unavailable) is refused the same way, without counting: it fails closed, so
+  after such an outage the users logged in through it present their credential again.
 - Logout from any application ends the login session.
+- A silent renewal (`prompt=none`) still ends in `consent_required`, because consent is not
+  remembered: an application renews its tokens through a visible redirect, not in the background.
 
 Trade-offs: within the window, the wallet is not asked again, so a credential revoked meanwhile is
 caught at the next application's login, not at the next presentation; tokens already issued keep

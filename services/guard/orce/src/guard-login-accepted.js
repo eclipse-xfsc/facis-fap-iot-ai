@@ -53,7 +53,8 @@ if (!a.remembered && g.rememberFor > 0 && a.sessionId) {
         statusUri: g.statusUri,
         statusIndex: g.statusIndex,
         created: now,
-        expires: now + g.rememberFor * 1000
+        // never past the credential's exp, to the millisecond (remember_for is in whole seconds)
+        expires: typeof g.credentialExp === 'number' ? Math.min(now + g.rememberFor * 1000, g.credentialExp * 1000) : now + g.rememberFor * 1000
     };
     flow.set('guardSessions', sessions);
 }

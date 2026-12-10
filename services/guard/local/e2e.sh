@@ -111,7 +111,7 @@ login() {
         [ "${LOGIN_STATE}" = pending ] || break
         sleep 1
     done
-    [ "${LOGIN_STATE}" = done ] || return 0
+    [ "${LOGIN_STATE}" = "done" ] || return 0
     url="$(jq -r .redirect_to <<<"${s}")"
     for _ in 1 2 3 4; do      # authorization server -> consent -> authorization server -> callback
         url="$(location "${url}")"
@@ -136,7 +136,7 @@ token() { # client -> token response JSON
 
 if [ "${1:-}" = --token ]; then
     login "${3:-facis-local-test}" "$(present "[\"${2:?role}\"]")"
-    [ "${LOGIN_STATE}" = done ] && [ -n "${CODE}" ] || { echo "login refused (${LOGIN_STATE})" >&2; exit 1; }
+    [ "${LOGIN_STATE}" = "done" ] && [ -n "${CODE}" ] || { echo "login refused (${LOGIN_STATE})" >&2; exit 1; }
     token "${3:-facis-local-test}" | jq -r .access_token
     exit 0
 fi
@@ -157,7 +157,7 @@ fi
 
 echo "== 1. a valid presentation logs in"
 login facis-ai-insight-ui "$(present '["data_analyst"]')"
-if [ "${LOGIN_STATE}" = done ] && [ -n "${CODE}" ]; then
+if [ "${LOGIN_STATE}" = "done" ] && [ -n "${CODE}" ]; then
     ok "login accepted, authorization code issued"
     tr="$(token facis-ai-insight-ui)"
     at="$(jq -r .access_token <<<"${tr}")"
@@ -223,7 +223,7 @@ keys="$(curl -s --max-time 20 -H @<(printf '%s' "${ah}") http://localhost:18800/
 for key in ${keys}; do curl -s --max-time 20 -o /dev/null -X DELETE -H @<(printf '%s' "${ah}") "http://localhost:18800/guard/admin/lockouts?key=$(jq -rn --arg k "${key}" '$k|@uri')"; done
 [ "$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' http://localhost:18800/guard/admin/lockouts)" = 401 ] && ok "lockout endpoints need the admin token" || bad "lockout endpoints open"
 login facis-ai-insight-ui "$(present '["data_analyst"]')"
-[ "${LOGIN_STATE}" = done ] && ok "lockout lifted, login works again" || bad "after lifting: ${LOGIN_STATE}"
+[ "${LOGIN_STATE}" = "done" ] && ok "lockout lifted, login works again" || bad "after lifting: ${LOGIN_STATE}"
 fi
 
 echo "== 4. edge cases"
@@ -264,7 +264,7 @@ elif ! [ "${remember}" -gt 0 ] 2>/dev/null; then
 else
     # a presented login to one application, then another one with the same browser
     login facis-local-test "$(present '["data_analyst"]')"
-    if [ "${LOGIN_STATE}" = done ] && [ -n "${CODE}" ]; then
+    if [ "${LOGIN_STATE}" = "done" ] && [ -n "${CODE}" ]; then
         authorize facis-ai-insight-ui
         if [ "${AUTH_END}" = callback ] && [ -n "${CODE}" ]; then
             ok "a second application logs in without a presentation"
