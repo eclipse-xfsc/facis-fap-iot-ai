@@ -46,13 +46,17 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Shell syntax
-        run: for f in services/guard/local/*.sh services/guard/local/wstack/*.sh services/guard/helm/facis-guard/*.sh; do bash -n "$f"; done
+        run: for f in services/guard/local/*.sh services/guard/local/wstack/*.sh services/guard/helm/facis-guard/*.sh services/guard/keycloak/*.sh; do bash -n "$f"; done
 
       - name: No apostrophe inside a parameter expansion message
         # bash reads an apostrophe in ${VAR:?message} as an opening quote: two of
         # them silently swallow the lines between them.
         run: |
-          if grep -nE '\$\{[A-Za-z_]+:[?=+-][^}]*'"'" services/guard/local/*.sh services/guard/local/wstack/*.sh services/guard/helm/facis-guard/*.sh; then exit 1; fi
+          if grep -nE '\$\{[A-Za-z_]+:[?=+-][^}]*'"'" services/guard/local/*.sh services/guard/local/wstack/*.sh services/guard/helm/facis-guard/*.sh services/guard/keycloak/*.sh; then exit 1; fi
 
       - name: Chart renders
-        run: helm template guard services/guard/helm/facis-guard -f services/guard/local/values-local.yaml >/dev/null
+        run: |
+          helm template guard services/guard/helm/facis-guard -f services/guard/local/values-local.yaml >/dev/null
+          # Keycloak mode: a confidential client, and its secret required
+          helm template guard services/guard/helm/facis-guard -f services/guard/local/values-local.yaml -f services/guard/local/values-keycloak.yaml >/dev/null
+          if helm template guard services/guard/helm/facis-guard -f services/guard/local/values-local.yaml -f services/guard/local/values-keycloak.yaml --set existingSecrets.clients= >/dev/null 2>&1; then exit 1; fi

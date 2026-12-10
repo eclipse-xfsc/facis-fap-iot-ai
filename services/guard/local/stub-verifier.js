@@ -87,8 +87,9 @@ http.createServer(async (req, res) => {
             iss: b.issuer, sub: b.tamper === 'holder' ? 'did:key:z6MkSomeoneElse' : holder, iat: now, exp: now + 3600,
             vc: {
                 type: ['VerifiableCredential', 'FapIotAiRoleCredential'], issuer: b.issuer,
-                credentialSubject: { id: b.tamper === 'holder' ? 'did:key:z6MkSomeoneElse' : holder, name: 'Local Test', email: 'local.test@example.org',
-                    org_did: b.org_did, roles: b.roles || [], purposes: b.purposes || ['analytics'] },
+                credentialSubject: Object.assign({ id: b.tamper === 'holder' ? 'did:key:z6MkSomeoneElse' : holder },
+                    b.anonymous ? {} : { name: 'Local Test', email: 'local.test@example.org' }, {
+                    org_did: b.org_did, roles: b.roles || [], purposes: b.purposes || ['analytics'] }),
                 credentialStatus: { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: String(index),
                     statusListCredential: SELF + '/status/list-1' }
             }

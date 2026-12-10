@@ -13,6 +13,9 @@ short-lived tokens with the verified claims. See
 | Policy engine | OPA serving `infrastructure/opa/bundle` (package `facis.login`) plus the deployment data | `helm/facis-guard` |
 | Local test setup | Stub verifier, edge proxy, install script, end-to-end check | `local/` |
 
+The applications take their tokens from the guard, or from Keycloak with the guard as its wallet
+login (Keycloak mode): [docs/keycloak-broker.md](docs/keycloak-broker.md).
+
 ## How a login works
 
 1. The application sends the browser to the authorization server (`/oauth2/auth`, code + PKCE),
