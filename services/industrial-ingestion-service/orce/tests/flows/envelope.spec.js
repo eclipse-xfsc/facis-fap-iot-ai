@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // envelope.spec.js — verifies the industrial ingestion envelope contract

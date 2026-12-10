@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // GET /guard/login/status?attempt=... — polled by the login page. Answers
 // from the attempt when it has ended; otherwise asks the verifier for the
 // presentation it stored for this attempt's request.

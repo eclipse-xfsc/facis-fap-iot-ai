@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Level 2 of the guard's local test, guard side: writes the settings that
 # point the local guard (up.sh) at a real W-Stack instead of the stub:
 #   <out>/values.yaml        chart values: the verifier's internal API, its

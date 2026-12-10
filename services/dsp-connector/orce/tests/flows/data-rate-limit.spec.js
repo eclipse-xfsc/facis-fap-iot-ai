@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // data-rate-limit.spec.js — NF-12: the data-pull endpoint enforces a

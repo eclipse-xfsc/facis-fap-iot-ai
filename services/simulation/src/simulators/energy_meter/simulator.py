@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """
 Janitza-compatible energy meter simulator.
 

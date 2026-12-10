@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 {{- if not .Values.dsp.renderSecret }}
 # The Secret comes from elsewhere and holds the real secrets only: the settings
 # stay in the values. Loaded after the Secret by the ORCE Deployment, so they

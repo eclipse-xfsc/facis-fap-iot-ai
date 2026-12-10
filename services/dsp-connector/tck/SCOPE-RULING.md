@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # NF-7 DSP TCK — Per-Gap Scope Ruling
 
 This is the architect's disposition for each conformance gap in the TCK gap

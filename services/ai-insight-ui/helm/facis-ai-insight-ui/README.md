@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FACIS AI Insight UI — Helm Chart
 
 Helm chart for deploying the FACIS AI Insight Vue.js dashboard into an

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Level 2 of the guard's local test, W-Stack side: the public routes a wallet
 # and the guard need on a local W-Stack tenant, served on 443 with a
 # certificate they can verify.

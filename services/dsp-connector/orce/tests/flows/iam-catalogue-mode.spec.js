@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // iam-catalogue-mode.spec.js — pure-logic test for the catalogue verification

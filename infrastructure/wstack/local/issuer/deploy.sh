@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Deploys the local W-Stack's test issuer (issuer.js): one credential type per
 # role and one for participants, with their own titles. up.sh runs it; it can
 # also be run alone on a local W-Stack that is already up. Idempotent.

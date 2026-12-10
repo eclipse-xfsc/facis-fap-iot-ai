@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FACIS FAP IoT & AI --- Service Level Agreement (SLA) Policy
 
 ## 1. Availability Targets

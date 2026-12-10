@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // GET /guard/error?error=...&error_description=... — where the authorization
 // server sends the browser when it cannot complete a login. Shows its error
 // code and description (escaped, shortened) on the plain error page.

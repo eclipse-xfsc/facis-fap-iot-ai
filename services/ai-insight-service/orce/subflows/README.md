@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Reusable Subflows
 
 Each subflow encapsulates one reusable piece of the AI Insight ORCE runtime so the main HTTP flow tabs can compose them consistently.

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Identity and access: overview and flows
 
 Companion to the [target architecture](icam-target-architecture.md). It shows the whole picture and the sequence of each flow, F0 to F8. The flow numbers are the labels used in the overview.

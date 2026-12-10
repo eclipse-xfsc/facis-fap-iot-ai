@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # W-Stack network policies
 
 Ingress network policies for the OCM W-Stack's namespaces: they decide which

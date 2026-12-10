@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // dsp-consumer-vp-auth.spec.js — NF-2 authenticated-hop coverage.

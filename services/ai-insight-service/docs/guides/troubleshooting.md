@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Troubleshooting Guide
 
 **Project:** FACIS FAP IoT & AI — AI Insight Service  

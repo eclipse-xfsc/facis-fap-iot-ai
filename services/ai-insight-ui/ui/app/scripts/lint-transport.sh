@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # CI guard for the AI Insight UI: enforces transport contract and topic-path
 # discipline at the grep level (defense-in-depth alongside ESLint).
 #

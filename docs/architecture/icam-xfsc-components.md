@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # ICAM integration: XFSC components in play
 
 This document lists the XFSC components the FAP IoT & AI platform integrates

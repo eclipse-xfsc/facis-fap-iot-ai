@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # AI Insight UI — Operator Scripts
 
 Standalone scripts for build, deploy, smoke-testing, and drift detection.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # PRESENT_CMD for e2e.sh at level 2: presents with test-wallet.js, and first has
 # the W-Stack issue a credential with the case's roles when the wallet has none.
 # Usage (by e2e.sh): wallet-present.sh <openid4vp-link> <case-json>

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # verify-deny.sh — evidence that the W-Stack network policies hold. Re-runnable.
 #
 # Policy: only the W-Stack namespace, the gateway and the platform's named

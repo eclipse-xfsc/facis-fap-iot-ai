@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 apiVersion: v2
 name: facis-wstack-network-policies
 description: Ingress NetworkPolicies for the OCM W-Stack namespaces. They decide which pods and addresses reach the W-Stack's services and its NATS.

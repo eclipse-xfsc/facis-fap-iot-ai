@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Detect drift between the committed AI Insight UI flows and the deployed ORCE pod.
 #
 # The committed repo is the source of truth. If the deployed pod's flows.json

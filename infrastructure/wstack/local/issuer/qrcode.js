@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* The QR code library of the issuing page: the bundle of services/guard (helm/facis-guard/files/vendor/qrcode.js). */
 /* Built by services/guard/orce/vendor/build.sh, do not edit.
 qrcode 1.5.4:

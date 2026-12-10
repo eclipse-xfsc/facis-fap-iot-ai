@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Verify that services/ai-insight-ui/flows/flows.full.json is the exact concatenation
 # of services/ai-insight-ui/flows/tabs/*.json.
 #

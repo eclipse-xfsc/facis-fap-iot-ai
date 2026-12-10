@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* Built by services/guard/orce/vendor/build.sh, do not edit.
 qrcode 1.5.4:
 The MIT License (MIT)

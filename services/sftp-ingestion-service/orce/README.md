@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # SFTP Ingestion Service — ORCE Native Runtime
 
 This directory contains the ORCE Node-RED flows that replace the FastAPI

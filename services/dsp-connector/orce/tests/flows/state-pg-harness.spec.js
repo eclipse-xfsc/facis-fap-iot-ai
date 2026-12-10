@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // state-pg-harness.spec.js — tests the Postgres-backed DSP state tab

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Consent request received. The web applications are first-party clients:
 // consent is given without a page, the login policy was the gate. The claims
 // verified at login (login context) go into the tokens: org_did, roles and

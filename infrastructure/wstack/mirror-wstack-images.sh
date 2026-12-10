@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Pin, and optionally mirror, the OCM W-Stack images and Helm charts that eclipse-xfsc/deployment uses.
 #
 # By default it only plans: it clones eclipse-xfsc/deployment at --ref, renders each wrapper chart

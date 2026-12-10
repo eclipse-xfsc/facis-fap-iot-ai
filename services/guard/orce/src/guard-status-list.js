@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The status list of the presented credential, signed by the credential's
 // issuer: the JWT's kid is a key of the issuer's DID document (just fetched),
 // the signature is checked with it, and the list is the one the credential

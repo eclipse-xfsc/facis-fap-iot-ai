@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Brings up the OCM W-Stack on a local one-node kind cluster, from the charts of
 # eclipse-xfsc/deployment at the commit pinned in
 # infrastructure/wstack/wstack-images.lock.tsv. Local tests only.

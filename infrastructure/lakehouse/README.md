@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Lakehouse Provisioning & Batch Tooling
 
 Platform provisioning and batch tools for the **FACIS Data Sink** and its

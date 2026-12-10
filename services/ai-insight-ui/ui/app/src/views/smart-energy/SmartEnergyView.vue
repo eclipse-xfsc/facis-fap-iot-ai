@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { useRouter, useRoute } from 'vue-router'
 import Button from 'primevue/button'

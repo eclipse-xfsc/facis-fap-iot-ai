@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Level 2 of the guard's local test, W-Stack side: adds the permission set the
 # guard asks for (default facis-login) to the verifier's human presentation
 # profile: a DCQL query for one SD-JWT VC, of one of the accepted types, with an

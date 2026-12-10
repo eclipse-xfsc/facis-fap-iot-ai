@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
 // Test wallet for the guard's local checks. Never a real wallet: it keeps its
 // key and credentials in a plain file and has no user interface.
 //

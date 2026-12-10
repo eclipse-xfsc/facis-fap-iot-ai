@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Values of the local test setup (up.sh). Secrets are not here: up.sh creates
 # them in the namespace and names them in existingSecrets.
 fullnameOverride: guard

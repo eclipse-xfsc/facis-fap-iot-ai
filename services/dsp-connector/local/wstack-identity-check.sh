@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Local check of the DSP connector's identity flows against a local W-Stack
 # (infrastructure/wstack/local): the connector accepts its participant
 # credential into its tenant's wallet, presents it with a key binding from the

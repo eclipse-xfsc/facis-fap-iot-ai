@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // kafka-split.spec.js — verifies the per-topic split logic in the

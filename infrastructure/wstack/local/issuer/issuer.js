@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Test issuer of the local W-Stack: an issuing plugin with named credential
 // types. Local tests only.
 //

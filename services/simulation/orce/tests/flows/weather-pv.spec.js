@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // weather-pv.spec.js — physics tests for the weather and PV subflows.

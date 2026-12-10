@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Brings the local W-Stack (up.sh) back after a reboot or a restart of its kind
 # node. Idempotent: on a healthy cluster every step is a no-op.
 #

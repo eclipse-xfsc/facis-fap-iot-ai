@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Modbus TCP Register Reference
 
 **Project:** FACIS FAP — IoT & AI Demonstrator

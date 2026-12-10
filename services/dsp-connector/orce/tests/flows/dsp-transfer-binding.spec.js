@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // dsp-transfer-binding.spec.js — NF-7 Gap 1: the DSP 2025-1 canonical transfer

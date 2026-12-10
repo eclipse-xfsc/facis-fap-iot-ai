@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { computed } from 'vue'
 import { auth } from '@/auth'
 import type { UserRole } from '@/data/types'

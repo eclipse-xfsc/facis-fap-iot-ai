@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Lakehouse Quick Start — Reproduction Guide
 
 **Project:** FACIS FAP – IoT & AI Demonstrator

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # podOverrides for NiFiCluster/nifi (stackable ns) that mounts the Trino
 # JDBC driver jar into the running NiFi container.
 #

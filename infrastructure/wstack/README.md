@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # OCM W-Stack baseline
 
 The identity integration of the FAP uses the OCM W-Stack services of the

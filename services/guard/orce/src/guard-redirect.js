@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Reply of the authorization server to an accept or reject call:
 // {redirect_to}. Sends the browser there.
 // Outputs: 1 = redirect, 2 = error page.

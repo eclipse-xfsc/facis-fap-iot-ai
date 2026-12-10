@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The parts of the login that decide something, without the browser: what the
 // login response must satisfy, and what the credential roles allow in the UI.
 // Tested by test/oidc.test.mjs.

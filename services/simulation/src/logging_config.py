@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Structured JSON logging configuration for FACIS services.
 
 Supports two output formats controlled by the LOG_FORMAT environment variable:

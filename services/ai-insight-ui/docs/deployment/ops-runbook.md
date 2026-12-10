@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Operations Runbook
 
 > **⚠ Superseded for production by [`orce-native-runbook.md`](./orce-native-runbook.md) (2026-04-29).**

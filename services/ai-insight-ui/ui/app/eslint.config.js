@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * ESLint flat config for the AI Insight UI.
  *

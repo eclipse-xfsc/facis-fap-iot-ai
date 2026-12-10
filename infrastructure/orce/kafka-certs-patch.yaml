@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Strategic-merge patch that mounts the Stackable mTLS Kafka certs into the
 # ORCE pod at /etc/kafka-certs/. The kafka-broker config node in
 # services/simulation/orce/flows/facis-simulation-kafka.json references those

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Migration Guide — Entity-Rendered `feeds.json` and Production Hardening
 
 ## Audience

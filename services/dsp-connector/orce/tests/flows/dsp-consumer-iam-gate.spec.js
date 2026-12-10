@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // dsp-consumer-iam-gate.spec.js — POST /dsp/ingest is an operator action: it

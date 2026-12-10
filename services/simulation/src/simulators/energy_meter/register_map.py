@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """
 Janitza UMG 96RM register map definitions.
 

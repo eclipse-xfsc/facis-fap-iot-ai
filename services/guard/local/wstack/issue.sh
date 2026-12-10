@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Level 2 of the guard's local test: has the W-Stack issue a role credential to
 # the test wallet, then lets test-wallet.js receive it (OID4VCI). The offer comes
 # from the local W-Stack's test issuer (infrastructure/wstack/local/issuer), whose

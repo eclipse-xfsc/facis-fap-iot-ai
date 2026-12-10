@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # The issuer the tenant chart's gateway certificate names locally
 # (certificate.issuerRef.name); upstream values use a public ACME issuer.
 apiVersion: cert-manager.io/v1

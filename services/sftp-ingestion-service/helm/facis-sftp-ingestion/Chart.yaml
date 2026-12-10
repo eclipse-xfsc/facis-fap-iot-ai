@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 apiVersion: v2
 name: facis-sftp-ingestion
 description: SFTP file ingestion service for the FACIS FAP IoT & AI platform

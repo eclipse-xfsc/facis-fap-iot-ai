@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // transfer-fsm.spec.js — exhaustive transition matrix.

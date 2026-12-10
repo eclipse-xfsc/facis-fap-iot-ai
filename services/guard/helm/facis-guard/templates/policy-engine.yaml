@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 {{- if .Values.policyEngine.enabled }}
 {{- $full := include "facis-guard.fullname" . }}
 # OPA serving the policy bundle of infrastructure/opa (built with `opa build`,

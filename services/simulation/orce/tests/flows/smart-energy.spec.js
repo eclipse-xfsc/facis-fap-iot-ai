@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // smart-energy.spec.js — physics tests for the smart-energy subflows.

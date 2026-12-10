@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // dsp-ingest-e2e-mint.spec.js — guards the E2E script's replay-safe VP mint

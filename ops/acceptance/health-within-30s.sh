@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # NF-10 / QA test #24: health endpoint reports healthy within 30 s of startup.
 # Restarts the deployment, then polls the health URL until 200, measuring the
 # elapsed time from rollout start to first healthy response.

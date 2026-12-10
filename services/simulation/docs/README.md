@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FACIS FAP IoT & AI — Documentation
 
 This directory contains the deliverable documentation for the FACIS Federation Architecture Pattern (FAP) IoT & AI Demonstrator, developed by ATLAS IoT Lab GmbH under the Eclipse Foundation's FACIS project.

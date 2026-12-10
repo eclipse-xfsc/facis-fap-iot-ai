@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { defineStore, storeToRefs } from 'pinia'
 import { ref, computed } from 'vue'
 import type { AlertEvent } from '@/data/types'

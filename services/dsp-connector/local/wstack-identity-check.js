@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
 // The connector's identity flows against a real W-Stack (see
 // wstack-identity-check.sh, which sets everything up and calls this):
 //   1. accept: the participant credential offered by the issuer is accepted

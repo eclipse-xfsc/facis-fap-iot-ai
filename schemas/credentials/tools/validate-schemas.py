@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Validate the credential examples against their JSON Schemas.
 
 Every examples/<kind>.valid*.json must validate and every examples/<kind>.invalid-*.json

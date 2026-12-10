@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Lakehouse maintenance — keeps every Iceberg table's metadata bounded.
 
 Every commit adds a snapshot to a table's metadata.json and leaves the previous

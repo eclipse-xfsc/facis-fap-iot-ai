@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # REST API Module
 
 from src.api.rest.app import app, create_app

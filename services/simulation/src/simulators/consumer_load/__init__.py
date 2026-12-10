@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Consumer Load Simulator
 
 from src.simulators.consumer_load.schedule import (

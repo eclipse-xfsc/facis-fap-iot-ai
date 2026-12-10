@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Level 2 of the guard's local test, with the guard and the W-Stack in two kind
 # clusters on separate Docker networks (as the FAP deployment and the federation
 # trust services are separate): joins the guard cluster's node to the W-Stack's

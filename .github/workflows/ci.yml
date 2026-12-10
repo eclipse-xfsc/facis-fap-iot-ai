@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 name: CI
 
 on:
@@ -155,6 +156,47 @@ jobs:
       - name: AI Insight UI — flow specs
         working-directory: services/ai-insight-ui/orce/tests
         run: node --test flows/*.spec.js
+
+  credential-schemas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Validate credential schemas and examples (TC-SCH-001)
+        run: |
+          pip install -r schemas/credentials/tools/requirements.txt
+          python3 schemas/credentials/tools/validate-schemas.py
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+
+      - name: "Issuer claims policy (NFR-ICAM-04: no personal data beyond name/email/org_did/roles)"
+        run: node --test infrastructure/wstack/local/issuer/claims-policy.test.js
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: "gitleaks secret scan (TC-SVC-001: no static secret on the data path)"
+        uses: gitleaks/gitleaks-action@v2
+
+  license-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: "License audit (NFR-ICAM-05: all deliverables Apache 2.0)"
+        run: bash ops/license-check.sh
 
   test-ai-insight-orce:
     runs-on: ubuntu-latest
