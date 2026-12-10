@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Notices for Eclipse FACIS FAP IoT & AI Demonstrator
 
 This content is produced and maintained by the ATLAS IoT Lab GmbH

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 "use strict";
 /**
  * Patched version of node-red-contrib-rdkafka/rdkafka/rdkafka.js

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # verify-tls.sh — evidence scan for the TLS 1.3 minimum-version policy on the
 # public FACIS ingress. Re-runnable by QA to reproduce the acceptance evidence.
 #

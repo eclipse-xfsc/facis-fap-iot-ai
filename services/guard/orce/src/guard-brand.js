@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The look of the login provider's pages, published once at start as global
 // "guardBrand" {logo, css}: the FACIS logo (embedded, the pages fetch nothing
 // from elsewhere) and the stylesheet, after the AI Insight UI's design tokens

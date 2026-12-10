@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 "use strict";
 
 // NF-6: token verification parity (real signed JWTs via jose) plus flow-JSON

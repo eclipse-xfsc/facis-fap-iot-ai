@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // guard-login.spec.js — tests the guard's login provider by executing the

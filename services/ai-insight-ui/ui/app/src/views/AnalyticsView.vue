@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 // Sub-tab strip removed: only Overview remains. The other four sub-tabs
 // (Trends/Correlations/Anomalies/Recommendations) all needed /history

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # facis-dsp-connector Helm chart
 
 Eclipse Dataspace Protocol connector for the FACIS FAP IoT & AI platform.

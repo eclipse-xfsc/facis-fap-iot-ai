@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // iam-issue-wstack.spec.js — outbound presentations (iam.issue): the

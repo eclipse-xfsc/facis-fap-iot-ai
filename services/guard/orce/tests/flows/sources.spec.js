@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The flow JSON is built from src/ (build-flow.py): every function node's code
 // must be its source file, so a change made in the JSON alone, or in src/
 // without a rebuild, fails here.

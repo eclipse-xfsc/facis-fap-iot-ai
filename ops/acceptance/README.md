@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # IONOS Target-Cluster Acceptance Evidence Harness (NF-10)
 
 Scripted, repeatable capture of the operational acceptance evidence

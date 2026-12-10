@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Smart City Simulators
 
 from src.simulators.smart_city.correlation import SmartCityCorrelationEngine

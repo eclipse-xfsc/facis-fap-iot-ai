@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // NF-7 (audit 2026-07-24): GET /dsp/catalog/datasets/:id must return a dcat:Dataset
 // JSON-LD (with @context, @id, @type) so a DSP consumer / the TCK can JSON-LD-expand
 // it — previously it returned the raw internal record, causing Catalog01Test cat_01_02/03

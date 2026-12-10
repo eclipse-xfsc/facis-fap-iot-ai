@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # facis-guard chart
 
 Installs the guard: Ory Hydra and its PostgreSQL, the login provider (ORCE with the flow of

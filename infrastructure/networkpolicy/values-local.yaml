@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # =============================================================================
 # Values of the local setup (infrastructure/wstack/local): the W-Stack in one
 # kind cluster, the platform's components in another, on the same Docker host.

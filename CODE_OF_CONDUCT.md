@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Community Code of Conduct
 
 This project is a part of the Eclipse Foundation and follows the

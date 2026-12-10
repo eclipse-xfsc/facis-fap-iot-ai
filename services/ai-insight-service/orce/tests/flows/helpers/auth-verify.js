@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 "use strict";
 
 // Mirror of the token-verify pipeline in flows/ai-insight-auth.json

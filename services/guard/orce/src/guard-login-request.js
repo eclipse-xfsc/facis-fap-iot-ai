@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Reply of the authorization server to GET .../requests/login. Only the
 // first-party web applications may use the wallet login. Then asks the
 // verifier to create a presentation request (body per verifier release, see

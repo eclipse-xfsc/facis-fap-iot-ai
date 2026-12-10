@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 "use strict";
 
 // Runs the real function-node bodies of the flow JSON (not the mirrors in

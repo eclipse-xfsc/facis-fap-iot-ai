@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // envelope.spec.js — shape and correlation tests for the feeds orchestrator.

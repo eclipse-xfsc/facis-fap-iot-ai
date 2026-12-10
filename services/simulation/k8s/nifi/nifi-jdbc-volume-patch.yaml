@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Stackable NiFi Cluster Patch — Mount JDBC driver PVC
 #
 # The Stackable NiFi Operator manages the NiFi StatefulSet. To mount

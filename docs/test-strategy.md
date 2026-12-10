@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Test Strategy & Behavioral Coverage Map
 
 This document states, per service, the behavioral test surface and how it maps

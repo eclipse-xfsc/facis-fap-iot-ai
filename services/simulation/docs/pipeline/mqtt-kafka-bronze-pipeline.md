@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # MQTT → Kafka Bronze Pipeline
 
 ## Overview

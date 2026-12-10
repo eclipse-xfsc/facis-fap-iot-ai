@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """
 IEEE 754 float encoding utilities.
 

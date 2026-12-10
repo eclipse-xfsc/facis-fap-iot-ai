@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Hex → Token Migration Report
 
 Generated: 2026-05-05T11:11:29.752Z

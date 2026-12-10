@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 MS2 End-to-End Demo: Simulation → ORCE → Kafka → Validation
 

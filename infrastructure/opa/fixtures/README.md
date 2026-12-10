@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Decision fixtures
 
 The executable specification of the policy bundle: at least one allow and one deny fixture per

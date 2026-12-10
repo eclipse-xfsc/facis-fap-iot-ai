@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The status list arrived: keeps it, and fetches the DID document of the
 // credential's issuer, whose key must have signed the list. The issuer comes
 // from the presented credential, so its DID document is fetched from an allowed

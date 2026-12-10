@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
 // dsp-ingest-e2e.js — live verification of the full NF-2 chain:
 //   negotiate (existing) -> POST /dsp/ingest (Task 5) -> poll Trino for
 //   the new bronze.dsp_ingest row count to increase.

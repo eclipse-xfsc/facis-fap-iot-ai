@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 {{- if .Values.dedicatedOrce.enabled }}
 # Dedicated ORCE (Node-RED) runtime for the DSP connector (FAP role
 # separation — see docs/architecture/fap-role-mapping.md). Runs this chart's

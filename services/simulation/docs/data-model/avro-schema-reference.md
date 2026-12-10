@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Avro Schema Reference — Bronze & Silver Layers
 
 **Project:** FACIS FAP — IoT & AI Demonstrator

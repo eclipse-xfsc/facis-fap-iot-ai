@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Reusable Subflows
 
 Each subflow encapsulates one piece of the ORCE-native simulation runtime so the main flow tabs can compose them. See `docs/orce-runtime/architecture.md` for the full design (added in Phase 15).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // dsp-catalog-binding.spec.js — NF-7 Gap 5: POST /dsp/catalog/request (the DSP

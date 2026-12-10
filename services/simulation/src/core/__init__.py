@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Core Simulation Engine
 
 from src.core.clock import ClockSnapshot, ClockState, SimulationClock

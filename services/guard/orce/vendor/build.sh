@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Bundles the QR code library into the chart (files/vendor/qrcode.js), from the
 # versions package-lock.json pins. The login provider loads that file: nothing
 # is downloaded when the pod starts.

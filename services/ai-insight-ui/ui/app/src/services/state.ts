@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // FAP General Guideline §8 — five-block frontend state model.
 //
 // Every Vue view reads from this single Pinia store. Reducers in reducers.ts

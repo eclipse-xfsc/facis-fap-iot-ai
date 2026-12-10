@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FACIS FAP IoT-AI Deployment Walkthrough
 
 > **Single authoritative guide for deploying FACIS FAP IoT-AI from zero to running.**

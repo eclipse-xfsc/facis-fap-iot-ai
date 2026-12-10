@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # DSP Connector — ORCE Native Runtime
 
 This directory contains the ORCE Node-RED flows that implement the DSP

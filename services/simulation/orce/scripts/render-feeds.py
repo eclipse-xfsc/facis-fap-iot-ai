@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 Renders services/simulation/orce/flows/facis-simulation-feeds.json from
 services/simulation/config/default.yaml.

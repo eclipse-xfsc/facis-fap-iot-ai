@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Local check: the connector's identity against a W-Stack
 
 How to check the DSP connector's identity flows against a real OCM W-Stack on your machine. The

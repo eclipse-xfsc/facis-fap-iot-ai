@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Policy bundle
 
 The Rego policies that decide access in the FAP IoT & AI once identities come from verified

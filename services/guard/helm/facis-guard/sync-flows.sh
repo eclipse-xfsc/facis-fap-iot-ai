@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Copies the login provider flow (services/guard/orce/flows) into the chart's
 # files/orce-flows, which the chart mounts into its ORCE. Run it after any
 # change to the flow, before packaging or installing the chart.
