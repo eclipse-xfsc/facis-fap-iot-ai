@@ -1,0 +1,5 @@
+# Remembered login (single sign-on across the applications) for the local test:
+#   EXTRA_VALUES=services/guard/local/values-remember.yaml services/guard/local/up.sh
+# then e2e.sh also plays its section 5. See the guard README, "Remembered login".
+loginProvider:
+  rememberForSeconds: 900

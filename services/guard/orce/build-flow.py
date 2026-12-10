@@ -68,7 +68,8 @@ nodes.append({
             "Wallet login: the authorization server sends the browser to /guard/login; the page shows the "
             "presentation request of the credential verifier (QR code, same-device link, web wallets); "
             "/guard/login/status checks the stored presentation, the status list and the login policy, then "
-            "accepts the login. /guard/consent puts the verified claims into the tokens; /guard/logout ends "
+            "accepts the login (or, with remembering on, a remembered login is checked again without a "
+            "presentation). /guard/consent puts the verified claims into the tokens; /guard/logout ends "
             "the session. Configuration: GUARD_* environment variables, see services/guard/README.md.",
 })
 
@@ -83,7 +84,12 @@ fn("guard-brand", "look of the pages (FACIS logo, styles)", 0, [], 330, 100)
 http_in("guard-in-login", "GET /guard/login", "/guard/login", "get", "guard-login-start", 140, 140)
 fn("guard-login-start", "login: check challenge, lockout", 2, [["guard-req-login"], ["guard-error-page"]], 380, 140)
 http_req("guard-req-login", "authorization server: login request", "obj", "guard-login-request", 650, 140)
-fn("guard-login-request", "login: client allowed, create request", 2, [["guard-req-create"], ["guard-error-page"]], 380, 200)
+fn("guard-login-request", "login: client allowed, create request", 4,
+   [["guard-req-create"], ["guard-error-page"], ["guard-req-status"], ["guard-req-session-end"]], 380, 200,
+   libs=("crypto", "url"))
+http_req("guard-req-session-end", "authorization server: end login session", "obj", "guard-session-restart", 900, 300)
+fn("guard-session-restart", "login: ask the wallet again", 2, [["guard-resp-redirect"], ["guard-error-page"]], 1110, 300,
+   libs=("url",))
 http_req("guard-req-create", "verifier: create request", "obj", "guard-verifier-created", 650, 200)
 fn("guard-verifier-created", "login: fetch request object", 2, [["guard-req-ro"], ["guard-error-page"]], 380, 260)
 http_req("guard-req-ro", "verifier: request object", "txt", "guard-attempt-create", 650, 260)
@@ -106,8 +112,8 @@ fn("guard-status-list", "status: not revoked", 2, [["guard-req-policy"], ["guard
 http_req("guard-req-policy", "policy engine: facis.login", "obj", "guard-policy-decision", 650, 540)
 fn("guard-policy-decision", "status: policy, accept login", 2, [["guard-req-accept"], ["guard-refuse"]], 380, 600)
 http_req("guard-req-accept", "authorization server: accept login", "obj", "guard-login-accepted", 650, 600)
-fn("guard-login-accepted", "status: done", 1, [["guard-resp-json"]], 380, 660)
-fn("guard-refuse", "status: refused, lockout", 1, [["guard-resp-json"]], 900, 540)
+fn("guard-login-accepted", "status: done", 3, [["guard-resp-json"], ["guard-resp-redirect"], ["guard-error-page"]], 380, 660)
+fn("guard-refuse", "status: refused, lockout", 2, [["guard-resp-json"], ["guard-req-session-end"]], 900, 540)
 http_resp("guard-resp-json", "JSON", 1080, 480)
 
 # consent and logout

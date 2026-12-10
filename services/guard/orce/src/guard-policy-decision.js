@@ -1,7 +1,13 @@
 // Decision of the policy engine (facis.login). On allow, accepts the login at
 // the authorization server: the subject is the holder DID, the verified
 // claims travel in the login context to the consent step, which puts them
-// into the tokens. Nothing is remembered: every login presents again.
+// into the tokens.
+// Remembering: off by default (GUARD_REMEMBER_FOR_SECONDS = 0), every login
+// presents again. Otherwise a presented login asks the authorization server
+// to keep a login session for that many seconds, never beyond the
+// credential's expiry; the next application's login in the same browser then
+// comes back as a remembered login (guard-login-request), checked again but
+// without a presentation. The session is not extended by those logins.
 // Outputs: 1 = accept login request, 2 = refusal.
 const cfg = global.get('guardConfig');
 const g = msg._guard || {};
@@ -33,10 +39,19 @@ if (c.email) display.email = c.email;
 msg.method = 'PUT';
 msg.url = cfg.hydraAdmin + '/admin/oauth2/auth/requests/login/accept?login_challenge=' + encodeURIComponent(a.challenge);
 msg.headers = { 'content-type': 'application/json', accept: 'application/json' };
-msg.payload = JSON.stringify({
-    subject: g.holder,
-    remember: false,
-    amr: ['vp'],
-    context: { claims, display, issuer: c.issuer }
-});
+const accept = { subject: g.holder, remember: false, amr: ['vp'], context: { claims, display, issuer: c.issuer } };
+if (a.remembered) {
+    // a remembered login: the authorization server keeps the session as it is
+    accept.remember = true;
+} else if (cfg.rememberFor > 0 && a.sessionId) {
+    const left = typeof g.credentialExp === 'number' ? g.credentialExp - Math.floor(Date.now() / 1000) : cfg.rememberFor;
+    const rememberFor = Math.min(cfg.rememberFor, left);
+    // remember_for 0 would mean "for ever" to the authorization server: never sent
+    if (rememberFor >= 1) {
+        accept.remember = true;
+        accept.remember_for = rememberFor;
+        g.rememberFor = rememberFor;
+    }
+}
+msg.payload = JSON.stringify(accept);
 return [msg, null];

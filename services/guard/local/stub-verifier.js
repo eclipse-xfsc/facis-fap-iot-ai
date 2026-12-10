@@ -10,6 +10,9 @@
 //   POST /stub/present  {state, roles, org_did, issuer, holder, purposes,
 //                        revoked, tamper: "nonce"|"audience"|"holder"}
 //        stores a presentation (JWT VP with one role credential) as verified
+//   POST /stub/revoke   {index}  revokes a credential presented earlier (its
+//        status list index, from /stub/present's answer): a remembered login
+//        must then be refused
 //   GET  /stub/pending  the latest request not presented yet ({state}), for a
 //        login opened in a browser (present.sh)
 //   GET  /status/list-1 the status list of the stub credentials, signed
@@ -97,6 +100,13 @@ http.createServer(async (req, res) => {
             nonce: b.tamper === 'nonce' ? 'another-nonce' : r.nonce, iat: now, vp: { holder, verifiableCredential: [vc] } });
         r.record = { presentationId: b.state, requestId: r.requestId, status: 'presentation-received', presentation: { role: [vp] } };
         return send(res, 200, { stored: true, statusListIndex: index });
+    }
+    if (req.method === 'POST' && p === '/stub/revoke') {
+        const b = await readJson(req);
+        const index = b && Number(b.index);
+        if (!Number.isInteger(index) || index < 1 || index >= nextIndex) return send(res, 404, { error: 'unknown index' });
+        revoked.add(index);
+        return send(res, 200, { revoked: index });
     }
     if (req.method === 'GET' && p === '/stub/pending') {
         const pending = [...requests.entries()].filter(([, r]) => !r.record);
