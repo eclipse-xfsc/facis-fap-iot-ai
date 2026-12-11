@@ -70,10 +70,12 @@ override). `report.py` aggregates whatever exists under `evidence/` into a
 single markdown table (threshold, measured p95/achieved rate, PASS/FAIL). A
 row is FAIL whenever any threshold k6 marks as crossed in that script's
 export (including the check rate), not only when the p95 breaches the limit;
-for `k6-vp-verify` the `vp_verified` rate must also be ≥ 0.99 and the run is
-INCONCLUSIVE when `vp_verify_ms` has no samples. That file plus the raw JSON
-outputs are the NF-9 evidence package. Record the target environment, git
-commit, and IAM mode alongside.
+for `k6-vp-verify` the `vp_verified` rate must also be ≥ 0.99, and the run is
+INCONCLUSIVE when the export has no `vp_verify_ms` samples (k6 exports an
+empty trend's p95 as 0) or no `vp_verified` metric. The Measured column also
+reports verif/s (verified iterations per second, not raw iterations). That
+file plus the raw JSON outputs are the NF-9 evidence package. Record the
+target environment, git commit, and IAM mode alongside.
 
 ## Smoke test: harness check, NOT acceptance evidence
 
@@ -100,10 +102,10 @@ harness end to end. Export to `k6-vp-verify-smoke.json`, NOT
 and a mock run must never show up there as a PASS.
 
 Reference run (k6 v2.4.0, 2026-12-11, this harness against the mock):
-50 VUs / 60 s, 69,290 iterations, 415,740 checks, 0 failures,
-`vp_verified` 100%, `vp_verify_ms` p(95) = 54 ms, ~1,145 verif/s. This
-validates the harness only; NFR-ICAM-02 evidence requires a run against the
-real verifier on the Principal-provided cluster.
+50 VUs / 60 s, 107,594 iterations, 645,564 checks, 0 failures,
+`vp_verified` 100%, `vp_verify_ms` p(95) = 25 ms, ~1,793 verif/s, all 50
+VUs sustained. This validates the harness only; NFR-ICAM-02 evidence
+requires a run against the real verifier on the Principal-provided cluster.
 
 ## Honest-labeling notes for the QA session
 

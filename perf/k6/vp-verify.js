@@ -103,6 +103,9 @@ async function signES256(header, payload) {
 }
 
 export default async function () {
+    // a thrown iteration must count as not verified, or an empty vp_verified
+    // Rate would let the run pass its thresholds without posting any VP
+    try {
     const h = {
         'content-type': 'application/json',
         accept: 'application/json',
@@ -111,10 +114,12 @@ export default async function () {
     };
 
     // 1. create the presentation request (verifier release 1.3.x body)
+    // (static `name` tags: a per-request URL would create one k6 time series
+    // per state and inflate memory/CPU of the load generator)
     const create = http.post(
         `${VERIFIER}/v1/tenants/${TENANT}/internal/presentations/authorization`,
         JSON.stringify({ permissionSet: PERMISSION_SET, ttl: 60 }),
-        { headers: h },
+        { headers: h, tags: { name: 'vp-create' } },
     );
     if (!check(create, { 'create 200/201': (r) => r.status === 200 || r.status === 201 })) { vpVerified.add(0); return; }
     const state = create.json('presentationId');
@@ -122,7 +127,7 @@ export default async function () {
     // 2. fetch the request object on the internal API
     const reqObj = http.get(
         `${VERIFIER}/v1/tenants/${TENANT}/presentation/proof/${state}/request-object/request.jwt`,
-        { headers: { accept: 'application/oauth-authz-req+jwt, application/jwt', 'x-tenantId': TENANT, 'x-groupid': GROUP } },
+        { headers: { accept: 'application/oauth-authz-req+jwt, application/jwt', 'x-tenantId': TENANT, 'x-groupid': GROUP }, tags: { name: 'vp-request-object' } },
     );
     if (!check(reqObj, { 'request object 200': (r) => r.status === 200 })) { vpVerified.add(0); return; }
     const ro = JSON.parse(b64uDecode(String(reqObj.body).trim().split('.')[1]));
@@ -163,7 +168,7 @@ export default async function () {
     const t0 = Date.now();
     const post = http.post(`${VERIFIER}/v1/tenants/${TENANT}/presentation/proof/${state}`, `vp_token=${encodeURIComponent(vpToken)}&state=${encodeURIComponent(ro.state || '')}`, {
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        tags: { leg: 'vp-post' },
+        tags: { leg: 'vp-post', name: 'vp-post' },
     });
     const postOk = post.status === 200 || post.status === 202 || post.status === 204;
     let record = null;
@@ -171,15 +176,20 @@ export default async function () {
     for (let attempt = 0; attempt < 10 && !verified; attempt++) {
         record = http.get(
             `${VERIFIER}/v1/tenants/${TENANT}/internal/presentations/${state}`,
-            { headers: h, tags: { leg: 'vp-record' } },
+            { headers: h, tags: { leg: 'vp-record', name: 'vp-record' } },
         );
-        const status = record.status === 200 ? record.json('status') : null;
+        // read the status from the body on any HTTP code: a 409 can carry
+        // presentation-rejected (definitive), not only presentation-pending
+        let status = null;
+        try { status = record.json('status'); } catch (e) { status = null; }
         if (status === 'presentation-received') {
             verified = true;
+        } else if (status === 'presentation-rejected') {
+            break; // definitive rejection: stop polling
         } else if ((record.status === 404 || record.status === 409) && attempt < 9) {
             sleep(0.05); // record not ready yet; keep polling
         } else {
-            break; // definitive answer (e.g. presentation-rejected): stop polling
+            break;
         }
     }
     // count the time only when the whole leg succeeded: a quick refusal must
@@ -193,4 +203,8 @@ export default async function () {
         'record 200': (r) => r.status === 200,
         'presentation verified': (r) => r.status === 200 && r.json('status') === 'presentation-received',
     });
+    } catch (e) {
+        vpVerified.add(0);
+        throw e;
+    }
 }

@@ -101,37 +101,61 @@ def k6_metric_rate(doc, name):
     return (m.get("values") or {}).get("rate")
 
 
+def k6_metric_passes(doc, name):
+    m = (doc.get("metrics") or {}).get(name) or {}
+    if "passes" in m:  # k6 v2
+        return m["passes"]
+    return (m.get("values") or {}).get("passes")
+
+
+def k6_metric_max(doc, name):
+    m = (doc.get("metrics") or {}).get(name) or {}
+    if "max" in m:  # k6 v2
+        return m["max"]
+    return (m.get("values") or {}).get("max")
+
+
 def row_for(stem: str, label: str, threshold: str, doc):
     if doc is None:
         return (label, threshold, "—", "NOT RUN")
 
     if stem.startswith("k6-"):
+        metrics = doc.get("metrics") or {}
         p95 = k6_p95_ms(doc, stem)
         limit = K6_LIMITS_MS[stem]
-        if p95 is None:
-            return (label, threshold, "no p95 in export", "INCONCLUSIVE")
+        trend = "vp_verify_ms" if stem == "k6-vp-verify" else "http_req_duration"
+        # k6 exports an empty trend's p(95) as 0: that means no samples, not a
+        # 0 ms run (a real HTTP leg is never exactly 0 ms, so max == 0 works)
+        if p95 is None or k6_metric_max(doc, trend) == 0:
+            return (label, threshold, "no samples in export", "INCONCLUSIVE")
+        if stem == "k6-vp-verify" and "vp_verified" not in metrics:
+            return (label, threshold, "no vp_verified metric in export", "INCONCLUSIVE")
         # a run is a PASS only if the p95 is under the limit AND no threshold
         # k6 marked as crossed (e.g. checks rate) and the check rate is >= 0.99
         # for vp-verify, so quick refusals cannot produce a PASS
         breached = k6_breached_thresholds(doc)
         checks_rate = k6_checks_rate(doc)
         ok = p95 < limit and not breached
+        verified_passes = None
         if stem == "k6-vp-verify":
             # checks rate and vp_verified rate (share of iterations that
             # actually posted a VP and got it verified) must both be >= 0.99:
-            # a run that never posts a VP must not PASS, even though k6
-            # exports an empty trend's p(95) as 0
+            # a run that never posts a VP must not PASS
             if checks_rate is not None and checks_rate < 0.99:
                 ok = False
             verified_rate = k6_metric_rate(doc, "vp_verified")
+            verified_passes = k6_metric_passes(doc, "vp_verified")
             if verified_rate is not None and verified_rate < 0.99:
                 ok = False
         verdict = "PASS" if ok else "FAIL"
         measured = f"p95 {p95:.0f} ms"
         if stem == "k6-vp-verify":
+            # verif/s counts verified iterations, not raw iterations
             rate = k6_iterations_rate(doc)
-            if rate:
-                measured += f", {rate:.0f} verif/s"
+            iters = metrics.get("iterations") or {}
+            count = iters.get("count", (iters.get("values") or {}).get("count", 0))
+            if rate and count and verified_passes is not None:
+                measured += f", {verified_passes / (count / rate):.0f} verif/s"
         return (label, threshold, measured, verdict)
 
     if stem == "kafka-throughput":
