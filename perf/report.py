@@ -94,6 +94,13 @@ def k6_iterations_rate(doc):
     return (iters.get("values") or {}).get("rate")
 
 
+def k6_metric_rate(doc, name):
+    m = (doc.get("metrics") or {}).get(name) or {}
+    if "value" in m:  # k6 v2: rate metrics carry their rate as the value
+        return m["value"]
+    return (m.get("values") or {}).get("rate")
+
+
 def row_for(stem: str, label: str, threshold: str, doc):
     if doc is None:
         return (label, threshold, "—", "NOT RUN")
@@ -109,8 +116,16 @@ def row_for(stem: str, label: str, threshold: str, doc):
         breached = k6_breached_thresholds(doc)
         checks_rate = k6_checks_rate(doc)
         ok = p95 < limit and not breached
-        if stem == "k6-vp-verify" and checks_rate is not None and checks_rate < 0.99:
-            ok = False
+        if stem == "k6-vp-verify":
+            # checks rate and vp_verified rate (share of iterations that
+            # actually posted a VP and got it verified) must both be >= 0.99:
+            # a run that never posts a VP must not PASS, even though k6
+            # exports an empty trend's p(95) as 0
+            if checks_rate is not None and checks_rate < 0.99:
+                ok = False
+            verified_rate = k6_metric_rate(doc, "vp_verified")
+            if verified_rate is not None and verified_rate < 0.99:
+                ok = False
         verdict = "PASS" if ok else "FAIL"
         measured = f"p95 {p95:.0f} ms"
         if stem == "k6-vp-verify":
