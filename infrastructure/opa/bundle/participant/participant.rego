@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # participant.rego — package participant (participant lifecycle
 # actions: issue/revoke are administrator-only, from the frozen vocabulary).
 # Query: POST /v1/data/facis/participant/allow

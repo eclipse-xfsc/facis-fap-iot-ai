@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
 {{- if .Values.ingress.enabled }}
 {{- $full := include "facis-guard.fullname" . }}
 {{- $host := include "facis-guard.publicUrl" . | trimPrefix "https://" | trimPrefix "http://" | splitList "/" | first | splitList ":" | first }}

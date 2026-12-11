@@ -1,4 +1,8 @@
+<<<<<<<< HEAD:services/ai-insight-ui/helm/facis-ai-insight-ui/files/ui/assets/index-DfHqaAD3.js
 var Qn=Object.defineProperty;var Jn=(i,t,e)=>t in i?Qn(i,t,{enumerable:!0,configurable:!0,writable:!0,value:e}):i[t]=e;var M=(i,t,e)=>Jn(i,typeof t!="symbol"?t+"":t,e);import{d as Zs,aS as oi,aT as Qs,aU as to,o as eo,U as io,P as so,p as no,aV as ai,aW as Js,aX as oo}from"./index-Bq3zZLcl.js";/*!
+========
+var Qn=Object.defineProperty;var Jn=(i,t,e)=>t in i?Qn(i,t,{enumerable:!0,configurable:!0,writable:!0,value:e}):i[t]=e;var M=(i,t,e)=>Jn(i,typeof t!="symbol"?t+"":t,e);import{d as Zs,aR as oi,aS as Qs,aT as to,o as eo,U as io,P as so,p as no,aU as ai,aV as Js,aW as oo}from"./index-B8ful8Ku.js";/*!
+>>>>>>>> bf1ee99 (qa: address review of PR 46 (helm-safe SPDX, MIT tags, regenerated artifacts, gitleaks CLI)):services/ai-insight-ui/helm/facis-ai-insight-ui/files/ui/assets/index-P2FVOKDg.js
  * @kurkle/color v0.3.4
  * https://github.com/kurkle/color#readme
  * (c) 2024 Jukka Kurkela

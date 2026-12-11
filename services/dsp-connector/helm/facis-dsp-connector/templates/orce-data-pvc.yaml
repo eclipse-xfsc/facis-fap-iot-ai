@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
 {{- if .Values.dedicatedOrce.enabled }}
 # Node-RED runtime home (/data) for the dedicated ORCE instance: settings.js,
 # installed node_modules, flow files. RWO — the Deployment uses

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT AND Apache-2.0
+// Derived from node-red-contrib-rdkafka 0.2.2 (MIT, (c) Hans Jespersen); see the MIT notice in package-lock.json.
 "use strict";
 /**
  * Patched version of node-red-contrib-rdkafka/rdkafka/rdkafka.js

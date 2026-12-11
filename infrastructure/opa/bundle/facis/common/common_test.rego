@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 package facis.common
 
 test_valid_did_accepts_did_web if valid_did("did:web:org-x.facis.cloud")

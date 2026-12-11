@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # negotiation.rego — package negotiation: the single source for the
 # negotiation.permit gate that the DSP connector's negotiation flow
 # (facis-dsp-negotiations.json) asks before agreeing.
