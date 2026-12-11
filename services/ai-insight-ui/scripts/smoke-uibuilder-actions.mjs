@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
 // Per-action smoke matrix: round-trip every Phase-3 action over UIBUILDER and
 // assert each returns a FAP §9 result envelope with the expected shape. Used
 // as the post-deploy CI gate alongside smoke-uibuilder-ping.mjs.

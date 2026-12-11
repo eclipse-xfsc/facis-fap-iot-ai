@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
 {{- if .Values.postgres.enabled }}
 {{- $full := include "facis-guard.fullname" . }}
 apiVersion: apps/v1

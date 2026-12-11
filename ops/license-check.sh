@@ -4,16 +4,20 @@
 #
 # Checks:
 #   1. the root LICENSE is the Apache License 2.0;
-#   2. every tracked first-party source file carries an SPDX-License-Identifier
-#      tag (Apache-2.0). JSON and other comment-less formats are covered by the
-#      root LICENSE and are not checked per file.
+#   2. every tracked first-party source file carries
+#      "SPDX-License-Identifier: Apache-2.0", except the files in the MIT
+#      allowlist below (third-party bundles that keep their own MIT notice).
+#      JSON and other comment-less formats are covered by the root LICENSE and
+#      are not checked per file. Helm templates use a {{- /* ... */ -}} comment
+#      so the tag never lands in rendered manifests.
 #
 # Exclusions: dependencies (node_modules, lockfiles), generated files, build
-# output. Edit EXCLUDES below when adding a new generated path.
+# output. Edit EXCLUDES/ALLOWLIST below when adding a new generated or
+# third-party path.
 #
-# Usage: ops/license-check.sh        (from anywhere)
+# Usage: ops/license-check.sh        (from anywhere; needs git)
 # Exit status: 0 if the audit passes, 1 otherwise.
-set -u
+set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${root}"
@@ -29,19 +33,39 @@ else
 fi
 
 # 2. SPDX tag on every tracked first-party source file
-EXCLUDES='node_modules/|package-lock\.json|\.min\.(js|css)$|/dist/|/files/ui/|schemas/credentials/generated/|\.gitignore$'
-EXTENSIONS='js|ts|py|sh|yaml|yml|vue|css|md'
+EXCLUDES='node_modules/|package-lock\.json|\.min\.(js|css)$|/dist/|/files/ui/|schemas/credentials/generated/|infrastructure/networkpolicy/identity-ingress\.yaml|.github/PULL_REQUEST_TEMPLATE\.md|\.gitignore$'
+EXTENSIONS='js|ts|mjs|py|sh|yaml|yml|vue|css|md|rego|sql|html|toml|Dockerfile'
 
-missing="$(git ls-files | grep -E "\.(${EXTENSIONS})$" | grep -vE "${EXCLUDES}" | while read -r f; do
-  grep -q 'SPDX-License-Identifier' "$f" 2>/dev/null || echo "$f"
-done)"
+# third-party code that keeps its own licence notice instead of Apache-2.0
+ALLOWLIST='services/guard/helm/facis-guard/files/vendor/qrcode\.js$|infrastructure/wstack/local/issuer/qrcode\.js$'
 
-if [ -n "${missing}" ]; then
+missing=()
+wrong=()
+while IFS= read -r f; do
+  if grep -qE "${ALLOWLIST}|rdkafka-patch\.js$" <<<"$f"; then
+    # third-party or derived code: must carry its own non-Apache tag
+    grep -q 'SPDX-License-Identifier' "$f" 2>/dev/null || missing+=("$f")
+  elif grep -q 'SPDX-License-Identifier: Apache-2\.0' "$f" 2>/dev/null; then
+    :
+  elif grep -q 'SPDX-License-Identifier' "$f" 2>/dev/null; then
+    wrong+=("$f")
+  else
+    missing+=("$f")
+  fi
+done < <(git ls-files | grep -E "\.(${EXTENSIONS})$|(^|/)Dockerfile$" | grep -vE "${EXCLUDES}")
+
+if [ "${#missing[@]}" -gt 0 ]; then
   echo "FAIL: files without an SPDX-License-Identifier tag:"
-  echo "${missing}" | sed 's/^/      /'
+  printf '      %s\n' "${missing[@]}"
   failed=1
-else
-  echo "ok    every tracked first-party source file carries an SPDX tag"
+fi
+if [ "${#wrong[@]}" -gt 0 ]; then
+  echo "FAIL: files tagged with a licence other than Apache-2.0 (and not in the allowlist):"
+  printf '      %s\n' "${wrong[@]}"
+  failed=1
+fi
+if [ "${failed}" = "0" ]; then
+  echo "ok    every tracked first-party source file is tagged SPDX-License-Identifier: Apache-2.0"
 fi
 
 exit "${failed}"

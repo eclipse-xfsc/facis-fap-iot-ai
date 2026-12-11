@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # FACIS AI Insight UI — Multi-stage build
 #
 # DEPRECATED FOR PRODUCTION as of 2026-04-29.

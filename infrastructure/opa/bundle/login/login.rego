@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # login.rego — package login: the decision the guard's login provider asks
 # for after a verified presentation, before it accepts the login.
 # Query: POST /v1/data/facis/login/allow

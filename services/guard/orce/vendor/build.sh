@@ -20,6 +20,8 @@ cp "${here}/package.json" "${here}/package-lock.json" "${here}/qrcode-entry.js" 
     echo "*/"
     (cd "${work}" && npx esbuild qrcode-entry.js --bundle --platform=node --format=cjs --log-level=error)
 } > "${work}/qrcode.js"
+# the bundle is MIT (qrcode, dijkstrajs), not Apache-2.0: tag it MIT
+sed -i '1i // SPDX-License-Identifier: MIT' "${work}/qrcode.js"
 if [ "${1:-}" = --check ]; then
     cmp -s "${work}/qrcode.js" "${out}" || { echo "${out} is not what build.sh builds: run it and commit the result" >&2; exit 1; }
     echo "the bundled QR code library matches package-lock.json"

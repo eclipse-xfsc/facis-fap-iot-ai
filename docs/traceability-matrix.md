@@ -1,6 +1,7 @@
-# Traceability Matrix - CR-FAP-IOTAI-ICAM-001
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# Traceability Matrix - ICAM change request
 
-Final-form traceability matrix required by QA-01 (Final_CR01_Acceptance_Tests_FR_NFR.xlsx):
+Final-form traceability matrix required by QA-01 (the final acceptance test list):
 every check maps to an SRS requirement ID, a CR change, an acceptance test case, and the
 evidence in this repository. The final QA report will link the per-gate evidence on top of
 this matrix.
@@ -13,7 +14,7 @@ Status legend:
 - **Blocked: validation cluster**: final run requires the Principal-provided Kubernetes environment (acceptance gate).
 - **Deviation D-x**: recorded in `docs/deviation-register.md`, pending client/PMO sign-off.
 
-Acceptance gate (from the CR and the final test list): CR01 is accepted only when
+Acceptance gate (from the change request and the final test list): acceptance is granted only when
 TC-DCP-001, TC-SSO-001 and TC-GOV-001 pass on the Principal-provided Kubernetes
 environment; local runs alone are not sufficient.
 
@@ -23,18 +24,18 @@ environment; local runs alone are not sufficient.
 |---|---|---|---|---|---|---|
 | IDM.OCM.W-STACK.00046 | Prerequisite | Module acceptance | OCM W-Stack module acceptance record valid | Deployment of W-Stack via `infrastructure/wstack/` | Pass (local deploy) | Re-confirm on validation cluster |
 | IDM.PCM.E1.00020 | Prerequisite | Module acceptance | PCM Cloud wallet sync module acceptance valid | none (PCM not delivered) | - | **Blocked: PCM Cloud** |
-| FR-IAM-001 | mod. | TC-IAM-001 | Participant VC issued by OCM W-Stack, did:web resolvable, key in TSA | `infrastructure/wstack/local/issuer/` (issuer, offers tests), `docs/architecture/icam-flows.md` F1 | Pass (local stub issuer) | Re-run on cluster with real W-Stack + TSA |
+| FR-IAM-001 | mod. | TC-IAM-001 | Participant VC issued by OCM W-Stack, did:web resolvable, key in TSA | `infrastructure/wstack/local/issuer/` (local stub issuer), `docs/architecture/icam-flows.md` F1 | Partial (local stub only; the requirement names the OCM W-Stack) | Re-run on cluster with real W-Stack + TSA |
 | FR-IAM-002 | mod. (SHOULD to MUST) | TC-DCP-001 | Valid VP accepted; expired/revoked/tampered/no-VP/misused replay rejected; logged with correlation ID | `services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js`, `dsp-consumer-iam-gate.spec.js` (QA NF-1 Met); NF-7 TCK provider-synchronous 4/4 green | Pass (local) | **Acceptance gate: blocked, validation cluster** |
 | FR-IAM-003 | new | TC-ORC-001 | Builder chaining in ORCE, output contracts consumed, idempotent re-run | `docs/architecture/icam-flows.md` F0; W-Stack Builder part local | Partial (local) | PCM Builder part **blocked: PCM Cloud**; full run on cluster |
 | FR-IAM-004 | new | TC-SCH-001 | Three schemas published (JSON Schema, SD-JWT, JSON-LD) + issuer metadata | `schemas/credentials/` (3 schemas, examples, `tools/validate-schemas.py`, `generated/issuer-credential-configurations.json`) | Pass (local validator) | well-known endpoint check on cluster |
 | FR-IAM-005 | new | TC-IAM-005 | Role VC issue/reissue/revoke to PCM wallet; denial <= 5 min | `iam-admin-wstack.spec.js`, `iam-issue-wstack.spec.js`; admin flow + credential-admin UI in open PR #34/#41 (pending merge) | Partial (local: issue/revoke API) | Wallet delivery + revocation timing **blocked: PCM Cloud**, final on cluster |
 | FR-IAM-006 / FR-DL-010 | new / mod. | TC-SSO-001 | Wallet login on every FAP GUI; token holds org_did, roles, purpose; misuse rejected | `services/guard/orce/tests/flows/guard-login.spec.js`; NiFi/Superset wiring in open PR #38 (pending merge) | Pass (local stub verifier) | **Acceptance gate: blocked, validation cluster + PCM Cloud** (sub-cases (a)/(b) need real PCM/smartphone wallet) |
-| FR-DL-010 | mod. | TC-ACC-001 | Keycloak single token broker; foreign tokens rejected | Guard token verification in `services/guard/orce/`, negative tests `services/ai-insight-service` (`policy-rate-limit.spec.js` header injection) | Pass (local) | Re-run on cluster |
+| FR-DL-010 | mod. | TC-ACC-001 | Keycloak single token broker; foreign tokens rejected | Guard token verification in `services/guard/orce/`; forged-role-header negative test in `services/ai-insight-service` (`policy-rate-limit.spec.js`). No foreign-token rejection test yet | Partial (local) | Add foreign-token rejection test; re-run on cluster |
 | FR-IAM-007 | new | TC-PCM-001 | PCM onboarding + smartphone wallet sync | none | - | **Blocked: PCM Cloud** |
 | FR-IAM-008 | new | TC-SVC-001 | Machine clients use FapServiceCredential tokens; no static secret on data path | Access objects credential-free by design (deviation D-4); secret scan: see CI | Partial (local) | Secret scan over cluster manifests + rejection test on cluster |
-| FR-DL-011 | mod. (SHOULD to MUST) | TC-GOV-001 | Row/column filtering matches role via OPA on VC-derived claims; denied without VC | DSP data-verify flows (`dsp-data-verify-harness.spec.js`); Flow D doc in open PR #32 (pending merge) (`dsp-data-verify-harness.spec.js`), OPA bundle config | Pass (local) | **Acceptance gate: blocked, validation cluster** |
-| FR-IAM-009 | new | TC-AI-003 | One OPA bundle for Trino, APISIX, Kafka ACL, AI purpose | AI-insight auth flow (`ai-insight-auth.json`), Kafka ACL provisioning flow, policy specs | Pass (local) | Re-run on cluster |
-| FR-IAM-010 | new | TC-AUD-001 | Every issuance/presentation/verification/revocation/OPA decision emits JSON event with correlation ID | `services/guard/orce/src/guard-status-record.js`; correlation IDs in DSP audit log (NF-1) | Partial (local) | Full audit run + log-stack query on cluster |
+| FR-DL-011 | mod. (SHOULD to MUST) | TC-GOV-001 | Row/column filtering matches role via OPA on VC-derived claims; denied without VC | DSP data-verify flows (`dsp-data-verify-harness.spec.js`), OPA bundle config; Flow D doc in open PR #32 (pending merge) | Pass (local) | **Acceptance gate: blocked, validation cluster** |
+| FR-IAM-009 | new | TC-AI-003 | One OPA bundle for Trino, APISIX, Kafka ACL, AI purpose | AI-insight auth flow (`ai-insight-auth.json`) and policy specs; no APISIX routes or per-agreement Kafka ACLs in the repo (deviation D-4) | Partial (local) + Deviation D-4 | Re-run on cluster |
+| FR-IAM-010 | new | TC-AUD-001 | Every issuance/presentation/verification/revocation/OPA decision emits JSON event with correlation ID | `services/dsp-connector/orce/tests/flows/audit-correlation-id.spec.js` (iam.verify events carry the X-Correlation-Id value, no token material) | Pass (local) | Full audit run + log-stack query on cluster |
 | Inspection & Approval | - | QA-01 | Matrix + BDD tests + docs + final QA report linking evidence per gate | **This document** + `docs/test-strategy.md`, `docs/qa-self-assessment.md` | Partial (local) | Final QA report after cluster runs |
 
 ## Non-functional requirements (Final list, sheet "Non-functional (NFR)")
@@ -44,11 +45,11 @@ environment; local runs alone are not sufficient.
 | NFR-ICAM-01 | NFR-ICAM-01 | TLS 1.3 on all ICAM endpoints; secrets in K8s Secrets via ESO/OpenBao; masked in logs | `infrastructure/tls/verify-tls.sh` (re-runnable scan), PR 39/43 external-secrets charts, `docs/qa-self-assessment.md` NF-8 | Pass (local TLS 1.3 floor verified) | TLS scan + log masking check on cluster |
 | NFR-ICAM-02 | NFR-ICAM-02 (S) | VP verification p95 <= 500 ms at 50 concurrent requests | `perf/k6/` load scripts on main; VP-verify load test + evidence report in open PR #44 (pending merge) | Partial (local load scripts ready) | **Blocked: validation cluster** for the official run |
 | NFR-ICAM-03 | NFR-ICAM-03 | Failover: control plane stays >= 99.9% SLA; (S) break-glass admin login works | Break-glass admin account: Bootstrap admin in `services/guard/local/` scripts; `keycloak.yaml` + `guard-keycloak-admin` Secret in open PR #42 (pending merge) | Partial (local: account exists, doc/test pending - see follow-up list) | Failover test **blocked: validation cluster**; break-glass doc + local test doable now |
-| NFR-ICAM-04 | NFR-ICAM-04 | Role VC personal data limited to name, email, org DID, roles; (S) SD-JWT selective disclosure; DPIA updated for PCM | `schemas/credentials/FapIotAiRoleCredential.schema.json` (`additionalProperties: false`), `examples/role.invalid-extra-personal-data.json`, `tools/validate-schemas.py` | Pass (local schema validation) | Issued-VC review + DPIA record **blocked: PCM Cloud**; SD-JWT is Should |
-| NFR-ICAM-05 | NFR-ICAM-05 | All deliverables Apache 2.0 in the Principal's repository under XFSC governance | Root `LICENSE` (Apache 2.0) + `NOTICE.md`; per-service LICENSE/NOTICE | Pass (local audit) | CI license check + audit on merged PRs (follow-up list) |
+| NFR-ICAM-04 | NFR-ICAM-04 | Role VC personal data limited to name, email, org DID, roles; (S) SD-JWT selective disclosure; DPIA updated for PCM | `schemas/credentials/` schemas + `tools/validate-schemas.py`; `infrastructure/wstack/local/issuer/claims-policy.test.js` (issuer drops claims beyond the allowlist) | Pass (local) | Issued-VC review + DPIA record **blocked: PCM Cloud**; SD-JWT is Should |
+| NFR-ICAM-05 | NFR-ICAM-05 | All deliverables Apache 2.0 in the Principal's repository under XFSC governance | Root `LICENSE` (Apache 2.0) + `NOTICE.md`; per-file SPDX tags audited by `ops/license-check.sh` (CI job `license-check`) | Pass (local audit, green in this branch) | Re-run CI license-check on every PR |
 
 ## Open follow-ups tracked from this matrix
 
 1. PCM Cloud delivery unblocks: IDM.PCM.E1.00020, TC-PCM-001, TC-IAM-005 (wallet part), TC-SSO-001 (a)/(b), TC-ORC-001 (PCM Builder part), NFR-ICAM-04 (DPIA).
 2. Validation cluster access unblocks: the acceptance gate (TC-DCP-001, TC-SSO-001, TC-GOV-001), NFR-ICAM-02, NFR-ICAM-03 (M part), TCK async remainder (D-5), final NF-9/NF-10 evidence captures.
-3. Doable now in the repo: break-glass documentation + local test (NFR-ICAM-03 S), CI license check (NFR-ICAM-05), CI wiring of `schemas/credentials/tools/validate-schemas.py` (TC-SCH-001 / NFR-ICAM-04), secret-scan evidence (TC-SVC-001), audit-event evidence (TC-AUD-001), and the final QA report once cluster runs exist.
+3. Doable now in the repo: break-glass documentation + local test (NFR-ICAM-03 S), foreign-token rejection test (TC-ACC-001), and the final QA report once cluster runs exist. Done in this branch: license audit (NFR-ICAM-05), schema validation + issuer claims policy in CI (TC-SCH-001 / NFR-ICAM-04), secret scan (TC-SVC-001), audit-event evidence (TC-AUD-001).

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
 {{- if .Values.orceFlowDeploy.enabled }}
 {{- /* Target this chart's own dedicated ORCE instance when enabled, else the
        shared ORCE pod configured via orceFlowDeploy.* */}}

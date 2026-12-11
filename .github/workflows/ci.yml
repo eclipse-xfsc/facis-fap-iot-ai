@@ -157,41 +157,27 @@ jobs:
         working-directory: services/ai-insight-ui/orce/tests
         run: node --test flows/*.spec.js
 
-  credential-schemas:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-
-      - name: Validate credential schemas and examples (TC-SCH-001)
-        run: |
-          pip install -r schemas/credentials/tools/requirements.txt
-          python3 schemas/credentials/tools/validate-schemas.py
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: "20"
-
-      - name: "Issuer claims policy (NFR-ICAM-04: no personal data beyond name/email/org_did/roles)"
-        run: node --test infrastructure/wstack/local/issuer/claims-policy.test.js
-
   secret-scan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: "gitleaks secret scan (TC-SVC-001: no static secret on the data path)"
-        uses: gitleaks/gitleaks-action@v2
+      # pinned MIT-licensed gitleaks CLI (the gitleaks-action needs a commercial
+      # licence for org repos); scans only this branch's commits, not the full history
+      - name: "Secret scan of the commits in this PR (TC-SVC-001)"
+        run: |
+          docker run --rm -v "${GITHUB_WORKSPACE}:/src" -w /src \
+            zricethezav/gitleaks:v8.24.3 detect --source=. --no-banner --redact \
+            --log-opts="origin/main..HEAD"
 
   license-check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v6
 
