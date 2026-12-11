@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 package facis.catalogue
 
 # fixture 20-catalogue-allow (vocabulary: data_analyst reads gold)

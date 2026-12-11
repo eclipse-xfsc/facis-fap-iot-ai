@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Development Environment Setup
 
 **Project:** FACIS FAP — IoT & AI Demonstrator

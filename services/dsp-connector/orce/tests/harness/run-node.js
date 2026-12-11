@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // run-node.js — executes a single `type:"function"` node's REAL `func`
 // string, read live from the flow JSON file, inside a vm sandbox built to
 // match Node-RED's actual function-node sandbox as closely as this

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Starts walt.id's web wallet on http://localhost:7106, able to reach the local
 # W-Stack and trusting its CA. Start it after the W-Stack.
 # Usage: infrastructure/wstack/local/walt-id/up.sh          start

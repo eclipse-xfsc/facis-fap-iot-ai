@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # PV Generation Simulator
 
 from src.simulators.pv_generation.simulator import PVGenerationSimulator

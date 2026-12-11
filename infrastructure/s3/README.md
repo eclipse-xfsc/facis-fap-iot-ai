@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # S3 lakehouse encryption at rest
 
 The lakehouse object store (IONOS Object Storage, endpoint

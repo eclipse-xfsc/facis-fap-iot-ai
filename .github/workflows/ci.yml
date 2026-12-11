@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 name: CI
 
 on:
@@ -155,6 +156,40 @@ jobs:
       - name: AI Insight UI — flow specs
         working-directory: services/ai-insight-ui/orce/tests
         run: node --test flows/*.spec.js
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      # pinned MIT-licensed gitleaks CLI (the gitleaks-action needs a commercial
+      # licence for org repos); scans the new commits only, not the full history:
+      # the PR's range on pull requests, the pushed commit(s) on main
+      - name: "Secret scan of the new commits (TC-SVC-001)"
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="origin/main..HEAD"
+          else
+            range="${{ github.event.before }}..${{ github.sha }}"
+            [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ] || range="-1"
+          fi
+          docker run --rm -v "${GITHUB_WORKSPACE}:/src" -w /src \
+            zricethezav/gitleaks:v8.24.3 detect --source=. --no-banner --redact \
+            --log-opts="${range}"
+
+  license-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: "License audit (NFR-ICAM-05: all deliverables Apache 2.0)"
+        run: bash ops/license-check.sh
 
   test-ai-insight-orce:
     runs-on: ubuntu-latest

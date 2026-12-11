@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // sdjwt-fixtures.js — SD-JWT VC test material for the DSP identity specs: an

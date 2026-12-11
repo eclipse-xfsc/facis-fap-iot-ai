@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Contributing to FACIS FAP IoT & AI Simulation Service
 
 Thank you for your interest in contributing to the FACIS project. This document provides

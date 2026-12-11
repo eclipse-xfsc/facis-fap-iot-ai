@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // parser-raw.spec.js — fallback parser parity with sftp_poller.py:100-101.

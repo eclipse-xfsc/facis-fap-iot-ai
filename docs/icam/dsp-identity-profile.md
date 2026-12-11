@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # DSP identity profile
 
 How DSP connectors prove who they are to each other, and what the IoT & AI DSP connector checks.

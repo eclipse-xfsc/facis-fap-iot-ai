@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Renders msg._guardError {code, title, text} as a plain page, with no
 // internal detail.
 // Outputs: 1 = page.

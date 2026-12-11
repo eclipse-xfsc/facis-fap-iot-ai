@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 package facis.participant
 
 # fixture 10

@@ -1,3 +1,4 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
 {{- $full := include "facis-guard.fullname" . }}
 {{- $clients := list }}
 {{- range .Values.clients }}

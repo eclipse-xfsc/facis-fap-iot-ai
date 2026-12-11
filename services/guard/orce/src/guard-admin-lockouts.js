@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // GET /guard/admin/lockouts lists the active lockouts; DELETE
 // /guard/admin/lockouts?key=<addr:...|holder:...> lifts one. Bearer
 // GUARD_ADMIN_TOKEN, compared in constant time; both actions are audited.

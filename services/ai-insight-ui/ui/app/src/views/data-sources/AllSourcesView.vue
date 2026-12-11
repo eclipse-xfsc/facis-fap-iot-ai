@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import Dialog from 'primevue/dialog'

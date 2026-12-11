@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Credential schemas
 
 JSON Schemas for the three verifiable credentials of the FAP IoT & AI, with

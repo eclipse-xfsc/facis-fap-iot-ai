@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """QA test #19: Kafka data plane sustains >= 10,000 msg/s per topic.
 
 Producer-side sustained-rate measurement against the FACIS Stackable cluster

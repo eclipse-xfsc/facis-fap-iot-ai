@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # QA Self-Assessment — Remediation Status
 
 This document re-baselines the project's status against the external QA review's

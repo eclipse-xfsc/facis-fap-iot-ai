@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Local setup: the guard and a wallet login on your machine
 
 How to run the guard (Ory Hydra, the ORCE login provider, the policy engine) on a local

@@ -1,3 +1,4 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
 {{/*
 NF-8 datastore NetworkPolicies. Calico (the cluster CNI) enforces these, so a
 wrong selector SEVERS a working connection — every label below is copied from

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Chart-bundled ORCE flows
 
 This directory is the source for the `facis-simulation-orce-flows` ConfigMap

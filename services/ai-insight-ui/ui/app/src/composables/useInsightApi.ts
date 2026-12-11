@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { ref } from 'vue'
 import type { EnergyInsight, DataProduct, AlertEvent } from '@/data/types'
 

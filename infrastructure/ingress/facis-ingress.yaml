@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # SPA application-data audit (Phase 3.5):
 #   The 6 AI Insight UI Phase-5 features (alerts, data-sources, provenance,
 #   integrations, schemas, admin) no longer expose http in/response under

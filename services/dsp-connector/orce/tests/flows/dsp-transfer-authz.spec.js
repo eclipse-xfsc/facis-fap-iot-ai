@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // C-1 (audit 2026-07-23): transfer state-mutation and DSP callback verbs must be
 // IAM-gated and holder-bound. Before the fix these six routes wired straight to
 // their transition handler (live: 404 unauthenticated instead of 401). These tests

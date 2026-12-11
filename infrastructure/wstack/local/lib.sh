@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Shared by up.sh, resume.sh and down.sh: settings, the local-cluster guard,
 # kubectl/helm wrappers and the OpenBao helpers. Sourced, never run.
 # Settings: see settings.example.env.

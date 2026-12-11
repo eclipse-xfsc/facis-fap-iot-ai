@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // lifecycle.spec.js — FSM transitions for the engine flow.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Lightweight CI gate: verify the canonical FAP §14 tokens are present in
 # the built CSS. This is fast (no browser needed) and catches token-level
 # drift without running the full Playwright snapshot suite.

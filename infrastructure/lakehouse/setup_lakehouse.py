@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 Lakehouse Setup: Create Bronze / Silver / Gold structure in Trino.
 

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Infrastructure Prerequisites
 
 **Project:** FACIS FAP – IoT & AI Demonstrator

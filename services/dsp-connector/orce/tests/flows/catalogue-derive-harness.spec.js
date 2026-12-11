@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // catalogue-derive-harness.spec.js — tests dsp-cat-derive-fn (catalogue

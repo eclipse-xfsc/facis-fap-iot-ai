@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Level 2 of the guard's local test: the changes a local W-Stack needs before a
 # wallet login with an SD-JWT VC works end to end. Local deviations from the
 # pinned baseline, each one a known fault of the release it replaces:

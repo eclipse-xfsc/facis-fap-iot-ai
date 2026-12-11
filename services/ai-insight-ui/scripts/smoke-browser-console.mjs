@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
 // Smoke test: open the AI Insight UI in a real browser, assert no console
 // errors, assert window.uibuilder is defined after page settle, assert the
 // UIBUILDER status badge in the editor reports a live connection. Used as

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The verifier's stored presentation for this attempt. The verifier checks
 // the signatures, the nonce and the audience; this node checks again what
 // binds the presentation to this attempt and to its holder, from the stored

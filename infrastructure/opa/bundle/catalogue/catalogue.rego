@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # catalogue.rego — package catalogue (dataset visibility by
 # layer: which roles may see which catalogue layer lives in the vocabulary,
 # not in this file).

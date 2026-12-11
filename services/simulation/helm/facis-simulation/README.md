@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FACIS Simulation Service — Helm Chart
 
 Helm chart for deploying the FACIS FAP IoT & AI deterministic simulation

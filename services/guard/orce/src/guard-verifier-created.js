@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Reply of the verifier to the create call: {presentationId, requestId,
 // authorizationUrl, requestUri, ttl} in both supported releases. Then fetches
 // the request object, which carries the nonce, the verifier's client id and

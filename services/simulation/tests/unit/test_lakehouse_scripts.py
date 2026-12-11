@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Unit tests for the lakehouse batch scripts in infrastructure/lakehouse.
 
 No Trino connection is used: the scripts are driven through a fake connection

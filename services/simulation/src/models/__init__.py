@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Pydantic Data Models
 
 from src.models.consumer_load import (

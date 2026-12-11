@@ -1,3 +1,4 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
 {{/*
 The connector's plain settings (nothing secret). One list, used by
 orce-secret.yaml when the chart renders the Secret, and by orce-settings.yaml

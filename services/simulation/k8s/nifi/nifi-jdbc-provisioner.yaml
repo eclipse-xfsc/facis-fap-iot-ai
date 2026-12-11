@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # One-shot Job that downloads the Trino JDBC driver into a PersistentVolume.
 #
 # Run after creating the PVC (nifi-jdbc-pvc.yaml).

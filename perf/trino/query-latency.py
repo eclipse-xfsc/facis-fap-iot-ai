@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """QA tests #20 (JDBC) and FR-AI-001 (AI retrieval): Trino query latency p95.
 
 The Trino Python DBAPI client speaks the same /v1/statement HTTP protocol as

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // modbus.spec.js — verifies the IEEE 754 register encoding and address layout

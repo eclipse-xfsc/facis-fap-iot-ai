@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // QA test #21: data retrieval via REST interface < 1 s (p95).
 // Target: AI Insight REST read path (Trino-backed). Requires a Bearer token
 // with one of the required roles (e.g. data_analyst).

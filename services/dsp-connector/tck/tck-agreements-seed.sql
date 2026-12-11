@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 -- NF-7 TCK transfer-process fixtures (audit 2026-07-24).
 -- Seeds the FINALIZED contract agreements the DSP TCK's TP_01/TP_02/TP_03
 -- provider tests expect (ATP0101..ATP0301, HttpData-PULL). Apply ONLY to a

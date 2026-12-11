@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # End-to-end check of the guard installed by up.sh: real OAuth2 logins
 # (authorization code + PKCE) through Hydra and the login provider, with the
 # stub verifier playing the wallet's presentation.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // dsp-data-verify-harness.spec.js — tests dsp-data-verify-fn (the HMAC

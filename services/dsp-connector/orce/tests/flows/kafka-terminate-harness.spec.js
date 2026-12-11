@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // kafka-terminate-harness.spec.js — NF-3 FSM hooks for real topic deletion.

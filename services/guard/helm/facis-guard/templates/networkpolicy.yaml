@@ -1,3 +1,4 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
 {{- if .Values.networkPolicy.enabled }}
 {{- $full := include "facis-guard.fullname" . }}
 {{- $sel := include "facis-guard.selectorLabels" . }}

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # ADR-001: Pure UIBUILDER architecture, aligned to the FAP General Guideline
 
 - **Status:** Accepted

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 Rewrites services/simulation/orce/flows/facis-simulation-kafka.json:
 

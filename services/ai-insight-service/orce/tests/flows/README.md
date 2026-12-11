@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # AI Insight ORCE Flow Tests
 
 Mirror-fast suite for the AI Insight ORCE flows. Tests do not start Node-RED runtime; they validate route contracts and mirror critical function-node logic with deterministic helpers.

@@ -45,6 +45,7 @@
 # Exit status: 0 if every check holds, 1 if one does not, 2 on a usage or setup
 # error.
 set -u
+# SPDX-License-Identifier: Apache-2.0
 
 CONTEXT=""
 WSTACK_NS="ocm-wstack"

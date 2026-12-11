@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 MS2 NiFi Setup: Configure Kafka → Bronze ingestion pipeline.
 

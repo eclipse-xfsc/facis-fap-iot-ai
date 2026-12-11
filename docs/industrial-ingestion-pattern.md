@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Industrial Ingestion Pattern
 
 **A reusable pattern for connecting real industrial data sources to the FACIS

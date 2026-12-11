@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Changelog — `services/simulation`
 
 This changelog tracks user-visible behaviour changes in the FACIS

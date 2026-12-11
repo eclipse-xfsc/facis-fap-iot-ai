@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Identity and access: target architecture
 
 **Status:** draft for discussion with the FACIS maintainers and the Zero Trust Demonstrator team.

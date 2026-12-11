@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Diagram sources
 
 Editable sources of the figures in [`../icam-flows.md`](../icam-flows.md).

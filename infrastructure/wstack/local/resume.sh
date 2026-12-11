@@ -28,6 +28,7 @@
 #        --check  reports what it would do, changes nothing
 # Settings: as up.sh (settings.example.env).
 set -Eeuo pipefail
+# SPDX-License-Identifier: Apache-2.0
 trap 'echo "FAIL: resume.sh stopped at line ${LINENO}: ${BASH_COMMAND}" >&2' ERR
 # shellcheck source=lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"

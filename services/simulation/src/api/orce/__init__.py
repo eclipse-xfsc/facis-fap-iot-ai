@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # ORCE (Orchestration Engine) integration
 
 from src.api.orce.client import OrceClient

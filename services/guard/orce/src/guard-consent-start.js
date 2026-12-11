@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // GET /guard/consent?consent_challenge=... — asks the authorization server
 // for the consent request.
 // Outputs: 1 = admin API request, 2 = error page.

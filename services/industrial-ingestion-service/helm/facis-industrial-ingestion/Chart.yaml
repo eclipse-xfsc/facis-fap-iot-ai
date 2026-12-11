@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 apiVersion: v2
 name: facis-industrial-ingestion
 description: Industrial Ingestion Pattern reference flows (OPC UA + Modbus TCP) for the FACIS FAP IoT & AI platform

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Reply of the authorization server to the login accept: {redirect_to}. The
 // attempt ends; the login page follows redirect_to, and the authorization
 // server continues with the consent step. A successful login clears the

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # ORCE-native Simulation Runtime — Architecture
 
 ## Why

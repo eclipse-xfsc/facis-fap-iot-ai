@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Industrial Ingestion — ORCE Flows
 
 ORCE (Node-RED) implementation of the Industrial Ingestion Pattern. This is

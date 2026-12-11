@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import PageHeader from '@/components/common/PageHeader.vue'
 import PipelineFlow from '@/components/common/PipelineFlow.vue'

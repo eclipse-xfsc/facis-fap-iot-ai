@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # =============================================================================
 # build-and-package.sh
 # Build the FACIS AI Insight Vue SPA and package the output for Helm deployment.

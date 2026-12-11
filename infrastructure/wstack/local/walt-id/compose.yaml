@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # walt.id's web wallet for demos with the local W-Stack: the wallet API, which
 # talks to the issuer and the verifier, and the web application. Started by
 # up.sh. From 1.3.0 on, the web application takes a link in its address (?link=...).

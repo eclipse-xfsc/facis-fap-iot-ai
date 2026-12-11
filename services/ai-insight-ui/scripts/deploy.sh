@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Standard FAP deploy: build the AI Insight UI Vue bundle, zip it, POST to the
 # orce pod's deploy endpoint. The endpoint extracts the bundle into
 # /data/uibuilder/aiInsight/src/ and applies a defensive asset-path rewrite.

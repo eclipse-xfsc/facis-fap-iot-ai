@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # AI Insight ORCE Runtime
 
 Node-RED ORCE runtime for `ai-insight-service`.

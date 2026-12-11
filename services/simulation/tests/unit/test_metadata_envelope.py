@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Tests for metadata envelope fields across all Smart Energy models.
 
 Verifies that every model includes the required metadata fields

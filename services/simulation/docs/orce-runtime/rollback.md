@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Rollback Guide — ORCE-native → Python Simulation
 
 The ORCE-native runtime is shipped behind a `compatibilityMode` flag so that

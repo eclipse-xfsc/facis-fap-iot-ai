@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Tests for ops/icam/xfsc-baseline.py. No network: the registry is stubbed.
 
 Run: python3 -m unittest discover -s ops/icam/tests

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """ICAM integration: regenerate the XFSC component baseline.
 
 Reads the wrapper Helm charts of ``eclipse-xfsc/deployment`` at a given git

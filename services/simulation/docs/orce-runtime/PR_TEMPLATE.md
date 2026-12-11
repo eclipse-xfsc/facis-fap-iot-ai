@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Pull Request — Entity-Rendered Simulation Runtime + Production Hardening
 
 > Reusable template for the entity-rendering migration PR and any future

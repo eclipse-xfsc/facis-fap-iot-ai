@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 FROM ecofacis/xfsc-orce:2.0.3
 
 USER root

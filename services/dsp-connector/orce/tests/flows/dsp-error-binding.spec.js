@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // dsp-error-binding.spec.js — NF-7: every DSP control-plane error body is a

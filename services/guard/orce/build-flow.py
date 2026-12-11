@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Builds the guard's login provider flow from its sources.
 
 The function-node bodies live as plain JavaScript in src/<node id>.js, so they

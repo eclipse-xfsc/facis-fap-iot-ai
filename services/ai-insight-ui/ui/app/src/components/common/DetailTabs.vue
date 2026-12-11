@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import TabView from 'primevue/tabview'

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Strategic-merge patch that adds an `init-deps` initContainer to the ORCE
 # Deployment. The container has two responsibilities:
 #

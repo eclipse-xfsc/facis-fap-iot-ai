@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Strategic-merge patch that adds an `init-ai-ui` initContainer to the ORCE
 # Deployment. The container untars the AI Insight UI Vue bundle from a
 # ConfigMap onto the persistent /data volume so the uibuilder node can serve

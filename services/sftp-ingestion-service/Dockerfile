@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # =============================================================================
 # FACIS FAP IoT & AI — SFTP Ingestion Service
 # Multi-stage production Dockerfile

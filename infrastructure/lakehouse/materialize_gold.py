@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 Materialize Gold Layer: Replace Gold VIEWS with Iceberg TABLES.
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Aggregate perf evidence into a single QA report (NF-9).
 
 Reads every JSON under evidence/ — both k6 --summary-export files and the

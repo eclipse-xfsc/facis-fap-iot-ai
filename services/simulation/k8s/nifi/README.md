@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # NiFi Kubernetes Resources
 
 Supplementary K8s manifests for the Stackable-managed NiFi cluster.

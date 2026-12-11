@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 package facis.negotiation
 
 # fixture 30 — bundle API shape
