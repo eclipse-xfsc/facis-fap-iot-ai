@@ -33,18 +33,28 @@ else
 fi
 
 # 2. SPDX tag on every tracked first-party source file
-EXCLUDES='node_modules/|package-lock\.json|\.min\.(js|css)$|/dist/|/files/ui/|schemas/credentials/generated/|infrastructure/networkpolicy/identity-ingress\.yaml|.github/PULL_REQUEST_TEMPLATE\.md|\.gitignore$'
-EXTENSIONS='js|ts|mjs|py|sh|yaml|yml|vue|css|md|rego|sql|html|toml|Dockerfile'
+EXCLUDES='node_modules/|package-lock\.json|\.min\.(js|css)$|/dist/|/files/ui/|schemas/credentials/generated/|infrastructure/networkpolicy/identity-ingress\.yaml|.github/PULL_REQUEST_TEMPLATE\.md|services/ai-insight-ui/ui/app/index\.html|\.gitignore$'
+EXTENSIONS='js|ts|mjs|py|sh|yaml|yml|vue|css|md|rego|sql|html|toml|tpl|Dockerfile'
 
 # third-party code that keeps its own licence notice instead of Apache-2.0
 ALLOWLIST='services/guard/helm/facis-guard/files/vendor/qrcode\.js$|infrastructure/wstack/local/issuer/qrcode\.js$'
 
+# capture the file list first: with process substitution, pipefail cannot see a
+# failing git ls-files (e.g. no .git) and the audit would pass vacuously
+if ! file_list="$(git ls-files)"; then
+  echo "FAIL: git ls-files failed (run from inside the repository)"
+  exit 1
+fi
+
 missing=()
 wrong=()
 while IFS= read -r f; do
-  if grep -qE "${ALLOWLIST}|rdkafka-patch\.js$" <<<"$f"; then
-    # third-party or derived code: must carry its own non-Apache tag
-    grep -q 'SPDX-License-Identifier' "$f" 2>/dev/null || missing+=("$f")
+  if grep -qE "${ALLOWLIST}" <<<"$f"; then
+    # third-party bundles: must carry exactly the MIT tag
+    grep -q 'SPDX-License-Identifier: MIT' "$f" 2>/dev/null || wrong+=("$f")
+  elif grep -q 'rdkafka-patch\.js$' <<<"$f"; then
+    # derived MIT work: must carry the MIT AND Apache-2.0 tag with the notice
+    grep -q 'SPDX-License-Identifier: MIT AND Apache-2\.0' "$f" 2>/dev/null || wrong+=("$f")
   elif grep -q 'SPDX-License-Identifier: Apache-2\.0' "$f" 2>/dev/null; then
     :
   elif grep -q 'SPDX-License-Identifier' "$f" 2>/dev/null; then
@@ -52,7 +62,7 @@ while IFS= read -r f; do
   else
     missing+=("$f")
   fi
-done < <(git ls-files | grep -E "\.(${EXTENSIONS})$|(^|/)Dockerfile$" | grep -vE "${EXCLUDES}")
+done <<< "$(printf '%s\n' "$file_list" | grep -E "\.(${EXTENSIONS})$|(^|/)Dockerfile$" | grep -vE "${EXCLUDES}")"
 
 if [ "${#missing[@]}" -gt 0 ]; then
   echo "FAIL: files without an SPDX-License-Identifier tag:"

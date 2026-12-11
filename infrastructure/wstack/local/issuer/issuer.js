@@ -187,7 +187,7 @@ async function issue(req) {
         body: JSON.stringify({
             '@context': ['https://www.w3.org/2018/credentials/v1', 'https://w3id.org/security/suites/jws-2020/v1'],
             type: ['VerifiableCredential', TYPES[p.id].vct], issuer: 'did:web:' + new URL(ORIGIN).hostname, issuanceDate: new Date().toISOString(),
-            format: 'dc+sd-jwt', credentialSubject: Object.assign(TYPES[p.id].vct === 'FapIotAiRoleCredential' ? filterRoleClaims(p.claims) : p.claims, { vct: vctOf(p.id) }), holder: req.Holder || undefined,
+            format: 'dc+sd-jwt', credentialSubject: Object.assign({}, TYPES[p.id].vct === 'FapIotAiRoleCredential' ? filterRoleClaims(p.claims) : p.claims, { vct: vctOf(p.id) }), holder: req.Holder || undefined,
             namespace: req.Namespace, group: req.Group, key: req.SignerKey, status: true, statuslisttype: 'application/statuslist+jwt', nonce: req.Code }) });
     const text = await r.text();
     if (!r.ok) {

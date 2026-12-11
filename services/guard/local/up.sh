@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
 # Installs the guard with a stub verifier into a local Kubernetes cluster
 # (kind, k3d, minikube...), in its own namespace, for the end-to-end check
 # (e2e.sh). Local tests only: dev mode, http, a stub instead of the W-Stack.
@@ -15,6 +14,7 @@
 # Leaves `kubectl port-forward` to the edge running in the background:
 # the guard is at http://localhost:8444. down.sh removes everything.
 set -euo pipefail
+# SPDX-License-Identifier: Apache-2.0
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "${here}/../../.." && pwd)"
