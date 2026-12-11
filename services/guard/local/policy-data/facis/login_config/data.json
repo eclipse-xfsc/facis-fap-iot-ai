@@ -5,6 +5,8 @@
   },
   "clients": {
     "facis-ai-insight-ui": { "allowed_roles": ["administrator", "data_scientist", "data_analyst"] },
-    "facis-local-test": { "allowed_roles": ["administrator", "data_engineer", "data_scientist", "data_analyst", "operator"] }
+    "facis-local-test": { "allowed_roles": ["administrator", "data_engineer", "data_scientist", "data_analyst", "operator"] },
+    "facis-nifi": { "allowed_roles": ["administrator", "operator"] },
+    "facis-superset": { "allowed_roles": ["administrator", "data_scientist", "data_analyst"] }
   }
 }

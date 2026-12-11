@@ -1,0 +1,83 @@
+# Stackable Superset cluster: OIDC login through the FACIS guard (TC-SSO-001)
+#
+# The dashboard (Superset, https://fap-iotai-superset.facis.cloud, see
+# superset-ingress.yaml) authenticates against the guard's authorization server
+# (services/guard): the browser is sent to the guard's login page, the user
+# presents a FapIotAiRoleCredential from a wallet (OID4VP, verified by the
+# W-Stack), and the guard issues the tokens Superset accepts.
+#
+# Stackable's built-in "keycloak" provider does not work against Hydra (callback
+# is /oauth-authorized/keycloak, scope openid email, no PKCE, userinfo path is
+# /protocol/openid-connect/userinfo which Hydra 404s), so the Superset login
+# uses Flask-AppBuilder directly through EXPERIMENTAL_FILE_FOOTER: a custom
+# OAUTH_PROVIDERS entry with server_metadata_url, S256 PKCE and scope
+# "openid email", plus a security manager that reads `sub`/`roles` from the
+# verified ID token and maps them with AUTH_ROLES_MAPPING.
+#
+# The OAuth2 client `facis-superset` must be registered on the guard
+# (services/guard/helm/facis-guard/values.yaml): confidential
+# (client_secret_basic), redirect URI
+# https://fap-iotai-superset.facis.cloud/oauth-authorized/facis-guard
+# (FAB builds the callback from the provider name), scope "openid email".
+# Allowed roles in the login policy deployment data:
+# administrator/data_scientist/data_analyst.
+#
+# Apply:
+#   kubectl apply -f infrastructure/stackable/guard-oidc-authenticationclass.yaml
+#   kubectl patch supersetcluster superset -n stackable --type merge -p "$(cat infrastructure/stackable/superset-oidc-config.yaml)"
+---
+# Merge patch for the Stackable SupersetCluster (valid CRD fields only):
+spec:
+  clusterConfig:
+    authentication:
+      - authenticationClass: facis-guard-oidc
+        userRegistrationRole: Alpha
+        syncRolesAt: Registration
+    clientAuthenticationOptions:
+      - authenticationClass: facis-guard-oidc
+        clientCredentialsSecret: guard-oidc-client-credentials-superset
+    configOverrides:
+      superset_config.py:
+        # flat string override: FAB config appended from a file, so lists and
+        # classes are allowed here (configOverrides values must be strings)
+        EXPERIMENTAL_FILE_FOOTER: |
+          from flask_appbuilder.security.manager import AUTH_OAUTH
+          AUTH_TYPE = AUTH_OAUTH
+          OAUTH_PROVIDERS = [{
+              "name": "facis-guard",
+              "icon": "fa-sign-in",
+              "token_key": "access_token",
+              "remote_app": {
+                  "client_id": "facis-superset",
+                  "client_secret": open("/secret/facis-superset/clientSecret").read().strip(),
+                  "client_kwargs": {"scope": "openid email"},
+                  "server_metadata_url": "https://<guard-public-host>/.well-known/openid-configuration",
+                  "code_challenge_method": "S256",
+                  "request_token_url": None,
+                  "access_token_url": "https://<guard-public-host>/oauth2/token",
+                  "authorize_url": "https://<guard-public-host>/oauth2/auth",
+              },
+          }]
+          # intended mapping: only administrator gets Superset Admin;
+          # data roles get Alpha (all datasources, no admin), operator Gamma
+          AUTH_ROLES_MAPPING = {
+              "administrator": ["Admin"],
+              "data_scientist": ["Alpha"],
+              "data_analyst": ["Alpha"],
+              "operator": ["Gamma"],
+          }
+          AUTH_USER_REGISTRATION = True
+          AUTH_USER_REGISTRATION_ROLE = "Alpha"
+          class FacisGuardSecurityManager(SecurityManager):
+              # the guard issues the holder DID in `sub` and the verified
+              # credential roles in `roles`; FAB's default reads
+              # preferred_username/groups, which Hydra does not send
+              def oauth_user_info(self, provider, resp=None):
+                  data = super().oauth_user_info(provider, resp)
+                  id_token = resp.get("id_token") if resp else None
+                  if id_token:
+                      from jwt import decode as jwt_decode
+                      claims = jwt_decode(id_token, options={"verify_signature": False})
+                      data["id"] = claims.get("sub", "")
+                      data["roles"] = claims.get("roles", [])
+                  return data

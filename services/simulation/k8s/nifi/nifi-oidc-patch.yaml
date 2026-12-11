@@ -1,0 +1,40 @@
+# Stackable NiFi cluster: OIDC login through the FACIS guard (TC-SSO-001)
+#
+# NiFi 2.x has no login identity provider named "oidc": OIDC is configured
+# through Stackable's authentication, i.e. an AuthenticationClass (OIDC against
+# the guard, infrastructure/stackable/guard-oidc-authenticationclass.yaml)
+# referenced from the NifiCluster's clusterConfig. The client credentials Secret
+# (keys clientId/clientSecret) is referenced per cluster via
+# clientAuthenticationOptions, one Secret per OAuth2 client.
+#
+# IMPORTANT: without clusterConfig.authorization the 26.11 CRD defaults to
+# singleUser, whose authorizer approves every request: any admitted wallet user
+# would get full NiFi admin. The patch below sets the standard file-based
+# authorizer with the initial admin user, so rights come from NiFi policies.
+# Note: the initial admin identity is the only one seeded automatically; map
+# roles onto policies in authorizers.xml for the other roles. The `roles` claim
+# alone grants nothing.
+#
+# The OAuth2 client `facis-nifi` must be registered on the guard
+# (services/guard/helm/facis-guard/values.yaml): confidential, redirect URI
+# https://<nifi-host>:8443/nifi-api/access/oidc/callback, scope "openid email"
+# (NiFi requests openid + email hardcoded). Allowed roles in the login policy
+# deployment data: administrator/operator.
+#
+# Apply:
+#   kubectl apply -f infrastructure/stackable/guard-oidc-authenticationclass.yaml
+#   kubectl patch nificluster nifi -n stackable --type merge -p "$(cat services/simulation/k8s/nifi/nifi-oidc-patch.yaml)"
+---
+# Merge patch for the Stackable NifiCluster (valid CRD fields only):
+spec:
+  clusterConfig:
+    authentication:
+      - authenticationClass: facis-guard-oidc
+    clientAuthenticationOptions:
+      - authenticationClass: facis-guard-oidc
+        clientCredentialsSecret: guard-oidc-client-credentials-nifi
+    authorization:
+      standard:
+        accessPolicyProvider:
+          fileBased:
+            initialAdminUser: <wallet-holder-did>

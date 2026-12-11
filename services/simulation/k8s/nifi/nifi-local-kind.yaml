@@ -1,0 +1,122 @@
+# Local acceptance test (TC-SSO-001): NiFi on kind-facis, OIDC login through the
+# guard (Hydra). A socat sidecar listens on the pod's 127.0.0.1:8444 and forwards
+# to the kind gateway (the host), so NiFi's back-channel OIDC calls to
+# http://localhost:8444/ reach the host's port-forward of svc/guard-edge.
+# Prerequisite: certs/generate-local-certs.sh, which creates the nifi-tls
+# Secret (keystore/truststore) this pod mounts.
+# Two placeholders are set per machine with sed before applying:
+#   KIND_GATEWAY      the kind network's gateway, from
+#                     docker network inspect kind | jq -r '.[0].IPAM.Config[].Gateway' | grep -E '^[0-9]+\.' | head -1
+#                     (the socat sidecar forwards the pod's 127.0.0.1:8444 to it,
+#                     so NiFi's OIDC back-channel reaches the host's port-forward
+#                     of svc/guard-edge, which must listen on that address too)
+#   Note: NiFi grants rights only through its authorizer policies; the initial
+#   admin identity is the only one seeded automatically, so the `roles` claim
+#   alone does not give other users rights (map roles onto policies in
+#   authorizers.xml for that).
+#   INITIAL_ADMIN_DID the wallet holder DID that gets NiFi's admin rights; it is
+#                     substituted into authorizers.xml (Initial User Identity 1 and
+#                     Initial Admin Identity, the settings NiFi actually reads).
+#                     With a real wallet, read it from nifi-user.log after a refused
+#                     login (identity[did:jwk:...]); the stub wallet's is
+#                     did:key:z6MkLocalTestHolder
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nifi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-oidc-login
+  namespace: nifi
+data:
+  authorizers.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <authorizers>
+        <userGroupProvider>
+            <identifier>file-user-group-provider</identifier>
+            <class>org.apache.nifi.authorization.FileUserGroupProvider</class>
+            <property name="Users File">./conf/users.xml</property>
+            <property name="Legacy Authorized Users File"></property>
+            <property name="Initial User Identity 1">INITIAL_ADMIN_DID</property>
+        </userGroupProvider>
+        <accessPolicyProvider>
+            <identifier>file-access-policy-provider</identifier>
+            <class>org.apache.nifi.authorization.FileAccessPolicyProvider</class>
+            <property name="User Group Provider">file-user-group-provider</property>
+            <property name="Authorizations File">./conf/authorizations.xml</property>
+            <property name="Initial Admin Identity">INITIAL_ADMIN_DID</property>
+            <property name="Node Identity 1"></property>
+        </accessPolicyProvider>
+        <authorizer>
+            <identifier>managed-authorizer</identifier>
+            <class>org.apache.nifi.authorization.StandardManagedAuthorizer</class>
+            <property name="Access Policy Provider">file-access-policy-provider</property>
+        </authorizer>
+    </authorizers>
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nifi
+  namespace: nifi
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: nifi }
+  template:
+    metadata:
+      labels: { app: nifi }
+    spec:
+      initContainers:
+        - name: conf-init
+          image: apache/nifi:2.1.0@sha256:b29ca8ac499444acc83fcffb6502376b41b049dc4d313c5d552dfcf2dee9a2ba
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              cp -r /opt/nifi/nifi-current/conf/. /conf-out/ && cp /oidc/authorizers.xml /conf-out/authorizers.xml && cp /tls/keystore.p12 /conf-out/keystore.p12 && cp /tls/truststore.p12 /conf-out/truststore.p12 && for kv in 'nifi.web.https.host=0.0.0.0' 'nifi.web.https.port=8443' 'nifi.web.http.port=' 'nifi.security.keystorePasswd=changeit' 'nifi.security.truststorePasswd=changeit' 'nifi.security.user.login.identity.provider=' 'nifi.security.user.authorizer=managed-authorizer' 'nifi.security.user.oidc.discovery.url=http://localhost:8444/.well-known/openid-configuration' 'nifi.security.user.oidc.client.id=facis-nifi' 'nifi.security.user.oidc.client.secret=local-nifi-secret' 'nifi.security.user.oidc.additional.scopes=' 'nifi.security.user.oidc.claim.identifying.user=sub' 'nifi.security.user.oidc.claim.groups=roles' 'nifi.web.oidc.redirect.uri=https://localhost:8443/nifi-api/access/oidc/callback'; do k="${kv%%=*}"; if grep -q "^${k}=" /conf-out/nifi.properties; then sed -i "s|^${k}=.*|${kv}|" /conf-out/nifi.properties; else echo "${kv}" >> /conf-out/nifi.properties; fi; done
+          volumeMounts:
+            - { name: nifi-conf, mountPath: /conf-out }
+            - { name: oidc, mountPath: /oidc }
+            - { name: nifi-tls, mountPath: /tls }
+      containers:
+        - name: guard-fwd
+          image: alpine/socat:1.8.0.1@sha256:87d88ff79bf42ca723fb360e9585c40e2923a2f4df9b9d148b127568ef6b99e7
+          command: ["/bin/sh", "-c"]
+          args: ["exec socat TCP-LISTEN:8444,fork,reuseaddr,bind=127.0.0.1 TCP:KIND_GATEWAY:8444"]
+        - name: nifi
+          image: apache/nifi:2.1.0@sha256:b29ca8ac499444acc83fcffb6502376b41b049dc4d313c5d552dfcf2dee9a2ba
+          command: ["/opt/nifi/nifi-current/bin/nifi.sh", "run"]
+          ports:
+            - { name: https, containerPort: 8443 }
+          # NiFi 2 answers 400 to an HTTPS request whose Host is not one it
+          # serves (the kubelet probes with the pod IP), so probe TCP only
+          readinessProbe:
+            tcpSocket: { port: 8443 }
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: 8443 }
+            initialDelaySeconds: 150
+            periodSeconds: 20
+          volumeMounts:
+            - { name: nifi-conf, mountPath: /opt/nifi/nifi-current/conf }
+          resources:
+            requests: { cpu: 300m, memory: 1Gi }
+            limits: { cpu: "2", memory: 2Gi }
+      volumes:
+        - { name: nifi-conf, emptyDir: {} }
+        - { name: oidc, configMap: { name: nifi-oidc-login } }
+        - { name: nifi-tls, secret: { secretName: nifi-tls } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nifi
+  namespace: nifi
+spec:
+  selector: { app: nifi }
+  ports:
+    - { name: https, port: 8443, targetPort: 8443 }

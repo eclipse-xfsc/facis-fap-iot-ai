@@ -120,7 +120,68 @@ Notes:
   Trino and the AI insights aren't available locally.
 - Delete `.env.local` before building the UI bundle, or the local issuer gets built in.
 
-## 6. Clean up
+## 6. The three GUI logins on one local cluster (TC-SSO-001)
+
+The acceptance test TC-SSO-001 asks for a wallet login on each of the three FAP GUIs
+(AI Insight UI, the Superset dashboard, NiFi). Locally, the AI Insight UI and NiFi go
+through the guard; the Superset dashboard is tested on the cluster only
+(`infrastructure/stackable/superset-oidc-config.yaml`):
+
+| GUI | URL | Wallet role (`present.sh`) |
+|---|---|---|
+| AI Insight UI (Vite dev server, step 5) | http://localhost:3000/orce/aiInsight/ | `data_scientist` |
+| NiFi | https://localhost:8443/nifi/ | `operator` |
+
+Each GUI does its own single login in the browser (authorization code with PKCE, client
+`facis-ai-insight-ui` or `facis-nifi`); there is no server-side login tab. Prerequisite:
+Part A steps 0 to 3 done, the guard at **http://localhost:8444**. `up.sh` registers the
+application clients from `values-local.yaml` (`facis-ai-insight-ui`, `facis-nifi`,
+`facis-superset`) and the role policy from `policy-data/`, so re-running it is enough after
+a cluster reset.
+
+1. **AI Insight UI.** Use the Vite dev server of step 5: it is already configured against
+   the guard (`VITE_OIDC_*` in `.env.local`). Open **http://localhost:3000/orce/aiInsight/**, then run
+   `services/guard/local/present.sh data_scientist`.
+
+
+The local kind recipe below is **Linux only** (`setsid`, `kubectl port-forward --address`
+with the kind gateway; on Docker Desktop/macOS the extra address is refused).
+
+2. **NiFi.** Generate the local test PKI on your machine (into the git-ignored
+   `certs/generated/`, and into the `nifi-tls` Secret), set the two per-machine
+   placeholders, then apply the standalone local manifest and forward the port:
+
+   ```bash
+   GW=$(docker network inspect kind | jq -r '.[0].IPAM.Config[].Gateway' | grep -E '^[0-9]+\.' | head -1)
+   services/simulation/k8s/nifi/certs/generate-local-certs.sh
+   sed -e "s/KIND_GATEWAY/$GW/" -e "s/INITIAL_ADMIN_DID/did:key:z6MkLocalTestHolder/" \
+     services/simulation/k8s/nifi/nifi-local-kind.yaml | kubectl apply -f -
+   setsid kubectl -n guard-local port-forward --address 127.0.0.1,$GW svc/guard-edge 8444:8080 &
+   # kubectl port-forward to NiFi stops after a connection error (NiFi speaks HTTPS): loop it
+   setsid bash -c 'while true; do kubectl -n nifi port-forward deploy/nifi 8443:8443; sleep 1; done' &
+   ```
+
+   Open **https://localhost:8443/nifi/** (the OIDC login starts at
+   `/nifi-api/oauth2/authorization/consumer`). The HTTPS certificate is signed by a local
+   test CA generated on your machine (name-constrained to localhost, never committed):
+   install it once with `services/simulation/k8s/nifi/certs/install-trust-ca.sh`, or click
+   through the warning once. Then run `services/guard/local/present.sh operator` within
+   one minute of opening the login page. `data_scientist` is refused for NiFi: the local
+   policy allows only `administrator` and `operator` for the `facis-nifi` client.
+   See [`services/simulation/k8s/nifi/README.md`](../../simulation/k8s/nifi/README.md) for
+   the per-machine settings and the wallet DID.
+
+Gotchas:
+
+- Port-forwards die with the shell that started them, and the NiFi one also stops after a
+  connection error (NiFi speaks HTTPS): start them detached (`setsid ... &`, for NiFi in
+  a restart loop) and re-check with `ss -tlnp`.
+- The OIDC callback URL is single-use and bound to the login session, and NiFi keeps a
+  login in progress for 60 seconds only: never reload `.../oidc/callback?code=...`, start
+  a new login with the wallet at hand instead.
+- Wait for NiFi to boot: `kubectl -n nifi exec deploy/nifi -c nifi -- grep -c 'Started Application' /opt/nifi/nifi-current/logs/nifi-app.log`.
+
+## 7. Clean up
 
 ```bash
 services/guard/local/down.sh                     # the port-forward and the namespace
