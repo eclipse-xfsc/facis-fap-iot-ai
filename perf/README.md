@@ -14,10 +14,14 @@ aggregator turns the collected outputs into the QA evidence report.
 | #20 Data retrieval via JDBC | p95 < 1 s | `trino/query-latency.py --profile jdbc` | `evidence/trino-jdbc.json` |
 | #21 Data retrieval via REST | p95 < 1 s | `k6/rest-access.js` | `evidence/k6-rest-access.json` |
 | FR-AI-001 AI retrieval (1000 records) | p95 < 500 ms | `trino/query-latency.py --profile ai` | `evidence/trino-ai.json` |
+| NFR-ICAM-02 VP verification (50 concurrent) | p95 < 500 ms | `k6/vp-verify.js` | `evidence/k6-vp-verify.json` |
 
 ## Prerequisites
 
-- [k6](https://k6.io) ≥ 0.50 (single binary; no cluster tooling needed).
+- [k6](https://k6.io) v2 (tested with v2.4.0): `vp-verify.js` signs ES256 with
+  the WebCrypto global `crypto.subtle` (~0.1 ms per signature, so the load
+  generator's CPU does not distort the run) to mint one fresh presentation
+  per request.
 - Python 3.11 + `pip install -r perf/requirements.txt` (confluent-kafka, trino).
 - Copy `env.example`, fill it in, `source` it. Notes:
   - AI Insight endpoints require a Bearer token since NF-6 (`FACIS_TOKEN`,
@@ -27,6 +31,20 @@ aggregator turns the collected outputs into the QA evidence report.
     log.
   - Kafka uses the cluster mTLS certs (`KAFKA_SSL_*`, same files the ORCE
     pod mounts at /etc/kafka-certs).
+  - `vp-verify.js` needs the W-Stack verifier URL/tenant/group and the test
+    holder material (`VERIFIER_*`, `PERF_VP_HOLDER_JWK`, `PERF_VP_CREDENTIAL`),
+    issued by the local W-Stack issuer. Each iteration creates a presentation
+    request, signs a VP with that request's nonce (the nonce replay cache
+    rejects replays, so a canned VP cannot measure verification), posts it and
+    polls the record until `presentation-received`; the timed leg is the post
+    plus that polling, recorded only when both succeed. Run it with
+    `PERF_VUS=50`.
+  - What NFR-ICAM-02's "50 concurrent" means here: `PERF_VUS=50` is 50
+    concurrent harness iterations (create + request object + post + record
+    poll each), so up to 50 verification legs can be in flight at the
+    verifier at once, but the exact concurrency depends on how fast each leg
+    completes. The achieved verification rate (verif/s) is printed in the
+    report's Measured column; read it next to the p95 when judging the NFR.
 
 ## Running
 
@@ -38,6 +56,7 @@ k6 run --summary-export evidence/k6-catalogue.json  k6/catalogue.js
 k6 run --summary-export evidence/k6-negotiation.json k6/negotiation.js
 k6 run --summary-export evidence/k6-http-fetch.json k6/http-fetch.js
 k6 run --summary-export evidence/k6-rest-access.json k6/rest-access.js
+k6 run --summary-export evidence/k6-vp-verify.json k6/vp-verify.js
 
 python kafka/throughput.py   --out evidence/kafka-throughput.json
 python trino/query-latency.py --profile jdbc --out evidence/trino-jdbc.json
@@ -48,9 +67,45 @@ python report.py             # -> evidence/perf-report-<UTC stamp>.md
 
 Each k6 script defaults to a 60 s steady load (`PERF_VUS`/`PERF_DURATION`
 override). `report.py` aggregates whatever exists under `evidence/` into a
-single markdown table (threshold, measured p95/achieved rate, PASS/FAIL) —
-that file plus the raw JSON outputs are the NF-9 evidence package. Record
-the target environment, git commit, and IAM mode alongside.
+single markdown table (threshold, measured p95/achieved rate, PASS/FAIL). A
+row is FAIL whenever any threshold k6 marks as crossed in that script's
+export (including the check rate), not only when the p95 breaches the limit;
+for `k6-vp-verify` the `vp_verified` rate must also be ≥ 0.99, and the run is
+INCONCLUSIVE when the export has no `vp_verify_ms` samples (k6 exports an
+empty trend's p95 as 0) or no `vp_verified` metric. The Measured column also
+reports verif/s (verified iterations per second, not raw iterations). That
+file plus the raw JSON outputs are the NF-9 evidence package. Record the
+target environment, git commit, and IAM mode alongside.
+
+## Smoke test: harness check, NOT acceptance evidence
+
+`smoke/mock-verifier.js` is a mock of the W-Stack verifier's internal API
+(create request, request object, post presentation, read record). It does no
+cryptographic verification, so a run against it says nothing about real VP
+verification latency. Use it only to check that the harness works end to end
+(script runs, ES256 signing per iteration, thresholds, summary export,
+`report.py` aggregation):
+
+```bash
+node smoke/mock-verifier.js &                     # mock on 127.0.0.1:28099
+VERIFIER_BASE_URL=http://127.0.0.1:28099 VERIFIER_TENANT=fap \
+PERF_VP_HOLDER_JWK="$(node -e "console.log(JSON.stringify(require('crypto').generateKeyPairSync('ec',{namedCurve:'P-256'}).privateKey.export({format:'jwk'})))")" \
+PERF_VP_CREDENTIAL="aaa.bbb.ccc" \
+PERF_VUS=50 PERF_DURATION=60s \
+  k6 run --summary-export evidence/k6-vp-verify-smoke.json k6/vp-verify.js
+```
+
+The mock serves the same paths the script calls and refuses a presentation
+whose key-binding JWT does not carry the issued nonce, so this run proves the
+harness end to end. Export to `k6-vp-verify-smoke.json`, NOT
+`k6-vp-verify.json`: `report.py` reads the latter as NF-9 acceptance evidence,
+and a mock run must never show up there as a PASS.
+
+Reference run (k6 v2.4.0, 2026-12-11, this harness against the mock):
+50 VUs / 60 s, 107,594 iterations, 645,564 checks, 0 failures,
+`vp_verified` 100%, `vp_verify_ms` p(95) = 25 ms, ~1,793 verif/s, all 50
+VUs sustained. This validates the harness only; NFR-ICAM-02 evidence
+requires a run against the real verifier on the Principal-provided cluster.
 
 ## Honest-labeling notes for the QA session
 

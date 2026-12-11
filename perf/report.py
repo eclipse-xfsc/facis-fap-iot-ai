@@ -21,6 +21,7 @@ THRESHOLDS = [
     ("trino-jdbc", "#20 Retrieval via JDBC", "p95 < 1 s"),
     ("k6-rest-access", "#21 Retrieval via REST", "p95 < 1 s"),
     ("trino-ai", "FR-AI-001 AI retrieval (1000 records)", "p95 < 500 ms"),
+    ("k6-vp-verify", "NFR-ICAM-02 VP verification (50 concurrent)", "p95 < 500 ms"),
 ]
 
 K6_LIMITS_MS = {
@@ -28,6 +29,7 @@ K6_LIMITS_MS = {
     "k6-negotiation": 5000,
     "k6-http-fetch": 2000,
     "k6-rest-access": 1000,
+    "k6-vp-verify": 500,
 }
 
 
@@ -39,15 +41,78 @@ def load(evidence_dir: str, stem: str):
         return json.load(fh)
 
 
-def k6_p95_ms(doc) -> float | None:
-    """Extract p95 http_req_duration from a k6 --summary-export document."""
+def k6_p95_ms(doc, stem: str) -> float | None:
+    """Extract the p95 of the metric that carries the threshold.
+
+    Default: http_req_duration. vp-verify.js times the verification leg
+    itself (direct_post + record read) in a custom Trend, so for that stem
+    the report reads vp_verify_ms, not the whole-request duration.
+    """
     metrics = doc.get("metrics", {})
-    dur = metrics.get("http_req_duration") or {}
-    # k6 summary export exposes percentiles as e.g. "p(95)".
+    metric = "vp_verify_ms" if stem == "k6-vp-verify" else "http_req_duration"
+    dur = metrics.get(metric) or {}
+    # k6 summary export exposes percentiles as e.g. "p(95)", either at the
+    # metric's top level (k6 v2) or under "values" (older k6)
     for key in ("p(95)", "p95"):
         if key in dur:
             return float(dur[key])
+    values = dur.get("values") or {}
+    for key in ("p(95)", "p95"):
+        if key in values:
+            return float(values[key])
     return None
+
+
+def k6_breached_thresholds(doc) -> list:
+    """Threshold expressions k6 marked as crossed.
+
+    k6 v2 export: metrics.*.thresholds maps expr -> bool, True = crossed.
+    Older k6: expr -> {"ok": bool}, ok=False = crossed.
+    """
+    breached = []
+    for m in (doc.get("metrics") or {}).values():
+        for expr, t in (m.get("thresholds") or {}).items():
+            if isinstance(t, dict):
+                if not t.get("ok", True):
+                    breached.append(expr)
+            elif t:
+                breached.append(expr)
+    return breached
+
+
+def k6_checks_rate(doc):
+    checks = (doc.get("metrics") or {}).get("checks") or {}
+    if "value" in checks:  # k6 v2: rate is the metric value
+        return checks["value"]
+    return (checks.get("values") or {}).get("rate")
+
+
+def k6_iterations_rate(doc):
+    iters = (doc.get("metrics") or {}).get("iterations") or {}
+    if "rate" in iters:  # k6 v2
+        return iters["rate"]
+    return (iters.get("values") or {}).get("rate")
+
+
+def k6_metric_rate(doc, name):
+    m = (doc.get("metrics") or {}).get(name) or {}
+    if "value" in m:  # k6 v2: rate metrics carry their rate as the value
+        return m["value"]
+    return (m.get("values") or {}).get("rate")
+
+
+def k6_metric_passes(doc, name):
+    m = (doc.get("metrics") or {}).get(name) or {}
+    if "passes" in m:  # k6 v2
+        return m["passes"]
+    return (m.get("values") or {}).get("passes")
+
+
+def k6_metric_max(doc, name):
+    m = (doc.get("metrics") or {}).get(name) or {}
+    if "max" in m:  # k6 v2
+        return m["max"]
+    return (m.get("values") or {}).get("max")
 
 
 def row_for(stem: str, label: str, threshold: str, doc):
@@ -55,12 +120,43 @@ def row_for(stem: str, label: str, threshold: str, doc):
         return (label, threshold, "—", "NOT RUN")
 
     if stem.startswith("k6-"):
-        p95 = k6_p95_ms(doc)
+        metrics = doc.get("metrics") or {}
+        p95 = k6_p95_ms(doc, stem)
         limit = K6_LIMITS_MS[stem]
-        if p95 is None:
-            return (label, threshold, "no p95 in export", "INCONCLUSIVE")
-        verdict = "PASS" if p95 < limit else "FAIL"
-        return (label, threshold, f"p95 {p95:.0f} ms", verdict)
+        trend = "vp_verify_ms" if stem == "k6-vp-verify" else "http_req_duration"
+        # k6 exports an empty trend's p(95) as 0: that means no samples, not a
+        # 0 ms run (a real HTTP leg is never exactly 0 ms, so max == 0 works)
+        if p95 is None or k6_metric_max(doc, trend) == 0:
+            return (label, threshold, "no samples in export", "INCONCLUSIVE")
+        if stem == "k6-vp-verify" and "vp_verified" not in metrics:
+            return (label, threshold, "no vp_verified metric in export", "INCONCLUSIVE")
+        # a run is a PASS only if the p95 is under the limit AND no threshold
+        # k6 marked as crossed (e.g. checks rate) and the check rate is >= 0.99
+        # for vp-verify, so quick refusals cannot produce a PASS
+        breached = k6_breached_thresholds(doc)
+        checks_rate = k6_checks_rate(doc)
+        ok = p95 < limit and not breached
+        verified_passes = None
+        if stem == "k6-vp-verify":
+            # checks rate and vp_verified rate (share of iterations that
+            # actually posted a VP and got it verified) must both be >= 0.99:
+            # a run that never posts a VP must not PASS
+            if checks_rate is not None and checks_rate < 0.99:
+                ok = False
+            verified_rate = k6_metric_rate(doc, "vp_verified")
+            verified_passes = k6_metric_passes(doc, "vp_verified")
+            if verified_rate is not None and verified_rate < 0.99:
+                ok = False
+        verdict = "PASS" if ok else "FAIL"
+        measured = f"p95 {p95:.0f} ms"
+        if stem == "k6-vp-verify":
+            # verif/s counts verified iterations, not raw iterations
+            rate = k6_iterations_rate(doc)
+            iters = metrics.get("iterations") or {}
+            count = iters.get("count", (iters.get("values") or {}).get("count", 0))
+            if rate and count and verified_passes is not None:
+                measured += f", {verified_passes / (count / rate):.0f} verif/s"
+        return (label, threshold, measured, verdict)
 
     if stem == "kafka-throughput":
         rate = doc.get("achieved_msg_per_sec", 0)
