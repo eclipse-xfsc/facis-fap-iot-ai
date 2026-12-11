@@ -6,16 +6,24 @@ with what result. It informs the choice of wallet for demonstrations and
 requirement FR-IAM-007 (onboarding to PCM Cloud, with wallet sync to the
 smartphone wallet for role credentials).
 
-**Status (2026-12-04):**
+**Status (2026-12-11):**
 
 - A third-party **web wallet, walt.id 1.3.0**, receives the role credential and
   logs in, on a local W-Stack built from this repository's `main`. It does so
   **only because the local test issuer corrects what the W-Stack release
   sends** (see [What the result depends on](#what-the-result-depends-on)).
-- **PCM Cloud was not tested**: its next release is still being built upstream
-  (see [PCM Cloud](#pcm-cloud)).
-- **FR-IAM-007 is not demonstrated**: it needs PCM Cloud and its smartphone
-  wallet (see [Smartphone](#smartphone-fr-iam-007)).
+- **PCM Cloud** (merged into `deployment`'s `main` on 2026-12-07, no release tag
+  yet) receives the role credential and logs in through the guard, on a public
+  test host, **with three workarounds on the cluster** and an issuer that sends
+  selective disclosures (see [PCM Cloud](#pcm-cloud)).
+- A **native phone wallet, Paradym on an iPhone**, receives the role
+  credential and logs in through the guard on the same test host, with no
+  change (see [Smartphone](#smartphone-fr-iam-007)).
+- The **XFSC PCM mobile app** (`eclipse-xfsc/mobile-wallet`) can't receive the
+  role credential: its wallet library doesn't support `dc+sd-jwt` (see
+  [XFSC PCM mobile app](#xfsc-pcm-mobile-app-2026-12-10)).
+- **FR-IAM-007 is not demonstrated**: no tested phone wallet syncs with PCM
+  Cloud (see [Smartphone](#smartphone-fr-iam-007)).
 
 ## Question and scope
 
@@ -43,13 +51,15 @@ guard's login asks for `org_did` and `roles` only.
 | Test wallet (`services/guard/local/test-wallet.js`) | Script, this repository | **Pass** | **Pass** | `main` | Guard level-2 check: 14 passed, 0 failed, 3 skipped (2026-12-03 and 2026-12-04) |
 | **walt.id 1.3.0** (Wallet API2 and its web wallet) | Third-party web wallet | **Pass** | **Pass** | `main`, with the test issuer's corrections | [Run on `main`](#run-on-main-2026-12-03) |
 | walt.id (1.2.1, then 1.3.0) | Third-party web wallet | **Fail** | **Fail** | The pinned W-Stack release without corrections | [Without the corrections](#without-the-corrections) |
-| PCM Cloud | XFSC web wallet | Not tested | Not tested | — | Not released; [PCM Cloud](#pcm-cloud) |
-| Any smartphone wallet | Mobile | Not covered | Not covered | — | [Smartphone](#smartphone-fr-iam-007) |
+| PCM Cloud (account service 1.0.19-alpha, web UI 1.0.31-alpha) | XFSC web wallet | **Pass** | **Pass** | `deployment` `main` at `c196d05` on a public test host, with three workarounds and an issuer that sends disclosures | [PCM Cloud](#pcm-cloud) |
+| PCM Cloud, with the W-Stack's demo issuing plugin and its developer credential | XFSC web wallet | **Pass** | **Fail** from the web UI (pass through its API) | Same | [PCM Cloud](#pcm-cloud), finding 3 |
+| Paradym (iOS, version not recorded) | Third-party phone wallet | **Pass** | **Pass** | Same test host, no change | [Smartphone](#smartphone-fr-iam-007) |
+| XFSC PCM mobile app (`main`, app 1.0.1; branch `oid4vc`, app 2.0.1) | XFSC phone wallet | **Fail** | Not reached | Same test host | [XFSC PCM mobile app](#xfsc-pcm-mobile-app-2026-12-10) |
 
-The test issuer's corrections are local-test workarounds, not something a
-deployment can rely on.
+The test issuer's corrections and the test host's workarounds are test
+measures, not something a deployment can rely on.
 
-## Setup
+## Setup (walt.id run)
 
 | Component | Version | Source |
 |---|---|---|
@@ -163,7 +173,11 @@ PCM Cloud) is expected to address these issues; no version or date is known.
 That branch still pins the same verifier (1.3.17-alpha) and a demo plugin
 without #21's change (2.4.4). Until a release fixes them, a deployment of the
 pinned release works with a strict wallet only with equivalent corrections in
-front of it.
+front of it. The branch was merged into `deployment`'s `main` on 2026-12-07
+(`c196d05`), where the issuer routes and the request object's media type were
+still open. `main` added the issuer routes on 2026-12-11 (`9867a07`), not run
+yet; the media type is still open (see [PCM Cloud](#pcm-cloud), findings 1
+and 2).
 
 Also seen on the W-Stack, not caused by the wallet: the well-known service
 (1.5.2, the newest) can't read an issuer that has no stored credential types,
@@ -212,48 +226,154 @@ Reported as
 
 ## PCM Cloud
 
-PCM Cloud is the XFSC personal wallet. It was not tested, for two reasons:
+PCM Cloud is the XFSC personal wallet. Its wallet back end is the W-Stack
+itself: PCM Cloud's routes send credentials to the W-Stack's storage service,
+offers to its credential retrieval service and presentations to the credential
+verification service's holder side, which handles DCQL. The account service
+only keeps accounts, settings and history.
 
-- **It is not released.** The pinned `deployment` commit (`55e28aa`) has no
-  PCM Cloud ApplicationSet, and its account service image is a 2024 build. The
-  next release is being built on `deployment`'s `pcm-cloud` branch (head
-  `2b8ac8f`, 2026-12-02): account service `1.0.8-alpha` (2026-12-01), web UI
-  `1.0.21-alpha`, configuration service `1.0.4`, its own Keycloak.
-- **Its wallet back end is the W-Stack itself.** On that branch, PCM Cloud's
-  routes send credentials to the W-Stack's storage service, offers to its
-  credential retrieval service and presentations to the credential
-  verification service's holder side, which handles DCQL. The account
-  service only keeps accounts, settings and history, so it does not need to
-  handle DCQL itself. Whether PCM Cloud interoperates depends on the W-Stack's
-  holder services, which this run did not exercise.
+The pinned `deployment` commit (`55e28aa`) has no PCM Cloud ApplicationSet.
+PCM Cloud was merged into `deployment`'s `main` on 2026-12-07 (`c196d05`, no
+release tag yet) and run from there on 2026-12-08 and 2026-12-09.
 
-**Next:** run the same two flows with PCM Cloud once its release is out, as a
-new row of the result table.
+### Setup (2026-12-08)
+
+| Component | Version |
+|---|---|
+| OCM W-Stack and PCM Cloud | `eclipse-xfsc/deployment` `main` at `c196d05` (2026-12-07, merge of the `pcm-cloud` branch), with its own bootstrap steps; observability left out |
+| W-Stack services | credential verification 1.4.0, credential retrieval 1.2.0, storage 1.4.0, issuance 1.9.2, pre-authorization bridge 2.5.7, demo issuing plugin (dummy content signer) 2.4.3, well-known 1.5.2, status list 1.5.0, signer 2.3.9 |
+| PCM Cloud | account service 1.0.19-alpha, web UI 1.0.31-alpha |
+| Test host | A single-node kind cluster with public host names and publicly trusted certificates; W-Stack tenant `facis` and PCM Cloud tenant `demo-tenant` |
+
+The runs drove the wallet through its API and its web UI.
+
+### PCM Cloud result
+
+- **Receive works.** The demo plugin's own credential type (its developer
+  credential, not the platform's role credential) is stored as `dc+sd-jwt`,
+  ES256, bound to the holder's key, with a status list entry.
+- **Present works through the wallet's API**, with the verifier reporting
+  `presentation-received`, but only with three workarounds on the cluster:
+  the tenant's issuer routes fixed (finding 1), the request object's media
+  type relabelled at the gateway (finding 2), and a verifier profile created
+  by hand (finding 4).
+- **Presenting from the web UI fails** with the demo plugin's credentials
+  (finding 3).
+- **Ownership holds:** a second user gets 404 on another user's
+  presentation request (list, open, approve), also with forged identity
+  headers, which the gateway overwrites; without a token the answer is 401.
+- **With an issuer that sends disclosures** (2026-12-09): a version of the
+  local test issuer that passes a disclosure frame to the signer
+  (`disclosureFrame`, one line, on the test host only, not in this
+  repository) issues the role credential with its five claims selectively
+  disclosable. The web UI then presents it, and the verifier receives only
+  the claims the query asks for.
+- **Login through the guard** (2026-12-09): with the guard deployed on the test
+  host from this repository's chart, and the AI Insight UI's build served on its
+  own (on its mock data; the login is real), a person presents that credential
+  from the PCM Cloud web wallet and logs in to the AI Insight UI. Checked
+  headless (access token from the guard, audience `facis-ai-insight`, roles
+  `["data_analyst"]`) and in a browser. On the test host the guard's query also
+  asks for `name`, so the UI can show who logged in; this repository's
+  `verifier-profile.sh` asks for `org_did` and `roles` only. The role policy
+  refused a Data engineer credential for the AI Insight UI, as intended.
+
+### PCM Cloud findings
+
+1. **Issuer routes.** At `c196d05`, the tenant values the bootstrap installs
+   replace the chart's issuer route list and leave out `/api/nonce`,
+   `/.well-known/oauth-authorization-server` and `/api/schema` (the credential's
+   `vct` URL answers 404). In both lists the credential route is rewritten to a
+   path the issuance service doesn't serve, and `/api/status` is an exact match,
+   so the credential's own status URL answers 404. Same gap as deployment#18.
+   `deployment`'s `main` added these routes on 2026-12-11 (`9867a07`), covering
+   the workaround's routes and adding `/api/schema`; not run yet.
+2. **Request object media type.** The verifier serves the request object as
+   `application/jwt`; PCM Cloud's holder side, like strict wallets, requires
+   `application/oauth-authz-req+jwt` (RFC 9101, OpenID4VP 1.0). It was fixed
+   in credential-verification-service#13, which was closed unmerged on
+   2026-12-03 (see [What the result depends on](#what-the-result-depends-on));
+   not in 1.4.0.
+3. **The web UI can't present the demo plugin's SD-JWTs.** The demo plugin never
+   sends a disclosure frame, so its SD-JWTs carry every claim in plain (0
+   disclosures). The web UI always sends the requested claims as disclosures
+   (and refuses to send an empty list), and the SD-JWT service refuses a
+   presentation frame for a credential that has no disclosures. A failed share
+   also leaves the request no longer pending, so it can't be retried. With
+   disclosures (2026-12-09) the same UI payload works, so the cause is the
+   issuer. Same root as [finding 1](#findings) of the walt.id run.
+4. **No verifier profile.** Nothing in the deployment creates one, and the
+   verifier has no fallback. The deployment also doesn't set the profile
+   admin authentication the verifier's documentation asks for.
+5. **Demo plugin restart.** The demo plugin crashed once during the run and
+   lost its in-memory tenant registry until the next registration job.
+
+**Next:** re-run on `deployment`'s `main` without the route workaround
+(finding 1), and without the other two workarounds once a release covers
+findings 2 and 4.
+
+## XFSC PCM mobile app (2026-12-10)
+
+The XFSC PCM mobile app (`eclipse-xfsc/mobile-wallet`) was tried on an iPhone
+against the same test host. There is no ready-made build, so both branches
+were built locally; each needed small fixes to run on iOS 27. The app
+versions are the ones its settings screen shows (version and build).
+
+| Branch | App version | Result |
+|---|---|---|
+| `main` (last change 2025-10-12) | 1.0.1 | The scan opens the offer, but Accept always fails ("credential could not be received"): a defect in the app's accept code. No OpenID4VP |
+| `oid4vc` (last change 2025-10-21) | 2.0.1 | The accept code is fixed and OpenID4VP is added. After a navigation defect was patched locally, the offer screen fails and shows the untranslated message key `CredentialOffer.CredentialNotAvailable` |
+
+The cause on `oid4vc` is the wallet library the app uses, Credo 0.5.17: run
+on a Mac against the same issuer, its offer resolution refuses the offer with
+"Unsupported credential format dc+sd-jwt". It only knows the older name
+`vc+sd-jwt`, and the W-Stack follows OpenID4VCI 1.0 with `dc+sd-jwt`.
+
+Neither branch has PCM Cloud sync code.
+
+The options are to wait for an app release that supports `dc+sd-jwt`, or to
+offer `vc+sd-jwt` variants of the role credential for this wallet, which
+would deviate from OpenID4VCI 1.0.
 
 ## Smartphone (FR-IAM-007)
 
-**Not covered.** FR-IAM-007 asks for onboarding to PCM Cloud with wallet sync
-to the smartphone wallet for role credentials, so only PCM Cloud and its
-smartphone wallet can demonstrate it.
+**Not demonstrated.** FR-IAM-007 asks for onboarding to PCM Cloud with wallet
+sync to the smartphone wallet for role credentials, so only PCM Cloud and a
+phone wallet linked to it can demonstrate it. Neither phone wallet tested
+here is linked to PCM Cloud.
 
-A phone wallet of another vendor would still answer a narrower question:
-whether the W-Stack works with a mobile wallet at all. It needs every endpoint
-on the tenant's host over the internet with a publicly trusted certificate:
-the issuer metadata, token, nonce and credential endpoints, the tenant's
-`did:web` document, the status lists, and the verifier's request and response
-URIs. The local W-Stack has a private address and a local CA, and the
-tenant's DID is built from its host name, so that test needs a public host
-name first.
+A phone wallet of another vendor answers a narrower question: whether the
+W-Stack works with a mobile wallet at all. It needs every endpoint on the
+tenant's host over the internet with a publicly trusted certificate: the
+issuer metadata, token, nonce and credential endpoints, the tenant's `did:web`
+document, the status lists, and the verifier's request and response URIs. The
+local W-Stack has a private address and a local CA, so this ran on the public
+test host of the [PCM Cloud](#pcm-cloud) run.
 
-**Next:** with PCM Cloud's release, on an environment with a public domain.
+### Paradym (2026-12-09)
+
+The Paradym wallet (Animo Solutions, App Store; version not recorded) on an
+iPhone, against the same test host, with nothing changed on either side.
+Cross-device: QR codes on a laptop, scanned with the phone.
+
+| Flow | Result |
+|---|---|
+| Receive | An Administrator role credential from the test issuer's offer page: offer created 16:37:57 UTC, issued 16:38:11 UTC, bound to the wallet's own key |
+| Present (login) | The guard's login QR code scanned and shared: `guard.login.started` 16:39:06 UTC, `guard.login.accepted` 16:39:57 UTC for `facis-ai-insight-ui`; logged in to the AI Insight UI |
+
+Both passed first time. The XFSC PCM mobile app could not receive the
+credential (see [XFSC PCM mobile app](#xfsc-pcm-mobile-app-2026-12-10)).
+
+**Next:** a phone wallet with PCM Cloud sync, once one is available.
 
 ## Recommendation
 
-- Use **walt.id 1.3.0** as the conformant web wallet for the credential flow
-  demonstrations, against a W-Stack with the corrections above, until a W-Stack
-  release includes the fixes and PCM Cloud is released.
-- **Re-run this test** on that release, with PCM Cloud and its smartphone
-  wallet.
+- For web wallet demonstrations, **PCM Cloud** (the XFSC wallet) and
+  **walt.id 1.3.0** both work, each only with the corrections and workarounds
+  above, until a W-Stack release includes the fixes.
+- For a phone, **Paradym** works with no change.
+- **Re-run this test** on that release, and with a phone wallet that syncs
+  with PCM Cloud once one exists.
 - FR-IAM-007 stays not demonstrated until that run.
 
 ## Change log
@@ -265,3 +385,5 @@ name first.
 - **2026-12-08:** review: the verifier row says who chooses the images; links
   to the upstream reports of the well-known and status list findings; dated
   against the merges of PR #31 and PR #35.
+- **2026-12-11:** PCM Cloud run (2026-12-08 and 2026-12-09), Paradym on an
+  iPhone (2026-12-09) and the XFSC PCM mobile app (2026-12-10) added.
