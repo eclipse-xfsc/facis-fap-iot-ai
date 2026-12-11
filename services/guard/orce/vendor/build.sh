@@ -12,6 +12,8 @@ work="$(mktemp -d)"; trap 'rm -rf "${work}"' EXIT
 cp "${here}/package.json" "${here}/package-lock.json" "${here}/qrcode-entry.js" "${work}/"
 (cd "${work}" && npm ci --no-audit --no-fund --silent)
 {
+    # the bundle is MIT (qrcode, dijkstrajs), not Apache-2.0: tag it MIT
+    echo "// SPDX-License-Identifier: MIT"
     echo "/* Built by services/guard/orce/vendor/build.sh, do not edit."
     echo "qrcode $(node -p "require('${work}/node_modules/qrcode/package.json').version"):"
     cat "${work}/node_modules/qrcode/license"
@@ -20,8 +22,6 @@ cp "${here}/package.json" "${here}/package-lock.json" "${here}/qrcode-entry.js" 
     echo "*/"
     (cd "${work}" && npx esbuild qrcode-entry.js --bundle --platform=node --format=cjs --log-level=error)
 } > "${work}/qrcode.js"
-# the bundle is MIT (qrcode, dijkstrajs), not Apache-2.0: tag it MIT
-sed -i '1i // SPDX-License-Identifier: MIT' "${work}/qrcode.js"
 if [ "${1:-}" = --check ]; then
     cmp -s "${work}/qrcode.js" "${out}" || { echo "${out} is not what build.sh builds: run it and commit the result" >&2; exit 1; }
     echo "the bundled QR code library matches package-lock.json"

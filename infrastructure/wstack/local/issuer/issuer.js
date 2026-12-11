@@ -183,6 +183,7 @@ async function offer(id, claims) {
     return { id: entry.offerId, offer: link, qr: await qrcode.toString(link, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 }) };
 }
 async function issue(req) {
+<<<<<<< HEAD
     // taken out before signing: one redemption per offer, and a failure is final
     const p = offers.take(req.Code);
     if (!p) throw new Error('no offer with this code (used, expired, or the issuer restarted)');
@@ -208,6 +209,18 @@ async function issue(req) {
         offers.failed(p, 'the signer reply was cut off: ' + e.message);
         throw e;
     }
+=======
+    const p = pending.get(req.Code);
+    if (!p) throw new Error('no offer with this code (the issuer restarted?)');
+    const r = await fetch(SIGNER, { method: 'POST', signal: AbortSignal.timeout(20000),
+        headers: { 'content-type': 'application/json', 'x-origin': ORIGIN + '/api/status', 'x-tenantid': req.tenant_id, 'x-groupid': req.group_id || GROUP },
+        body: JSON.stringify({
+            '@context': ['https://www.w3.org/2018/credentials/v1', 'https://w3id.org/security/suites/jws-2020/v1'],
+            type: ['VerifiableCredential', TYPES[p.id].vct], issuer: 'did:web:' + new URL(ORIGIN).hostname, issuanceDate: new Date().toISOString(),
+            format: 'dc+sd-jwt', credentialSubject: Object.assign({}, TYPES[p.id].vct === 'FapIotAiRoleCredential' ? filterRoleClaims(p.claims) : p.claims, { vct: vctOf(p.id) }), holder: req.Holder || undefined,
+            namespace: req.Namespace, group: req.Group, key: req.SignerKey, status: true, statuslisttype: 'application/statuslist+jwt', nonce: req.Code }) });
+    const text = await r.text();
+>>>>>>> 2a3cb1b (qa: address second review of PR 46)
     if (!r.ok) {
         offers.failed(p, 'the signer answered HTTP ' + r.status);
         throw new Error('signer: HTTP ' + r.status + ' ' + text.slice(0, 200));

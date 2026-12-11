@@ -167,12 +167,19 @@ jobs:
           fetch-depth: 0
 
       # pinned MIT-licensed gitleaks CLI (the gitleaks-action needs a commercial
-      # licence for org repos); scans only this branch's commits, not the full history
-      - name: "Secret scan of the commits in this PR (TC-SVC-001)"
+      # licence for org repos); scans the new commits only, not the full history:
+      # the PR's range on pull requests, the pushed commit(s) on main
+      - name: "Secret scan of the new commits (TC-SVC-001)"
         run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="origin/main..HEAD"
+          else
+            range="${{ github.event.before }}..${{ github.sha }}"
+            [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ] || range="-1"
+          fi
           docker run --rm -v "${GITHUB_WORKSPACE}:/src" -w /src \
             zricethezav/gitleaks:v8.24.3 detect --source=. --no-banner --redact \
-            --log-opts="origin/main..HEAD"
+            --log-opts="${range}"
 
   license-check:
     runs-on: ubuntu-latest
