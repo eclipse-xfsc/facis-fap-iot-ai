@@ -54,3 +54,20 @@ test('filterRoleClaims drops personal data beyond the allowlist from an issued c
     assert.equal(filtered.birthdate, undefined);
     assert.equal(filtered.nationalId, undefined);
 });
+
+// structural: issue() itself must build the role credential subject through
+// filterRoleClaims (and must not mutate the stored offer entry), otherwise the
+// filter above is dead code. Reverting issue() to copy p.claims verbatim fails
+// this test.
+const issueMatch = issuerSrc.match(/async function issue\(req\) \{([\s\S]*?)\n\}/);
+assert.ok(issueMatch, 'issuer.js must define issue()');
+const issueBody = issueMatch[1];
+
+test('issue() filters role credential subjects through filterRoleClaims', () => {
+    assert.match(issueBody, /filterRoleClaims\(p\.claims\)/);
+});
+
+test('issue() copies the claims instead of mutating the stored offer entry', () => {
+    assert.match(issueBody, /Object\.assign\(\{\}, /);
+    assert.doesNotMatch(issueBody, /Object\.assign\(p\.claims/);
+});
