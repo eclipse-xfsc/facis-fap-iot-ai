@@ -228,9 +228,11 @@ kubectl annotate externalsecret facis-ai-insight-secrets -n orce \
 # repeat until the refresh time is later than the annotation and the reason is SecretSynced
 kubectl get externalsecret facis-ai-insight-secrets -n orce \
   -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].reason}{"\n"}'
-# then check the Secret holds the new value
+# then check the Secret holds the new value: the two hashes must match (every project-scoped
+# key starts with sk-pro, so its first characters can't tell the old key from the new one)
 kubectl get secret facis-ai-insight-secrets -n orce \
-  -o jsonpath='{.data.AI_INSIGHT_LLM__API_KEY}' | base64 -d | cut -c1-6
+  -o jsonpath='{.data.AI_INSIGHT_LLM__API_KEY}' | base64 -d | sha256sum
+printf '%s' '<new-key>' | sha256sum
 ```
 
 ---

@@ -71,7 +71,14 @@ The store is limited to the namespaces of the listed entries (enabled or not) an
 `secretStore.namespaces` (default `facis`, where the service charts read from it); no other
 namespace can use it. On the IONOS cluster, add the namespace of every chart that reads from it, the
 guard's for one. On the Stackable cluster no service chart reads from it: set
-`secretStore.namespaces: []`. Bind each OpenBao role to the store keys of its own release only.
+`secretStore.namespaces: []`. Bind the OpenBao role per cluster, to the keys read through that
+cluster's store. On the IONOS cluster, that is the platform keys of `values-icam.example.yaml`
+(`facis/platform/orce-admin`, `kafka-certs`, `ai-insight` and `dsp`, not the lakehouse key) and
+the keys of every service chart that reads from the store (in their `values-icam.example.yaml`:
+`facis/guard/*`, `facis/ai-insight-ui/*`, `facis/dsp-connector/*`,
+`facis/industrial-ingestion/*`, `facis/sftp-ingestion/*`). A key the role can't read stops that
+chart's ExternalSecret, and its Secret is not created. On the Stackable cluster, bind it to
+`facis/platform/lakehouse` only.
 
 Rendering fails with a message when an enabled entry has no `remoteKey`, when a Secret is listed
 twice in one namespace, when no store is named, when the store to create is incomplete, or when a

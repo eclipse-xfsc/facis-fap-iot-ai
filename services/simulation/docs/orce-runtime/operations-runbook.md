@@ -270,8 +270,10 @@ waiting on another team to extract the cert for you:
        | base64 -d | openssl x509 -noout -enddate
    done
    ```
-   The DSP connector's dedicated ORCE reads the copy in `facis`: restart it too in step 4 (its
-   Deployment is the connector release's name followed by `-orce`; `kubectl get deploy -n facis`).
+   The DSP connector's dedicated ORCE reads the copy in `facis`: restart it too in step 4. Its
+   Deployment is the chart's full name followed by `-orce`: the release name when it contains
+   `facis-dsp-connector`, otherwise `<release>-facis-dsp-connector` (`kubectl get deploy -n facis`
+   lists it).
 4. Restart the ORCE pod — a Secret volume update refreshes the file
    on disk within ~60-90s, but the already-running rdkafka producer/
    consumer clients cache their SSL context at creation time and will
@@ -279,6 +281,12 @@ waiting on another team to extract the cert for you:
    ```bash
    kubectl rollout restart deployment/orce -n orce
    kubectl rollout status  deployment/orce -n orce
+   ```
+   Where the DSP connector runs its dedicated ORCE in `facis` (step 3), restart it too:
+   ```bash
+   DSP_ORCE=<chart full name>-orce   # e.g. dsp-facis-dsp-connector-orce for a release named dsp
+   kubectl rollout restart deployment/"$DSP_ORCE" -n facis
+   kubectl rollout status  deployment/"$DSP_ORCE" -n facis
    ```
 5. Verify producers reconnect:
    ```bash
