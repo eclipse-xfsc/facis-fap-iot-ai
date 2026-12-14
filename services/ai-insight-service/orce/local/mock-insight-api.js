@@ -69,6 +69,16 @@ async function opaEval(path, input) {
     if (!r.ok) throw new Error("OPA HTTP " + r.status);
     return (await r.json()).result;
 }
+async function opaGet(path) {
+    const r = await fetch(OPA_URL + "/v1/data/" + path);
+    if (!r.ok) throw new Error("OPA HTTP " + r.status);
+    return (await r.json()).result;
+}
+async function opaDelete(path) {
+    const r = await fetch(OPA_URL + "/v1/data/" + path, { method: "DELETE" });
+    if (!r.ok && r.status !== 404) throw new Error("OPA HTTP " + r.status);
+    return r.status;
+}
 
 const eventLog = []; // ring buffer of decision events, shown in the /demo panel
 function log(event, fields) {
@@ -514,6 +524,61 @@ const server = http.createServer(async (req, res) => {
             } catch (e) {
                 return send(res, 502, { detail: "row predicate not applicable locally: " + String(e.message || e) });
             }
+        }
+        // --- DSP contract path (same policy as the demo panel: facis.contract) ---
+        // The three endpoints below let the UI show the data a caller may see
+        // THROUGH a DSP contract (date window + columns of the agreement), and
+        // revoke it. All Bearer-verified; the provider-side check (the caller's
+        // org must be the contract's assignee) mirrors the panel's providerDecision.
+        if (req.method === "GET" && path === "/demo/contracts") {
+            const auth = await verify(req);
+            if (auth.error) return send(res, auth.error.status, { detail: auth.error.detail }, { "www-authenticate": "Bearer" });
+            const contracts = (await opaGet("facis/vocabulary/contracts")) || {};
+            return send(res, 200, { contracts });
+        }
+        if (req.method === "POST" && path === "/demo/contract-data") {
+            const auth = await verify(req);
+            if (auth.error) return send(res, auth.error.status, { detail: auth.error.detail }, { "www-authenticate": "Bearer" });
+            const b = await readBody(req);
+            const contractType = String(b.contractType || "");
+            if (!contractType) return send(res, 422, { detail: "contractType is required" });
+            const asset = NET_GRID_ASSETS[String(b.assetId || "dataset:facis:net-grid-hourly")];
+            if (!asset) return send(res, 404, { detail: "unknown assetId (mocked assets: " + Object.keys(NET_GRID_ASSETS).join(", ") + ")" });
+            const allCols = Object.keys(NET_GRID_ROWS[0] || {});
+            let d;
+            try {
+                d = await opaEval("facis/contract/enforce", {
+                    contract_type: contractType, roles: auth.identity.roles,
+                    org_did: auth.identity.org_did || "", columns: allCols,
+                });
+            } catch (e) {
+                log("ai_insight.opa_decision", { correlationId, query: "facis/contract/enforce", result: "denied", reason: String(e.message || e), policyVersion: POLICY_VERSION, sub: auth.identity.sub });
+                return send(res, 503, { detail: "policy engine unavailable (fail closed)" });
+            }
+            const contracts = (await opaGet("facis/vocabulary/contracts")) || {};
+            const c = contracts[contractType] || null;
+            if (d.allow && c && c.assignee && auth.identity.org_did !== c.assignee) {
+                d = { allow: false, reason: "no valid agreement with " + (auth.identity.org_did || "(no org)") + " (contract assignee is " + c.assignee + ")", predicate: "", columns: [] };
+            }
+            log("demo.contract.data", { correlationId, contractType, roles: auth.identity.roles, org_did: auth.identity.org_did, allow: d.allow, reason: d.reason, predicate: d.predicate || "", columns: d.columns, policyVersion: POLICY_VERSION, sub: auth.identity.sub });
+            if (!d.allow) return send(res, 403, { decision: d });
+            try {
+                const filtered = applyRowPredicate(NET_GRID_ROWS, d.predicate || "");
+                const rows = projectColumns(filtered, d.columns || []);
+                return send(res, 200, { decision: d, contract: c, columns: d.columns || [], rowCount: rows.length, rows });
+            } catch (e) {
+                return send(res, 502, { detail: "row predicate not applicable locally: " + String(e.message || e) });
+            }
+        }
+        if (req.method === "DELETE" && path === "/demo/contract") {
+            const auth = await verify(req);
+            if (auth.error) return send(res, auth.error.status, { detail: auth.error.detail }, { "www-authenticate": "Bearer" });
+            const b = await readBody(req);
+            const contractType = String(b.contractType || "");
+            if (!contractType) return send(res, 422, { detail: "contractType is required" });
+            await opaDelete("facis/vocabulary/contracts/" + encodeURIComponent(contractType));
+            log("demo.contract.revoke", { correlationId, contractType, sub: auth.identity.sub });
+            return send(res, 200, { status: "revoked", contractType });
         }
         if (req.method === "GET" && path === "/api/v1/insights/latest") {
             const auth = await verify(req);
