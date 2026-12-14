@@ -18,8 +18,8 @@
 # Needs: bash, git, helm (v3.8+ or v4), skopeo, python3 with PyYAML. Runs on Linux and macOS.
 # Exits non-zero, without writing the lock, if any chart fails to build or render.
 # Check the result: infrastructure/wstack/check-baseline.py (see the README next to this script).
-# SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
+# SPDX-License-Identifier: Apache-2.0
 
 REPO=https://github.com/eclipse-xfsc/deployment.git
 REF=main
@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
     --lock) LOCK=$2; shift 2 ;;
     --apply) APPLY=true; shift ;;
     --target) TARGET=${2%/}; shift 2 ;;
-    -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
+    -h|--help) awk 'NR > 1 && /^#/ { if ($0 !~ /SPDX-License-Identifier/) { sub(/^# ?/, ""); print } next } NR > 1 { exit }' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
