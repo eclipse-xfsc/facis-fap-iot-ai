@@ -70,10 +70,11 @@ raw JSON collapsed under "raw JSON" (`DEMO_TERMS` in `demo-contract-panel.js`):
 
 Click **Create contract**: the description line now names the created agreement
 (a `urn:facis:contract:net-grid-hourly:demo-...` type) and the contract is written
-into the OPA store. Under the buttons, the block lists the **active contracts**
-read from the OPA store (`GET /demo/contracts`), each with a one-line
-description and a per-contract **revoke** button; the last demo contract is
-selected automatically, so a page reload does not lose the current contract.
+into the OPA store. Block 2 lists the **active contracts** read from the OPA store
+(`GET /demo/contracts`), each with a one-line description and a per-contract
+**revoke** button; clicking a contract selects it as the current one (marked
+`*`), and the last demo contract is selected automatically on load, so a page
+reload does not lose it.
 
 Then the three test buttons each run one user against `facis.contract/enforce`
 and write to the single output under them, with OK / UNEXPECTED:
@@ -92,10 +93,10 @@ enforced as an intersection with the role allow-list: a contract never widens
 what the role may see (see `contract_test.rego`,
 `test_enforce_contract_columns_never_widen_role_policy`).
 
-### Block 2 - revoke the contract, then verify access is gone
+### Block 2 - active contracts, revoke one, then verify access is gone
 
-Click **Revoke current contract** (or the per-contract **revoke** button in the
-list): the agreement is removed from the policy store (the local equivalent of
+The list shows every contract in the policy store. Click **Revoke current
+contract** (the one marked `*`) or a per-contract **revoke** button: the agreement is removed from the policy store (the local equivalent of
 `POST /dsp/negotiations/{id}/terminate` on the provider side). The two test
 buttons then write to the single output under them:
 
