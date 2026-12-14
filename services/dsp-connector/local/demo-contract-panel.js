@@ -256,12 +256,18 @@ const PANEL = `<html lang="en"><head><meta charset="utf-8"><title>DSP contract d
 <section class="card">
 <h2>2 · Active contracts — test access, then revoke one</h2>
 <div id="contracts"><span class="hint">loading...</span></div>
-<h3>Test access (single output) — with an active contract the Energy Coop analyst is allowed, without one everything is denied</h3>
-<button onclick="testUser(0)">Energy Coop user · data_analyst (expect allow with a contract)</button>
+<h3>Test access (single output)</h3>
+<div id="testsWith">
+<span class="hint">an active demo contract exists: the Energy Coop analyst must be allowed</span><br>
+<button onclick="testUser(0)">Energy Coop user · data_analyst (expect allow)</button>
 <button onclick="testUser(1)">Energy Coop user · operator (expect deny: role not in contract)</button>
 <button onclick="testUser(2)">Mobility Lab user · data_analyst (expect deny: no contract City-Mobility Lab)</button>
-<button onclick="testAfterRevoke('check')">Policy check as Energy Coop analyst (expect deny after revoke)</button>
-<button onclick="testAfterRevoke('data')">Data preview as Energy Coop analyst (expect deny after revoke)</button>
+</div>
+<div id="testsWithout" style="display:none">
+<span class="hint">no active demo contract: everything must be denied</span><br>
+<button onclick="testAfterRevoke('check')">Policy check as Energy Coop analyst (expect deny)</button>
+<button onclick="testAfterRevoke('data')">Data preview as Energy Coop analyst (expect deny)</button>
+</div>
 <pre id="out2">-</pre>
 </section>
 </div>
@@ -322,6 +328,14 @@ async function loadContracts() {
   var r = await req('/demo/contracts');
   contractsCache = (r.body && r.body.contracts) || {};
   renderContracts();
+  updateTestButtons();
+}
+// show only the test buttons that match the current state: with an active
+// demo contract the analyst must be allowed, without one everything is denied
+function updateTestButtons() {
+  var has = !!currentContract();
+  document.getElementById('testsWith').style.display = has ? '' : 'none';
+  document.getElementById('testsWithout').style.display = has ? 'none' : '';
 }
 // the contract the test buttons run against: the most recent demo contract
 function currentContract() {
