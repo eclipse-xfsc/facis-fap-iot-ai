@@ -2,7 +2,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createOffers, statusOf, apiToken, bearerOk } = require('./offers.js');
+const { createOffers, statusOf, isSdJwt, apiToken, bearerOk } = require('./offers.js');
 
 const TOKEN = 'a'.repeat(40);
 const clock = (t = 1000000) => { const c = () => c.t; c.t = t; return c; };
@@ -87,8 +87,20 @@ test('an offer never redeemed is kept until an hour after it expired', () => {
     const now = clock();
     const o = createOffers({ now, ttl: 1000, keep: 5000 });
     const e = o.add('c', 'X', {});
-    now.t += 5999;
+    now.t += 999;
     assert.equal(o.find(e.offerId).state, 'offered');
     now.t += 1;
+    assert.equal(o.find(e.offerId).state, 'expired');
+    assert.equal(o.find(e.offerId).ended, 1001000);
+    now.t += 4999;
+    assert.equal(o.find(e.offerId).state, 'expired');
+    now.t += 1;
     assert.equal(o.find(e.offerId), null);
+});
+
+test('isSdJwt: an issuer-signed JWT and its disclosures, not an empty or cut-off reply', () => {
+    assert.equal(isSdJwt(sdjwt({ vct: 'x' })), true);
+    for (const s of ['', 'e30', 'e30.e30', 'e30.e30.sig', '{"error":"x"}', undefined]) {
+        assert.equal(isSdJwt(s), false, JSON.stringify(s));
+    }
 });

@@ -32,7 +32,7 @@ const net = require('net');
 const crypto = require('crypto');
 const fs = require('fs');
 const qrcode = require('./qrcode.js');
-const { createOffers, statusOf, apiToken, bearerOk: bearerMatches } = require('./offers.js');
+const { createOffers, statusOf, isSdJwt, apiToken, bearerOk: bearerMatches } = require('./offers.js');
 
 const PORT = Number(process.env.PORT || 8080);
 const TENANT = process.env.TENANT || 'connector';
@@ -199,12 +199,24 @@ async function issue(req) {
         offers.failed(p, 'the signer did not answer: ' + e.message);
         throw e;
     }
-    const text = await r.text().catch(() => '');
+    let text;
+    try {
+        text = await r.text();
+    } catch (e) {
+        // a reply cut off mid-body (connection dropped, or the timeout firing during
+        // the read) is a failure, even after a 200
+        offers.failed(p, 'the signer reply was cut off: ' + e.message);
+        throw e;
+    }
     if (!r.ok) {
         offers.failed(p, 'the signer answered HTTP ' + r.status);
         throw new Error('signer: HTTP ' + r.status + ' ' + text.slice(0, 200));
     }
     const credential = text.replace(/"/g, '').trim();
+    if (!isSdJwt(credential)) {
+        offers.failed(p, 'the signer answered 200 without an SD-JWT VC');
+        throw new Error('signer: no SD-JWT VC in the reply');
+    }
     offers.issued(p, { holder: holderOf(req.Holder), status: statusOf(credential) });
     console.log('issued: ' + TYPES[p.id].title);
     return credential;

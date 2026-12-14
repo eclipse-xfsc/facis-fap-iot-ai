@@ -77,6 +77,7 @@ function render(offers) {
             steps.append(step('Bound to the wallet key ' + (o.holder || '(unknown)')));
             for (const [k, v] of Object.entries(o.claims)) steps.append(step(k + ': ' + (Array.isArray(v) ? v.join(', ') : v)));
         } else if (o.state === 'failed') steps.append(step(time(o.ended) + '  Issuing failed: ' + o.error, 'failed'));
+        else if (o.state === 'expired') steps.append(step(time(o.ended) + '  Expired: no wallet redeemed it', 'failed'));
         else steps.append(step('Waiting for a wallet'));
         li.append(b, steps);
         return li;

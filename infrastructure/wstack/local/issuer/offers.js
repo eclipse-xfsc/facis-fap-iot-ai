@@ -8,8 +8,9 @@
 //     called, so two wallets with the same code can't both get a credential, and
 //     an offer whose signing failed stays failed (a retry gets "no offer").
 //   - its id, for GET /offers/<id>, as long as the code is valid and for an hour
-//     after the offer ended (issued, failed or expired): the caller can follow it
-//     and read the status entry of its credential, however many offers came after.
+//     after the offer ended (issued, failed or expired, as its state says): the
+//     caller can follow it and read the status entry of its credential, however
+//     many offers came after.
 // The page's log only shows the last ones.
 'use strict';
 const crypto = require('crypto');
@@ -28,7 +29,12 @@ function createOffers(opts = {}) {
 
     function prune() {
         const t = now();
-        for (const [code, e] of byCode) if (e.until <= t) byCode.delete(code);
+        for (const [code, e] of byCode) {
+            if (e.until > t) continue;
+            byCode.delete(code);
+            // never redeemed: it ended when it expired
+            if (e.state === 'offered') Object.assign(e, { state: 'expired', ended: e.until });
+        }
         for (const [id, e] of byId) if ((e.ended || e.until) + keep <= t) byId.delete(id);
     }
     return {
@@ -53,7 +59,7 @@ function createOffers(opts = {}) {
         issued(e, fields) { Object.assign(e, fields, { state: 'issued', ended: now() }); delete e.error; },
         failed(e, error) { Object.assign(e, { state: 'failed', ended: now(), error }); },
         find(offerId) { prune(); return byId.get(offerId) || null; },
-        recent() { return recent; },
+        recent() { prune(); return recent; },
     };
 }
 
@@ -69,6 +75,12 @@ function statusOf(sdjwt) {
     } catch (e) {
         return null;
     }
+}
+
+// Whether a signer reply is an SD-JWT VC: an issuer-signed JWT (three base64url
+// parts) followed by '~' and its disclosures. Catches an empty or truncated body.
+function isSdJwt(s) {
+    return typeof s === 'string' && /^[\w-]+\.[\w-]+\.[\w-]+~/.test(s);
 }
 
 // The API token from the environment. No API_TOKEN at all: null, the page issues.
@@ -91,4 +103,4 @@ function bearerOk(token, authorization) {
     return given.length === want.length && crypto.timingSafeEqual(given, want);
 }
 
-module.exports = { createOffers, statusOf, apiToken, bearerOk, OFFER_TTL_MS, KEEP_ENDED_MS };
+module.exports = { createOffers, statusOf, isSdJwt, apiToken, bearerOk, OFFER_TTL_MS, KEEP_ENDED_MS };

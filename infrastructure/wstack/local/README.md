@@ -211,8 +211,9 @@ it never leaves the offers open.
 `GET /offers/<id>` reports, once the wallet has redeemed the offer, the status list entry of the
 credential (`status: {statusListUri, index}`, read from its `status.status_list`), which is what a
 revocation needs. An offer can be redeemed once, within an hour; `GET /offers/<id>` answers until an hour
-after it was issued, failed or expired. A failed issuance is final: the wallet's retry is refused, and a
-new offer is needed.
+after it was issued, failed or expired, and its `state` says which (`offered`, `issued`, `failed` or
+`expired`). A failed issuance is final: the wallet's retry is refused, and a new offer is needed. A
+signer reply that is empty, cut off or not an SD-JWT VC counts as a failure, even with HTTP 200.
 
 The token stays across runs of `deploy.sh` and `up.sh` without the setting: `ISSUER_API_TOKEN_FILE=off`
 removes it and brings the open page back. Put the setting in `settings.env` to keep it explicit.
