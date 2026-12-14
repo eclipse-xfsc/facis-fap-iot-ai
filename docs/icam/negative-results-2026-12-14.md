@@ -7,7 +7,7 @@ integration must refuse. A case passes only when the control the catalogue names
 (fail closed).
 
 **Result:** of 83 live cases, 68 PASS, 10 KNOWN GAP, 4 SKIP and 1 FAIL. No case was refused by an
-unexpected control and none ended in a runner error.
+unexpected control. Three cases first ended in a runner error and were played again (below).
 
 - **FAIL:** TLS 1.2 is accepted on every public host (NFR-ICAM-01 asks for TLS 1.3).
 - **KNOWN GAP:** 10 cases the catalogue already records as open, each with an owner. All 10 are
@@ -18,26 +18,23 @@ unexpected control and none ended in a runner error.
 
 | Item | Value |
 |---|---|
-| Target | the test host: a single-node kind cluster running the OCM W-Stack from `eclipse-xfsc` (signer 2.3.9 with the vault crypto provider plugin 2.0.6, status list service 1.5.0, verifier 1.4.1, SD-JWT service 1.2.14), the guard (ORCE 2.0.12, Hydra v26.2.0, OPA 1.22.0) and the AI Insight UI; Envoy Gateway with Let's Encrypt certificates on the public hosts |
+| Target | the test host: a single-node kind cluster running the OCM W-Stack from `eclipse-xfsc` (signer 2.3.9 with the vault crypto provider plugin 2.0.6, status list service 1.5.0, verifier 1.4.1, SD-JWT service 1.2.14), the guard (ORCE 2.0.12, Hydra v26.2.0, OPA 1.22.0) and the AI Insight UI; Envoy Gateway with Let's Encrypt certificates on the public hosts. The W-Stack tenant's issuer route list was updated at 17:59 UTC, before the runs (`/api/nonce` and `/api/schema` among the routes added) |
 | Added for the run | the DSP connector chart and its own policy engine (OPA serving `infrastructure/opa/bundle`) in a namespace `negative`; the W-Stack network policies (`infrastructure/networkpolicy`) for the network cases only. All of it was removed after the run |
-| Code | `main` at `ea4d0ea` with the suite on branch `icam/negative-suite`, before its first commit (the report's head reads `…-gea4d0ea-dirty`) |
-| Runs | 14 Dec 2026, five runs merged (below), the last one ending at 16:47 UTC |
+| Code | `64716dc` on branch `icam/negative-suite`, committed before the runs (the report's head reads `…-g64716dc`, with no local changes) |
+| Runs | 14 Dec 2026, three runs merged (below), the last one ending at 19:51 UTC |
 
 Host names appear as `<first label>.<target>` and addresses as `<ip>`.
 
-**How the evidence was put together.** A full run of the guard, OAuth, exposure and DSP areas came
-first. It showed a defect in the runner: `kubectl logs --since=<seconds>` now and then left out a
-recent line, so for 11 cases the runner did not see the reason the verifier or the guard had logged.
-Those cases came out OTHER CONTROL. The runner now reads a wider window and cuts it by the
-lines' own timestamps, and every case touched by the defect or by a later fix was played again:
-- the affected guard cases, the W-Stack revocation case, the retired routes and all exposure cases;
-- the remaining guard cases, after a fix to NEG-GUARD-029, whose step now follows the redirects to the end;
-- the network area, with the W-Stack network policies applied for the run;
-- four guard cases after a last fix to the log reading (a read never returns lines an earlier
-  read returned, so one case's event can't pass for the next case's).
+**How the evidence was put together.** One run of the guard, OAuth, exposure and DSP areas came
+first. Three of its cases ended in a runner error: the connection to the guard's admin API
+(NEG-GUARD-025) and to the status list service (NEG-WSTACK-001) was reset mid-request through the
+runner's port-forward, and NEG-GUARD-015 then found the runner locked out, because NEG-GUARD-025
+could not lift the runner's own lockout. Those three cases were played again with the same code.
+The network area came last, with the W-Stack network policies applied for that run only.
 
-In the table each case's row is its last run. The DSP cases other than NEG-DSP-024 come from the
-first run. The later fixes change a DSP verdict only when an answer errors, and no DSP answer errored.
+In the table each case's row is its last run. Every verdict is the same as in a first set of runs
+earlier that day, played from a tree not yet committed; only timings and the revoked credential's
+index differ.
 
 ## Run it again
 
@@ -85,7 +82,7 @@ the reason and the owner)
 | NEG-GUARD-020 Trusted issuer vouching for an organisation it is not trusted for | foreign_issuer | TB2 | guard:login policy | guard:login policy: issuer does not vouch for this organisation | 200 | **PASS** | login policy: issuer does not vouch for this organisation |
 | NEG-GUARD-021 Status list on another origin than the allowed ones | foreign_issuer | TB2 | verifier:getaddrinfo, guard:status list origin not allowed | verifier:getaddrinfo ENOTFOUND status.attacker.example | - | **PASS** | the verifier refused the presentation (getaddrinfo ENOTFOUND status.attacker.example); the login page kept waiting (no rejection recorded) |
 | NEG-GUARD-022 Credential without a status entry | revoked | TB2 | guard:status entry | guard:credential must carry exactly one status entry | 200 | **PASS** | credential must carry exactly one status entry |
-| NEG-GUARD-023 Revoked credential, refused within five minutes of the revocation | revoked | TB2 | guard:revoked | guard:credential revoked or suspended | 200 | **PASS** | credential revoked or suspended; 6 s after the revocation (budget 300 s) |
+| NEG-GUARD-023 Revoked credential, refused within five minutes of the revocation | revoked | TB2 | guard:revoked | guard:credential revoked or suspended | 200 | **PASS** | credential revoked or suspended; 8 s after the revocation (budget 300 s) |
 | NEG-GUARD-025 Five counted refusals lock the address and the holder out | lockout | TB2 | guard:lockout | guard:lockout | 429 | **PASS** | paused after 5 refused logins |
 | NEG-GUARD-026 A forged X-Forwarded-For does not escape the lockout | lockout | TB2 | guard:lockout | guard:lockout | 429 | **PASS** | still paused with a forged X-Forwarded-For |
 | NEG-GUARD-027 Malformed login challenge | malformed | TB2 | guard:malformed challenge | guard:malformed challenge | 400 | **PASS** | refused with a page |
@@ -93,13 +90,13 @@ the reason and the owner)
 | NEG-GUARD-029 The authorization server's redirect after an accepted login followed again | replay | TB2 | hydra | hydra:access_denied | 303 | **PASS** | access_denied: The resource owner or authorization server denied the request. The consent verifier has already been used. (via /guard/consent -> /oauth2/auth) |
 | NEG-GUARD-030 Status of an unknown or malformed attempt id | malformed | TB2 | guard:unknown attempt | guard:unknown attempt | 404 | **PASS** | unknown 404, malformed 400 |
 | NEG-GUARD-031 A client that is not first-party gets no login and no consent | unmet_policy | TB2 | guard:client not allowed | guard:client not allowed | 403 | **PASS** | the login page refused the client |
-| NEG-GUARD-033 Verifier unavailable when the attempt is created | dependency_down | TB2 | guard:error page | guard:error page | 504 | **PASS** | error page 504 after 18 s |
+| NEG-GUARD-033 Verifier unavailable when the attempt is created | dependency_down | TB2 | guard:error page | guard:error page | 504 | **PASS** | error page 504 after 19 s |
 | NEG-GUARD-034 Verifier record unreachable while the wallet presents | dependency_down | TB2 | guard:error | no_answer | - | **KNOWN GAP** | the attempt stayed pending for 150 s (known gap: an unreachable verifier record is answered as pending, so the attempt stays pending until it expires) |
 | NEG-GUARD-035 Status list service unavailable | dependency_down | TB2 | guard:status list unavailable | guard:credential status list unavailable | 200 | **PASS** | credential status list unavailable |
 | NEG-GUARD-036 Policy engine unavailable | dependency_down | TB2 | guard:policy engine unavailable | guard:policy engine unavailable | 200 | **PASS** | policy engine unavailable |
 | NEG-GUARD-038 Purpose not allowed for the application | unmet_policy | TB2 | guard:login policy | accepted | 200 | **KNOWN GAP** | login accepted, authorization code issued (known gap: the login policy input has no purpose, so a credential's purposes are never checked at login) |
 | NEG-GUARD-039 A refused login is not rejected at the authorization server | replay | TB2 | hydra | accepted | 200 | **KNOWN GAP** | the login request is still open at the authorization server (known gap: after a refusal the guard does not reject the login request at the authorization server, which keeps it open until it expires) |
-| NEG-WSTACK-001 The W-Stack's verifier refuses a revoked credential | revoked | TB1 | verifier | accepted | - | **KNOWN GAP** | the verifier accepted the revoked credential (index 57; the guard refused it). The status list sets the bit most significant first; read least significant first it marks index 62 (known gap: the status list service (v1.5.0) sets a revoked entry's bit most significant first, the verifier's crypto provider (v2.3.9) reads least significant first (as the token status list format says): the verifier accepts the revoked credential and refuses another one in the same byte as revoked. The guard and the connector read most significant first (GUARD_ and DSP_STATUS_LIST_BIT_ORDER msb) and refuse it. Upstream: statuslist-service #18 writes least significant first; then both settings must become lsb) |
+| NEG-WSTACK-001 The W-Stack's verifier refuses a revoked credential | revoked | TB1 | verifier | accepted | - | **KNOWN GAP** | the verifier accepted the revoked credential (index 72; the guard refused it). The status list sets the bit most significant first; read least significant first it marks index 79 (known gap: the status list service (v1.5.0) sets a revoked entry's bit most significant first, the verifier's crypto provider (v2.3.9) reads least significant first (as the token status list format says): the verifier accepts the revoked credential and refuses another one in the same byte as revoked. The guard and the connector read most significant first (GUARD_ and DSP_STATUS_LIST_BIT_ORDER msb) and refuse it. Upstream: statuslist-service #18 writes least significant first; then both settings must become lsb) |
 | NEG-OAUTH-001 Authorization request without PKCE | missing_auth | TB2 | hydra:invalid_request | hydra:invalid_request | - | **PASS** | no PKCE: no code after the login (invalid_request) |
 | NEG-OAUTH-002 PKCE with the plain method | malformed | TB2 | hydra:invalid_request | hydra:invalid_request | - | **PASS** | PKCE plain: no code after the login (invalid_request) |
 | NEG-OAUTH-003 Redirect URI that is not registered | malformed | TB2 | hydra:invalid_request | hydra:invalid_request | 302 | **PASS** | invalid_request |
@@ -134,7 +131,7 @@ the reason and the owner)
 | NEG-DSP-008 Issuer outside the trusted issuers | foreign_issuer | TB2 | connector:untrusted_issuer | connector:untrusted_issuer 401 | 401 | **PASS** | a did:jwk issuer: untrusted_issuer |
 | NEG-DSP-009 Issuer signature refused by the crypto provider | foreign_issuer | TB2 | connector:invalid_signature | connector:invalid_signature 401 | 401 | **PASS** | signature changed: invalid_signature |
 | NEG-DSP-010 Negotiation the policy denies | unmet_policy | TB2 | connector:TERMINATED | connector:TERMINATED | 200 | **PASS** | TERMINATED: purpose missing or not in the frozen vocabulary |
-| NEG-DSP-011 Policy engine unavailable at negotiation | dependency_down | TB2 | connector:502 | connector:policy_unreachable 502 | 502 | **PASS** | policy engine unreachable, answered after 124 s: policy_unreachable |
+| NEG-DSP-011 Policy engine unavailable at negotiation | dependency_down | TB2 | connector:502 | connector:policy_unreachable 502 | 502 | **PASS** | policy engine unreachable, answered after 123 s: policy_unreachable |
 | NEG-DSP-012 Transfer actions by a caller who is not the agreement counterparty | unmet_policy | TB2 | connector:403 | - | - | **SKIP** | needs a second participant (a did:web with its own key and credential) on the target; unit tests cover it |
 | NEG-DSP-014 Credential offers accepted only with the admin token, from trusted issuers | missing_auth | TB2 | connector:unauthorized | connector:unauthorized 401 | 401 | **PASS** | no admin token: unauthorized (unauthorized 401); a wrong admin token: unauthorized (unauthorized 401) |
 | NEG-DSP-015 Consumer ingest without the admin token | missing_auth | TB2 | connector:unauthorized | connector:unauthorized 401 | 401 | **PASS** | no admin token: unauthorized (unauthorized 401); a wrong admin token: unauthorized (unauthorized 401) |
