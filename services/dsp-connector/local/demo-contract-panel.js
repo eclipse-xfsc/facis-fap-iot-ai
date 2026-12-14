@@ -279,7 +279,7 @@ const PANEL = `<html lang="en"><head><meta charset="utf-8"><title>DSP contract d
 <script>
 var ALL_COLUMNS = ${JSON.stringify(ALL_COLUMNS)};
 var DEMO_TERMS = ${JSON.stringify(DEMO_TERMS)};
-var lastCreate = '', contractsCache = {};
+var lastCreate = '', lastRevoked = '', contractsCache = {};
 var USERS = [
   { label: 'Energy Coop user · data_analyst', role: 'data_analyst', org: DEMO_TERMS.orgDid, expect: true },
   { label: 'Energy Coop user · operator',     role: 'operator',     org: DEMO_TERMS.orgDid, expect: false },
@@ -391,16 +391,18 @@ async function testUser(i) {
 }
 async function revoke(ct) {
   var r = await req('/demo/contract', { method: 'DELETE', body: JSON.stringify({ contractType: ct }) });
+  if (r.status === 200) lastRevoked = ct;
   show('out2', 'revoke ' + ct + ' -> HTTP ' + r.status + ': ' + JSON.stringify(r.body), r.status === 200 ? 'ok' : 'ko');
   loadContracts();
 }
 async function testAfterRevoke(kind) {
-  if (needContract('out2')) return;
-  var u = USERS[0], ct = currentContract();
+  var u = USERS[0], ct = currentContract() || lastRevoked;
+  if (!ct) { show('out2', 'nothing to test yet: create a contract in block 1 first', 'warn'); return; }
   if (kind === 'check') {
     var r = await req('/demo/check', { method: 'POST', body: JSON.stringify({ contractType: ct, role: u.role, org_did: u.org }) });
     var d = (r.body && r.body.decision) || {};
-    show('out2', 'policy check [' + u.role + ' @ ' + u.org + '] on ' + ct + ' -> allow=' + d.allow + (d.reason ? ' | ' + d.reason : ''), 'ko');
+    var denied = d.allow === false;
+    show('out2', 'policy check [' + u.role + ' @ ' + u.org + '] on ' + ct + ' -> allow=' + d.allow + ', ' + (denied ? 'deny OK' : 'UNEXPECTED') + (d.reason ? ' | ' + d.reason : ''), denied ? 'ok' : 'ko');
   } else {
     var r2 = await req('/demo/data', { method: 'POST', body: JSON.stringify({ contractType: ct, role: u.role, org_did: u.org }) });
     var ok = r2.status === 403;
