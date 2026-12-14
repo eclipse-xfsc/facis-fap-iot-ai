@@ -39,11 +39,17 @@ platform's and the charts' credentials come from the store instead of `kubectl c
 ingress's TLS Secrets, the monitoring credentials and image pull secrets are not covered):
 
 1. **The store.** Use the platform's `ClusterSecretStore`, or let
-   [`infrastructure/secrets/chart`](../infrastructure/secrets/README.md) create one for OpenBao.
-2. **The platform Secrets** no service chart owns (`facis-orce-admin` and `facis-kafka-certs` in
-   `orce` and in the charts' namespace, the shared ORCE pod's Secrets, `facis-lakehouse-credentials`):
-   install `infrastructure/secrets/chart` with
-   [`values-icam.example.yaml`](../infrastructure/secrets/values-icam.example.yaml) adapted.
+   [`infrastructure/secrets/chart`](../infrastructure/secrets/README.md) create one for OpenBao. The
+   lakehouse credentials live on the Stackable cluster, so the store must be reachable from that
+   cluster too, with a `ClusterSecretStore` of its own there.
+2. **The platform Secrets** no service chart owns, in two releases of
+   `infrastructure/secrets/chart`, one per cluster:
+   - on the IONOS cluster, `facis-orce-admin` and `facis-kafka-certs` in `orce` and in the charts'
+     namespace and the shared ORCE pod's Secrets, with
+     [`values-icam.example.yaml`](../infrastructure/secrets/values-icam.example.yaml) adapted;
+   - on the Stackable cluster, `facis-lakehouse-credentials` in `stackable`, with
+     [`values-icam-stackable.example.yaml`](../infrastructure/secrets/values-icam-stackable.example.yaml)
+     adapted.
 3. **Each service chart's own Secrets:** install it with its `values-icam.example.yaml` (next to its
    `values.yaml`) adapted: the guard, the AI Insight UI, the DSP connector, the SFTP and the
    industrial ingestion charts. The comments of each example file, and the section "Secrets from an

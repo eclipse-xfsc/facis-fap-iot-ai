@@ -218,8 +218,20 @@ kubectl rollout restart deployment/orce -n orce
 ```
 
 Where the Secret comes from a secret store (`infrastructure/secrets/`), change the key in the store
-instead: External Secrets Operator puts the store's value back over a `kubectl patch`. Then restart
-ORCE as above.
+instead: External Secrets Operator puts the store's value back over a `kubectl patch`. The Secret
+follows the store only at the next refresh, up to an hour later, so ask for it at once and wait for
+it before restarting ORCE as above; a restart before then keeps the old value:
+
+```bash
+kubectl annotate externalsecret facis-ai-insight-secrets -n orce \
+  force-sync="$(date +%s)" --overwrite
+# repeat until the refresh time is later than the annotation and the reason is SecretSynced
+kubectl get externalsecret facis-ai-insight-secrets -n orce \
+  -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].reason}{"\n"}'
+# then check the Secret holds the new value
+kubectl get secret facis-ai-insight-secrets -n orce \
+  -o jsonpath='{.data.AI_INSIGHT_LLM__API_KEY}' | base64 -d | cut -c1-6
+```
 
 ---
 

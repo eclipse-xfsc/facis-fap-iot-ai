@@ -348,7 +348,9 @@ render simulation
 # --- platform secrets (the Secrets no service chart owns) ------------------------
 chart platform-secrets infrastructure/secrets/chart
 platform=(-f "${root}/infrastructure/secrets/values-icam.example.yaml")
-platform_expected="facis/facis-kafka-certs facis/facis-orce-admin orce/facis-ai-insight-secrets orce/facis-dsp-secrets orce/facis-kafka-certs orce/facis-orce-admin stackable/facis-lakehouse-credentials"
+platform_expected="facis/facis-kafka-certs facis/facis-orce-admin orce/facis-ai-insight-secrets orce/facis-dsp-secrets orce/facis-kafka-certs orce/facis-orce-admin"
+# the second release, on the Stackable cluster: the lakehouse credentials only
+stackable=(-f "${root}/infrastructure/secrets/values-icam-stackable.example.yaml")
 own_store=(--set secretStoreRef.name= --set secretStore.create=true
        --set secretStore.server=https://openbao.example.org:8200
        --set secretStore.auth.role=platform-secrets
@@ -356,10 +358,10 @@ own_store=(--set secretStoreRef.name= --set secretStore.create=true
        --set secretStore.auth.serviceAccount.namespace=external-secrets)
 lint   platform-secrets "${platform[@]}"
 if render platform-secrets-example "${platform[@]}"; then
-  from_store platform-secrets-example facis-orce-admin facis-kafka-certs facis-ai-insight-secrets facis-dsp-secrets facis-lakehouse-credentials
+  from_store platform-secrets-example facis-orce-admin facis-kafka-certs facis-ai-insight-secrets facis-dsp-secrets
   got="$(es_refs "${tmp}/platform-secrets-example.yaml" | awk '{ print $1 }' | sort | tr '\n' ' ' | sed 's/ $//')"
   if [ "${got}" = "${platform_expected}" ]; then
-    ok "platform-secrets-example: the 7 Secrets, each in its namespace"
+    ok "platform-secrets-example: the 6 Secrets of the IONOS cluster, each in its namespace"
   else
     fail "platform-secrets-example: Secrets and namespaces are [${got}], expected [${platform_expected}]"
   fi
@@ -380,10 +382,29 @@ if render platform-secrets-own-store "${platform[@]}" "${own_store[@]}"; then
   fi
   all_from ClusterSecretStore/openbao platform-secrets-own-store
   allowed="$(awk '/^kind: ClusterSecretStore$/ { c = 1 } c && /^    - namespaces:$/ { n = 1; next } c && n && /^        - / { gsub(/"/, "", $2); print $2; next } c && n { n = 0 }' "${tmp}/platform-secrets-own-store.yaml" | sort | tr '\n' ' ' | sed 's/ $//')"
-  if [ "${allowed}" = "facis orce stackable" ]; then
-    ok "platform-secrets-own-store: the store is limited to the namespaces facis orce stackable"
+  if [ "${allowed}" = "facis orce" ]; then
+    ok "platform-secrets-own-store: the store is limited to the namespaces facis orce"
   else
-    fail "platform-secrets-own-store: the store allows the namespaces [${allowed}], expected [facis orce stackable]"
+    fail "platform-secrets-own-store: the store allows the namespaces [${allowed}], expected [facis orce]"
+  fi
+fi
+lint   platform-secrets-stackable "${stackable[@]}"
+if render platform-secrets-stackable "${stackable[@]}"; then
+  from_store platform-secrets-stackable facis-lakehouse-credentials
+  got="$(es_refs "${tmp}/platform-secrets-stackable.yaml" | awk '{ print $1 }' | sort | tr '\n' ' ' | sed 's/ $//')"
+  if [ "${got}" = "stackable/facis-lakehouse-credentials" ]; then
+    ok "platform-secrets-stackable: only the lakehouse credentials, in stackable"
+  else
+    fail "platform-secrets-stackable: Secrets and namespaces are [${got}], expected [stackable/facis-lakehouse-credentials]"
+  fi
+  all_from ClusterSecretStore/openbao platform-secrets-stackable
+fi
+if render platform-secrets-stackable-own-store "${stackable[@]}" "${own_store[@]}" --set-json 'secretStore.namespaces=[]'; then
+  allowed="$(awk '/^kind: ClusterSecretStore$/ { c = 1 } c && /^    - namespaces:$/ { n = 1; next } c && n && /^        - / { gsub(/"/, "", $2); print $2; next } c && n { n = 0 }' "${tmp}/platform-secrets-stackable-own-store.yaml" | sort | tr '\n' ' ' | sed 's/ $//')"
+  if [ "${allowed}" = "stackable" ]; then
+    ok "platform-secrets-stackable-own-store: the store is limited to the namespace stackable"
+  else
+    fail "platform-secrets-stackable-own-store: the store allows the namespaces [${allowed}], expected [stackable]"
   fi
 fi
 if render platform-secrets-store-off "${platform[@]}" "${own_store[@]}" --set-string secretStore.create=false --set secretStoreRef.name=openbao; then

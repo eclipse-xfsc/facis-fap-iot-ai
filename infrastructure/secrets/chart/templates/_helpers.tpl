@@ -1,3 +1,4 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
 {{- define "facis-platform-secrets.name" -}}
 {{- $n := include "facis-platform-secrets.string" (list .Values.nameOverride "nameOverride") | default .Chart.Name | trunc 63 | trimSuffix "-" }}
 {{- if not (regexMatch "^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$" $n) }}{{ fail "nameOverride must be a label value (letters, digits, '-', '_', '.')" }}{{ end }}

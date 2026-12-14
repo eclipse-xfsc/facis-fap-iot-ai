@@ -248,6 +248,30 @@ waiting on another team to extract the cert for you:
      --from-file=tls.key=tls.key \
      --dry-run=client -o yaml | kubectl apply -f -
    ```
+   Where `facis-kafka-certs` comes from a secret store (`infrastructure/secrets/`), do not run the
+   command above: External Secrets Operator puts the store's value back over it, so the old
+   certificate returns and the expiry alerts keep firing. Write `ca.crt`, `tls.crt` and `tls.key`
+   to the store key instead; the Secret in `orce` and its copy in the service charts' namespace
+   (`facis`, read by the DSP connector's dedicated ORCE) both follow. They follow at the next
+   refresh, up to an hour later: ask for it at once and wait for both before restarting.
+   ```bash
+   for ns in orce facis; do
+     kubectl annotate externalsecret facis-kafka-certs -n "$ns" \
+       force-sync="$(date +%s)" --overwrite
+   done
+   # repeat until each refresh time is later than the annotation and the reason is SecretSynced
+   for ns in orce facis; do
+     kubectl get externalsecret facis-kafka-certs -n "$ns" \
+       -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].reason}{"\n"}'
+   done
+   # then check both Secrets hold the new certificate
+   for ns in orce facis; do
+     kubectl get secret facis-kafka-certs -n "$ns" -o jsonpath='{.data.tls\.crt}' \
+       | base64 -d | openssl x509 -noout -enddate
+   done
+   ```
+   The DSP connector's dedicated ORCE reads the copy in `facis`: restart it too in step 4 (its
+   Deployment is the connector release's name followed by `-orce`; `kubectl get deploy -n facis`).
 4. Restart the ORCE pod — a Secret volume update refreshes the file
    on disk within ~60-90s, but the already-running rdkafka producer/
    consumer clients cache their SSL context at creation time and will
