@@ -54,4 +54,4 @@ node_modules/
 .superpowers/
 
 # Local test wallet of the guard (holder key and credentials)
-services/guard/local/.test-wallet*.json
+.test-wallet*.json

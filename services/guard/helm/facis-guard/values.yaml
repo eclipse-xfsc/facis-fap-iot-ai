@@ -145,9 +145,9 @@ loginProvider:
   #    beyond the credential's expiry, at most 43200), without a new
   #    presentation. Each of those logins is checked again: the status list
   #    (a credential revoked since is refused) and the login policy for that
-  #    application (its roles). Logout ends it. With Keycloak as token issuer,
-  #    leave it at 0: Keycloak's own session gives the single sign-on. See the
-  #    README's "Remembered login".
+  #    application (its roles). Logout ends it. With Keycloak as token issuer
+  #    it gives the single sign-on too: Keycloak sends every login to the
+  #    guard, which applies the same rules. See the README's "Remembered login".
   rememberForSeconds: 0
   lockout:
     maxFailures: 5
