@@ -131,6 +131,8 @@ subject, claims and lifetime, and no refresh token; revoked credential, untruste
 allowed for the application, wrong nonce and another holder's credential are refused; five
 refusals lock the address out and an administrator lifts it; the admin APIs are not routed.
 `e2e.sh --token <role>` prints one access token, for testing an application locally.
+The refusals against a deployed guard and its real verifier (each forged credential, replays,
+dependency outages, lockout) are cases of the negative test suite, [`ops/negative`](../../ops/negative/README.md).
 
 To log in to an application from a browser against the local guard (for example the AI Insight
 UI on its Vite dev server, `http://localhost:3000/orce/aiInsight/`, which `values-local.yaml`

@@ -1,0 +1,114 @@
+name: Negative test suite
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "ops/negative/**"
+      - "services/guard/local/test-wallet.js"
+      - "services/guard/orce/tests/**"
+      - "services/dsp-connector/orce/tests/**"
+      - "infrastructure/opa/bundle/**"
+      - "services/guard/helm/facis-guard/files/**"
+      - "services/guard/local/stub-verifier.js"
+      - "services/dsp-connector/helm/facis-dsp-connector/files/**"
+      - "services/dsp-connector/orce/flows/**"
+      - "services/guard/orce/flows/**"
+      - "services/guard/orce/src/**"
+      - ".github/workflows/negative-suite.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "ops/negative/**"
+      - "services/guard/local/test-wallet.js"
+      - "services/guard/orce/tests/**"
+      - "services/dsp-connector/orce/tests/**"
+      - "infrastructure/opa/bundle/**"
+      - "services/guard/helm/facis-guard/files/**"
+      - "services/guard/local/stub-verifier.js"
+      - "services/dsp-connector/helm/facis-dsp-connector/files/**"
+      - "services/dsp-connector/orce/flows/**"
+      - "services/guard/orce/flows/**"
+      - "services/guard/orce/src/**"
+      - ".github/workflows/negative-suite.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  catalogue:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r ops/negative/requirements.txt
+
+      - name: Check the catalogue (ids, tiers, gaps, unit references, live steps)
+        run: python3 ops/negative/check_catalogue.py
+
+      - name: Unit tests of the runner
+        run: python3 -m unittest discover -s ops/negative/tests -v
+
+  helpers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+
+      - name: Minting helper and test wallet tamper options
+        run: node --test ops/negative/tests/*.spec.js
+
+  wiring:
+    # the real ORCE image runs each service's flows from its chart, with stub
+    # dependencies that are down, slow or wrong (ops/negative/wiring/README.md)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+
+      - name: Wiring tests (guard, DSP connector)
+        run: ops/negative/wiring/run.sh all
+
+  unit-gaps:
+    # the flow unit tests also run in their own workflows; here their TAP output is
+    # checked for a known gap's todo test that passes (ops/negative/closed-gaps.sh).
+    # A failing test fails this job too; the other service's tests and the check still run.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+
+      - name: Guard flow tests (TAP)
+        working-directory: services/guard/orce/tests
+        run: node --test --test-reporter=tap flows/*.spec.js > "${RUNNER_TEMP}/guard.tap"
+
+      - name: DSP connector flow tests (TAP)
+        if: always()
+        working-directory: services/dsp-connector/orce/tests
+        run: |
+          npm install --include=dev
+          node --test --test-reporter=tap flows/*.spec.js > "${RUNNER_TEMP}/dsp-connector.tap"
+
+      - name: No known gap passes
+        if: always()
+        run: ops/negative/closed-gaps.sh "${RUNNER_TEMP}/guard.tap" "${RUNNER_TEMP}/dsp-connector.tap"

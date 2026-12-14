@@ -1,0 +1,4 @@
+<script type="text/javascript">
+    RED.nodes.registerType('kafka-broker', { category: 'config', defaults: { name: { value: '' }, broker: { value: '' } }, label: function () { return this.name || 'kafka-broker'; } });
+    RED.nodes.registerType('rdkafka out', { category: 'output', color: '#e2d96e', defaults: { name: { value: '' }, topic: { value: '' }, broker: { type: 'kafka-broker' } }, inputs: 1, outputs: 0, label: function () { return this.name || 'rdkafka out'; } });
+</script>
