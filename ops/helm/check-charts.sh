@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # check-charts.sh — the Helm charts under services/*/helm lint and render, with
 # their defaults and with their secrets taken from an external store.
 #
