@@ -260,8 +260,7 @@ const PANEL = `<html lang="en"><head><meta charset="utf-8"><title>DSP contract d
 <section class="card">
 <h2>2 · Active contracts — revoke one</h2>
 <div id="contracts"><span class="hint">loading...</span></div>
-<button class="danger" onclick="revoke()">Revoke current contract (marked *)</button>
-<h3>Test after revocation (single output)</h3>
+<h3>Test access with the Energy Coop analyst (single output)</h3>
 <button onclick="testAfterRevoke('check')">Policy check as Energy Coop analyst (expect deny)</button>
 <button onclick="testAfterRevoke('data')">Data preview as Energy Coop analyst (expect deny)</button>
 <pre id="out2">-</pre>
@@ -275,7 +274,7 @@ const PANEL = `<html lang="en"><head><meta charset="utf-8"><title>DSP contract d
 <script>
 var ALL_COLUMNS = ${JSON.stringify(ALL_COLUMNS)};
 var DEMO_TERMS = ${JSON.stringify(DEMO_TERMS)};
-var contractType = null, lastCreate = '', contractsCache = {};
+var lastCreate = '', contractsCache = {};
 var USERS = [
   { label: 'Energy Coop user · data_analyst', role: 'data_analyst', org: DEMO_TERMS.orgDid, expect: true },
   { label: 'Energy Coop user · operator',     role: 'operator',     org: DEMO_TERMS.orgDid, expect: false },
@@ -324,8 +323,11 @@ async function loadContracts() {
   var r = await req('/demo/contracts');
   contractsCache = (r.body && r.body.contracts) || {};
   renderContracts();
+}
+// the contract the test buttons run against: the most recent demo contract
+function currentContract() {
   var demoKeys = Object.keys(contractsCache).filter(function(k){ return k.indexOf(':demo-') > 0; });
-  if (!contractType && demoKeys.length) contractType = demoKeys[demoKeys.length - 1];
+  return demoKeys.length ? demoKeys[demoKeys.length - 1] : null;
 }
 function renderContracts() {
   var el = document.getElementById('contracts');
@@ -336,13 +338,9 @@ function renderContracts() {
     var c = contractsCache[k];
     var div = document.createElement('div');
     div.className = 'contract-item';
-    var mark = (k === contractType) ? '* ' : '';
     var span = document.createElement('span');
     span.className = 'hint';
-    span.style.cursor = 'pointer';
-    span.title = 'click to select as current contract';
-    span.textContent = mark + describeTerms(Object.assign({ contractType: k }, c));
-    span.onclick = function(){ contractType = k; renderContracts(); show('out2', 'current contract: ' + k, ''); };
+    span.textContent = describeTerms(Object.assign({ contractType: k }, c));
     div.appendChild(span);
     var b = document.createElement('button');
     b.textContent = 'revoke';
@@ -355,9 +353,8 @@ function renderContracts() {
 async function createContract() {
   var r = await req('/demo/contract', { method: 'POST', body: JSON.stringify(DEMO_TERMS) });
   if (r.status === 201) {
-    contractType = r.body.contractType;
-    r.body.contract.contractType = contractType;
-    lastCreate = 'created: ' + contractType;
+    r.body.contract.contractType = r.body.contractType;
+    lastCreate = 'created: ' + r.body.contractType;
     renderTerms(r.body.contract);
     show('out1', lastCreate, 'ok');
   } else {
@@ -367,41 +364,34 @@ async function createContract() {
   loadContracts();
 }
 function needContract(outId) {
-  if (contractType) return false;
-  show(outId, 'no active contract: create one in block 1 (or reload after creating one)' + (lastCreate ? '\\\\nlast create result: ' + lastCreate : ''), 'warn');
+  if (currentContract()) return false;
+  show(outId, 'no active demo contract: create one in block 1' + (lastCreate ? ' | last create result: ' + lastCreate : ''), 'warn');
   return true;
 }
 async function testUser(i) {
   if (needContract('out1')) return;
-  var u = USERS[i];
-  var r = await req('/demo/check', { method: 'POST', body: JSON.stringify({ contractType: contractType, role: u.role, org_did: u.org }) });
+  var u = USERS[i], ct = currentContract();
+  var r = await req('/demo/check', { method: 'POST', body: JSON.stringify({ contractType: ct, role: u.role, org_did: u.org }) });
   var d = (r.body && r.body.decision) || {};
   var pass = d.allow === u.expect;
-  show('out1', u.label + ' [' + u.role + ' @ ' + u.org + '] on ' + contractType + ' -> allow=' + d.allow + ', ' + (pass ? 'OK' : 'UNEXPECTED') + '\\\\n' + (d.reason || ''), pass ? 'ok' : 'ko');
+  show('out1', u.label + ' [' + u.role + ' @ ' + u.org + '] on ' + ct + ' -> allow=' + d.allow + ', ' + (pass ? 'OK' : 'UNEXPECTED') + (d.reason ? ' | ' + d.reason : ''), pass ? 'ok' : 'ko');
 }
 async function revoke(ct) {
-  ct = ct || contractType;
-  if (!ct) { show('out2', 'no active contract to revoke', 'warn'); return; }
   var r = await req('/demo/contract', { method: 'DELETE', body: JSON.stringify({ contractType: ct }) });
-  if (ct === contractType) {
-    contractType = null;
-    var demoKeys = Object.keys(contractsCache).filter(function(k){ return k.indexOf(':demo-') > 0 && k !== ct; });
-    if (demoKeys.length) contractType = demoKeys[demoKeys.length - 1];
-  }
   show('out2', 'revoke ' + ct + ' -> HTTP ' + r.status + ': ' + JSON.stringify(r.body), r.status === 200 ? 'ok' : 'ko');
   loadContracts();
 }
 async function testAfterRevoke(kind) {
   if (needContract('out2')) return;
-  var u = USERS[0];
+  var u = USERS[0], ct = currentContract();
   if (kind === 'check') {
-    var r = await req('/demo/check', { method: 'POST', body: JSON.stringify({ contractType: contractType, role: u.role, org_did: u.org }) });
+    var r = await req('/demo/check', { method: 'POST', body: JSON.stringify({ contractType: ct, role: u.role, org_did: u.org }) });
     var d = (r.body && r.body.decision) || {};
-    show('out2', 'policy check after revoke [' + u.role + ' @ ' + u.org + '] on ' + contractType + ' -> allow=' + d.allow + ', ' + (d.allow === false ? 'OK' : 'UNEXPECTED') + '\\\\n' + (d.reason || ''), d.allow === false ? 'ok' : 'ko');
+    show('out2', 'policy check [' + u.role + ' @ ' + u.org + '] on ' + ct + ' -> allow=' + d.allow + (d.reason ? ' | ' + d.reason : ''), 'ko');
   } else {
-    var r2 = await req('/demo/data', { method: 'POST', body: JSON.stringify({ contractType: contractType, role: u.role, org_did: u.org }) });
+    var r2 = await req('/demo/data', { method: 'POST', body: JSON.stringify({ contractType: ct, role: u.role, org_did: u.org }) });
     var ok = r2.status === 403;
-    show('out2', 'data preview after revoke on ' + contractType + ' -> HTTP ' + r2.status + ', ' + (ok ? 'OK' : 'UNEXPECTED') + '\\\\n' + JSON.stringify((r2.body && r2.body.decision) || r2.body), ok ? 'ok' : 'ko');
+    show('out2', 'data preview on ' + ct + ' -> HTTP ' + r2.status + ', ' + (ok ? 'deny OK' : 'UNEXPECTED') + ' | ' + JSON.stringify((r2.body && r2.body.decision) || r2.body), ok ? 'ok' : 'ko');
   }
 }
 async function pollEvents() {

@@ -72,9 +72,9 @@ Click **Create contract**: the description line now names the created agreement
 (a `urn:facis:contract:net-grid-hourly:demo-...` type) and the contract is written
 into the OPA store. Block 2 lists the **active contracts** read from the OPA store
 (`GET /demo/contracts`), each with a one-line description and a per-contract
-**revoke** button; clicking a contract selects it as the current one (marked
-`*`), and the last demo contract is selected automatically on load, so a page
-reload does not lose it.
+**revoke** button. The list is re-read on every page load, so a reload does not
+lose the contracts (the OPA store is in-memory: contracts vanish only when OPA
+restarts). The test buttons always run against the most recent demo contract.
 
 Then the three test buttons each run one user against `facis.contract/enforce`
 and write to the single output under them, with OK / UNEXPECTED:
@@ -95,8 +95,8 @@ what the role may see (see `contract_test.rego`,
 
 ### Block 2 - active contracts, revoke one, then verify access is gone
 
-The list shows every contract in the policy store. Click **Revoke current
-contract** (the one marked `*`) or a per-contract **revoke** button: the agreement is removed from the policy store (the local equivalent of
+The list shows every contract in the policy store. Click a per-contract
+**revoke** button: the agreement is removed from the policy store (the local equivalent of
 `POST /dsp/negotiations/{id}/terminate` on the provider side). The two test
 buttons then write to the single output under them:
 
