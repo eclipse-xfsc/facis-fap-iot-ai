@@ -36,7 +36,9 @@ aggregator turns the collected outputs into the QA evidence report.
     issued by the local W-Stack issuer. Each iteration creates a presentation
     request, signs a VP with that request's nonce (the nonce replay cache
     rejects replays, so a canned VP cannot measure verification), posts it and
-    polls the record until `presentation-received`; the timed leg is the post
+    polls the record until `presentation-received` or a deadline well above
+    the 500 ms target (`PERF_VERIFY_TIMEOUT_MS`, default 5 s), so a slow
+    verification is timed, not counted as a failure; the timed leg is the post
     plus that polling, recorded only when both succeed. Run it with
     `PERF_VUS=50`.
   - What NFR-ICAM-02's "50 concurrent" means here: `PERF_VUS=50` is 50
@@ -70,12 +72,14 @@ override). `report.py` aggregates whatever exists under `evidence/` into a
 single markdown table (threshold, measured p95/achieved rate, PASS/FAIL). A
 row is FAIL whenever any threshold k6 marks as crossed in that script's
 export (including the check rate), not only when the p95 breaches the limit;
-for `k6-vp-verify` the `vp_verified` rate must also be ≥ 0.99, and the run is
-INCONCLUSIVE when the export has no `vp_verify_ms` samples (k6 exports an
-empty trend's p95 as 0) or no `vp_verified` metric. The Measured column also
-reports verif/s (verified iterations per second, not raw iterations). That
-file plus the raw JSON outputs are the NF-9 evidence package. Record the
-target environment, git commit, and IAM mode alongside.
+for `k6-vp-verify` the `vp_verified` rate must also be ≥ 0.99. FAIL is
+decided first, so a run with crossed thresholds is FAIL even when the trend
+has no samples (this matches k6's exit code); INCONCLUSIVE applies only when
+nothing crossed and the export has no `vp_verify_ms` samples (k6 exports
+an empty trend's p95 as 0) or no `vp_verified` metric. The Measured column
+also reports verif/s (verified iterations per second, not raw iterations).
+That file plus the raw JSON outputs are the NF-9 evidence package. Record
+the target environment, git commit, and IAM mode alongside.
 
 ## Smoke test: harness check, NOT acceptance evidence
 
@@ -87,23 +91,28 @@ verification latency. Use it only to check that the harness works end to end
 `report.py` aggregation):
 
 ```bash
-node smoke/mock-verifier.js &                     # mock on 127.0.0.1:28099
+PAIR="$(node -e "const k=require('crypto').generateKeyPairSync('ec',{namedCurve:'P-256'});console.log(JSON.stringify({priv:k.privateKey.export({format:'jwk'}),pub:k.publicKey.export({format:'jwk'})}))")"
+MOCK_HOLDER_PUBLIC_JWK="$(echo "$PAIR" | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).pub)")" \
+  node smoke/mock-verifier.js &               # mock on 127.0.0.1:28099
 VERIFIER_BASE_URL=http://127.0.0.1:28099 VERIFIER_TENANT=fap \
-PERF_VP_HOLDER_JWK="$(node -e "console.log(JSON.stringify(require('crypto').generateKeyPairSync('ec',{namedCurve:'P-256'}).privateKey.export({format:'jwk'})))")" \
+PERF_VP_HOLDER_JWK="$(echo "$PAIR" | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).priv)")" \
 PERF_VP_CREDENTIAL="aaa.bbb.ccc" \
 PERF_VUS=50 PERF_DURATION=60s \
   k6 run --summary-export evidence/k6-vp-verify-smoke.json k6/vp-verify.js
 ```
 
-The mock serves the same paths the script calls and refuses a presentation
-whose key-binding JWT does not carry the issued nonce, so this run proves the
-harness end to end. Export to `k6-vp-verify-smoke.json`, NOT
-`k6-vp-verify.json`: `report.py` reads the latter as NF-9 acceptance evidence,
-and a mock run must never show up there as a PASS.
+The mock serves the same paths the script calls and checks the presentation's
+key-binding JWT: the nonce issued for that state, the RFC 9901 `sd_hash`
+(unpadded base64url of the SHA-256 of the presented credential), and, when
+`MOCK_HOLDER_PUBLIC_JWK` is set, the ES256 signature. Export to
+`k6-vp-verify-smoke.json`, NOT `k6-vp-verify.json`: `report.py` reads the
+latter as NF-9 acceptance evidence, and a mock run must never show up there
+as a PASS.
 
-Reference run (k6 v2.4.0, 2026-12-11, this harness against the mock):
-50 VUs / 60 s, 107,594 iterations, 645,564 checks, 0 failures,
-`vp_verified` 100%, `vp_verify_ms` p(95) = 25 ms, ~1,793 verif/s, all 50
+Reference run (k6 v2.4.0, 2026-12-14, this harness against the mock with
+`MOCK_HOLDER_PUBLIC_JWK` set, so every key-binding signature is verified):
+50 VUs / 60 s, 122,892 iterations, 737,352 checks, 0 failures,
+`vp_verified` 100%, `vp_verify_ms` p(95) = 20 ms, ~2,048 verif/s, all 50
 VUs sustained. This validates the harness only; NFR-ICAM-02 evidence
 requires a run against the real verifier on the Principal-provided cluster.
 

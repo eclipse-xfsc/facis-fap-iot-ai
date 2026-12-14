@@ -29,6 +29,9 @@ const TENANT = __ENV.VERIFIER_TENANT || 'fap';
 const GROUP = __ENV.VERIFIER_GROUP || 'default';
 const PERMISSION_SET = __ENV.PERF_PERMISSION_SET || 'facis-login';
 const TLS_INSECURE = __ENV.PERF_TLS_INSECURE === '1';
+// poll the record up to this long after the POST (well above the 500 ms
+// target, so a slow verification is timed, not counted as a failure)
+const VERIFY_TIMEOUT_MS = Number(__ENV.PERF_VERIFY_TIMEOUT_MS || 5000);
 const HOLDER_JWK = JSON.parse(__ENV.PERF_VP_HOLDER_JWK || '{}'); // private JWK, P-256
 const CREDENTIAL = __ENV.PERF_VP_CREDENTIAL || '';               // SD-JWT VC issued to the test holder
 
@@ -79,7 +82,9 @@ function b64uDecode(s) {
     return out.slice(0, Math.floor(t.length / 4) * 3 + (rem ? lastBytes : 0));
 }
 const b64u = b64uEncode;
-const sha256b64u = (s) => crypto.sha256(s, 'base64url');
+// RFC 9901 sd_hash is base64url WITHOUT padding: k6's 'base64url' keeps the
+// '=' padding and CVS compares with base64.RawURLEncoding, so use 'base64rawurl'
+const sha256b64u = (s) => crypto.sha256(s, 'base64rawurl');
 
 // ES256 (P-256) JWT signer via k6 v2's WebCrypto global (crypto.subtle on
 // globalThis): ~0.1 ms per signature, so the load generator's CPU no longer
@@ -173,7 +178,9 @@ export default async function () {
     const postOk = post.status === 200 || post.status === 202 || post.status === 204;
     let record = null;
     let verified = false;
-    for (let attempt = 0; attempt < 10 && !verified; attempt++) {
+    // poll until verified, rejected, or the deadline: a verification slower
+    // than the 500 ms target must still be timed, not silently failed
+    while (!verified && Date.now() - t0 < VERIFY_TIMEOUT_MS) {
         record = http.get(
             `${VERIFIER}/v1/tenants/${TENANT}/internal/presentations/${state}`,
             { headers: h, tags: { leg: 'vp-record', name: 'vp-record' } },
@@ -186,7 +193,7 @@ export default async function () {
             verified = true;
         } else if (status === 'presentation-rejected') {
             break; // definitive rejection: stop polling
-        } else if ((record.status === 404 || record.status === 409) && attempt < 9) {
+        } else if (record.status === 404 || record.status === 409) {
             sleep(0.05); // record not ready yet; keep polling
         } else {
             break;

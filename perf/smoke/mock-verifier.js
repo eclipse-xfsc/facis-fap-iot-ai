@@ -1,8 +1,9 @@
 // Mock W-Stack CVS (cvs-1.3 internal API shape) for smoke-testing perf/k6/vp-verify.js.
-// NOT a verifier: it does no cryptographic verification, but it serves the same
-// paths vp-verify.js calls and refuses a presentation whose key-binding JWT does
-// not carry the nonce issued for that state, so the smoke test proves the harness
-// end to end (create, request object, nonce-bound post, record read).
+// NOT a verifier: it serves the same paths vp-verify.js calls and checks the
+// presentation's key-binding JWT (nonce issued for that state, RFC 9901
+// sd_hash, and the ES256 signature when MOCK_HOLDER_PUBLIC_JWK is set), so the
+// smoke test proves the harness end to end (create, request object, signed
+// nonce-bound post, record read). It still does no credential verification.
 const http = require('http');
 const crypto = require('crypto');
 const b64u = (b) => Buffer.from(b).toString('base64url');
@@ -41,14 +42,32 @@ const server = http.createServer((req, res) => {
             const st = states.get(mPost[2]);
             if (!st) return json(404, { error: 'unknown' });
             const params = new URLSearchParams(body);
-            const vpToken = params.get('vp_token') || '';
-            // vp_token is {"<queryId>": ["<sd-jwt>~<kb-jwt>"]}: the key-binding
-            // JWT is the segment after the last '~'; its payload must carry the
-            // nonce issued with the request object for this state
-            const kbJwt = vpToken.split('~').pop() || '';
-            let kbNonce = null;
-            try { kbNonce = JSON.parse(Buffer.from(kbJwt.split('.')[1] || '', 'base64url').toString()).nonce || null; } catch (e) { kbNonce = null; }
-            if (!kbNonce || kbNonce !== st.nonce) return json(400, { error: 'missing or wrong nonce in key-binding JWT' });
+            // vp_token is {"<queryId>": ["<sd-jwt>~<kb-jwt>"]}: parse the JSON,
+            // take the first credential string, then split it on the last '~'
+            let vp = '';
+            try { vp = Object.values(JSON.parse(params.get('vp_token') || '{}'))[0][0] || ''; } catch (e) { vp = ''; }
+            const sep = vp.lastIndexOf('~');
+            // the presented SD-JWT includes its trailing '~' (that is what the
+            // guard hashes: sha256(ijwt + '~' + disclosures...), see
+            // services/guard/orce/src/guard-status-record.js)
+            const presented = sep >= 0 ? vp.slice(0, sep + 1) : '';
+            const kbJwt = sep >= 0 ? vp.slice(sep + 1) : '';
+            let kb = null;
+            try { kb = JSON.parse(Buffer.from(kbJwt.split('.')[1] || '', 'base64url').toString()); } catch (e) { kb = null; }
+            if (!kb || !kb.nonce || kb.nonce !== st.nonce) return json(400, { error: 'missing or wrong nonce in key-binding JWT' });
+            // RFC 9901 sd_hash: unpadded base64url of the SHA-256 of the
+            // presented SD-JWT including the trailing '~' (Node's
+            // 'base64url' is RawURLEncoding)
+            const sdHash = crypto.createHash('sha256').update(presented).digest('base64url');
+            if (kb.sd_hash !== sdHash) return json(400, { error: 'sd_hash mismatch' });
+            // when the holder public JWK is provided, also verify the ES256
+            // key-binding signature (IEEE P1363 r||s) over header.payload
+            if (process.env.MOCK_HOLDER_PUBLIC_JWK) {
+                const pub = crypto.createPublicKey({ key: JSON.parse(process.env.MOCK_HOLDER_PUBLIC_JWK), format: 'jwk' });
+                const [h, p, s] = kbJwt.split('.');
+                const ok = crypto.verify('sha256', Buffer.from(h + '.' + p), { key: pub, dsaEncoding: 'ieee-p1363' }, Buffer.from(s || '', 'base64url'));
+                if (!ok) return json(400, { error: 'invalid key-binding signature' });
+            }
             st.status = 'presentation-received';
             return json(200, { ok: true });
         }
