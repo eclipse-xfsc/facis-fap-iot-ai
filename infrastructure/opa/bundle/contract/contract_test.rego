@@ -39,12 +39,14 @@ test_profile_bad_did_denies if {
 # --- enforcement -------------------------------------------------------------
 
 # data_analyst under the analytics contract: date window H1 2026 AND the
-# role's row filter, columns restricted to the analyst allow-list
+# role's row filter; the contract's own columns term restricts the analyst
+# allow-list further (generation_kw is granted to the role but NOT named in
+# the contract, so it is not served)
 test_enforce_analyst_date_window_and_columns if {
 	d := enforce with input as analyst_input
 	d.allow == true
 	d.predicate == "(hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00') AND (hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00')"
-	d.columns == ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw"]
+	d.columns == ["hour", "zone_id", "consumption_kw", "net_grid_kw"]
 }
 
 # operator under the operations contract: open-ended date window from
@@ -69,11 +71,29 @@ test_enforce_unknown_contract_denies if {
 	startswith(d.reason, "unknown contract type")
 }
 
-# requested columns are intersected with the contract/role allow-list
+# requested columns are intersected with the role allow-list AND the
+# contract's columns term: cost_eur is outside the analyst allow-list,
+# generation_kw is allowed for the role but not named in the contract
 test_enforce_requested_columns_intersected if {
-	d := enforce with input as object.union(analyst_input, {"columns": ["hour", "cost_eur", "zone_id"]})
+	d := enforce with input as object.union(analyst_input, {"columns": ["hour", "cost_eur", "generation_kw", "zone_id"]})
 	d.allow == true
 	d.columns == ["hour", "zone_id"]
+}
+
+# a column named in the contract but outside the caller's role allow-list is
+# still refused: the contract never widens the role's column policy
+test_enforce_contract_columns_never_widen_role_policy if {
+	d := enforce with input as object.union(operator_input, {"columns": ["hour", "cost_eur"]})
+	d.allow == true
+	d.columns == ["hour"]
+}
+
+# org-level enforcement: the table default columns intersected with the
+# contract's columns term
+test_enforce_org_columns_restricted_by_contract if {
+	d := enforce_org with input as {"contract_type": "urn:facis:contract:net-grid-hourly:analytics-h1-2026", "org_did": "did:web:org-a.local.test", "dataset": "dataset:facis:net-grid-hourly"}
+	d.allow == true
+	d.columns == ["hour", "zone_id", "consumption_kw", "net_grid_kw"]
 }
 
 # the admin full-access contract admits administrator with no date bound and
