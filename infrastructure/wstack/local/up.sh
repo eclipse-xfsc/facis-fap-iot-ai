@@ -31,6 +31,7 @@
 #        about 10 GiB of memory for the node; fs.inotify.max_user_instances
 #        of 1024 or more (see README.md).
 set -Eeuo pipefail
+# SPDX-License-Identifier: Apache-2.0
 # shellcheck source=lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
@@ -39,7 +40,6 @@ case "${1:-}" in
     "") ;;
     --check|--dry-run) MODE=check ;;
     -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
-# SPDX-License-Identifier: Apache-2.0
     *) echo "FAIL: unknown argument '${1}' (expected nothing or --check)" >&2; exit 2 ;;
 esac
 require_settings || exit 1

@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
     --lock) LOCK=$2; shift 2 ;;
     --apply) APPLY=true; shift ;;
     --target) TARGET=${2%/}; shift 2 ;;
-    -h|--help) awk 'NR > 1 && /^#/ { if ($0 !~ /SPDX-License-Identifier/) { sub(/^# ?/, ""); print } next } NR > 1 { exit }' "$0"; exit 0 ;;
+    -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
