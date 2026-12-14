@@ -15,69 +15,95 @@ DID) and every access decision is made by the real policy engine (OPA serving
 | Policy decisions | `facis.contract.enforce` against a local `opa run` serving the bundle | - |
 | Row/column filtering on data | the predicate and column projection returned by OPA are applied to the rows | the Trino rows (12 canned monthly rows of `gold.net_grid_hourly`) |
 | Connector HTTP endpoints (`/dsp/negotiations`, `/dsp/transfers`) | - | replaced by the panel's `/demo/contract`, `/demo/check`, `/demo/data`, `DELETE /demo/contract` |
-| Keycloak user of the other organisation | created directly in Keycloak (`infrastructure/keycloak/configure-demo-users.sh` or the admin console), with its `org_did` attribute | - |
+| Keycloak user of Energy Coop | created once in Keycloak (console or admin API, `org_did` attribute + realm role); the panel can also log in for real via OAuth2 code + PKCE at `/demo/auth` | without Keycloak, the test buttons simulate the claims |
 
-## Prerequisites
+## Prerequisites and quickstart
 
 1. `opa` and Node.js 20+ on the machine.
-2. From the repository root:
+2. From the repository root, one command starts OPA and the panel:
    ```bash
-   opa run --server --addr 127.0.0.1:8181 infrastructure/opa/bundle &
-   node services/dsp-connector/local/demo-contract-panel.js   # panel on http://localhost:8091/
+   services/dsp-connector/local/run-demo.sh    # panel on http://localhost:8091/
    ```
-3. In Keycloak, a user of the second organisation, e.g. `org-b` with
-   `org_did: did:web:org-b.local.test` and realm role `data_analyst`. The panel
-   only needs the DID and the role; it does not call Keycloak.
+   (equivalent manual steps: `opa run --server --addr 127.0.0.1:8181
+   infrastructure/opa/bundle &` then `node
+   services/dsp-connector/local/demo-contract-panel.js`)
+3. Headless verification of the whole scenario, no browser needed:
+   ```bash
+   services/dsp-connector/local/demo-contract-panel.test.sh   # prints ALL OK
+   ```
+4. In Keycloak (realm `facis`), once, via the console or the admin API:
+   - an OAuth2 **client** `facis-dsp-demo`: public client (or confidential with
+     `KC_CLIENT_SECRET`), standard flow enabled, **no** direct access grants,
+     redirect URI `http://localhost:8091/callback`, web origin
+     `http://localhost:8091`;
+   - a **user** of Energy Coop, e.g. `demo-energy-coop-analyst`, with the
+     attribute `org_did: did:web:facis.energy-coop.example` and the realm role
+     `data_analyst` (same claim mappers as
+     `infrastructure/keycloak/configure-demo-users.sh`). The panel never
+     creates users or clients. Without Keycloak the test buttons use simulated
+     personas and the demo still works.
+
+Note on the local guard: `services/guard/local/present.sh` defaults to
+`did:web:org-a.local.test`; to present a user of Energy Coop, run
+`ORG=did:web:facis.energy-coop.example services/guard/local/present.sh
+data_analyst`. The stub issuer of the local guard test data trusts that
+organisation (committed in
+`services/guard/local/policy-data/facis/login_config/data.json`).
 
 ## Workflow
 
-Open `http://localhost:8091/` and follow the numbered sections of the panel.
+Open `http://localhost:8091/`. The panel has two blocks on the left and a
+discreet decision journal on the right.
 
-### Step 1 - create the contract (section 1)
+### Block 1 - create the contract, test the 3 users, list active contracts
 
-Fill in the terms and click **Create contract**:
+The block shows the demo contract as a one-line English description, with the
+raw JSON collapsed under "raw JSON" (`DEMO_TERMS` in `demo-contract-panel.js`):
 
-| Field | Demo value |
+| Term | Value |
 |---|---|
-| Counterparty organisation DID | `did:web:org-b.local.test` |
+| Provider (City, Org1, data owner) | `did:web:facis.city.example` |
+| Consumer (Energy Coop, Org2, assignee) | `did:web:facis.energy-coop.example` |
 | Role admitted | `data_analyst` |
 | Date window | `2026-01-01T00:00:00Z` to `2026-07-01T00:00:00Z` |
 | Visible columns | `hour`, `zone_id`, `consumption_kw`, `net_grid_kw` (not `generation_kw`, not `cost_eur`) |
 
-Expected: the panel shows the created agreement (a `urn:facis:contract:net-grid-hourly:demo-...`
-type) with exactly these terms. The contract is written into the OPA store.
+Click **Create contract**: the description line now names the created agreement
+(a `urn:facis:contract:net-grid-hourly:demo-...` type) and the contract is written
+into the OPA store. Under the buttons, the block lists the **active contracts**
+read from the OPA store (`GET /demo/contracts`), each with a one-line
+description and a per-contract **revoke** button; the last demo contract is
+selected automatically, so a page reload does not lose the current contract.
 
-### Step 2 - pick the persona (section 2)
+Then the three test buttons each run one user against `facis.contract/enforce`
+and write to the single output under them, with OK / UNEXPECTED:
 
-Click **data_analyst @ org-b**: this is the Keycloak user of the other
-organisation, reduced to the claims the policy engine sees (`roles`, `org_did`).
+| Button | Expected |
+|---|---|
+| Energy Coop user, `data_analyst` | allow, OK (valid City-Energy Coop contract, role admitted; date predicate `hour >= '2026-01-01' AND hour < '2026-07-01'`, the 4 contract columns) |
+| Energy Coop user, `operator` | deny, OK: role not admitted by the contract |
+| Mobility Lab user (`did:web:facis.mobility-lab.example`), `data_analyst` | deny, OK: no agreement between City and Mobility Lab, even though the role matches |
 
-### Step 3 - verify access under the contract (section 3)
+The Mobility Lab deny is the provider-side check that the caller's organisation
+is the agreement's assignee, the check the DSP data path performs separately
+from `facis.contract` (see the `enforce_org` comment in `contract.rego`); the
+panel implements it in `providerDecision()`. The contract `columns` term is
+enforced as an intersection with the role allow-list: a contract never widens
+what the role may see (see `contract_test.rego`,
+`test_enforce_contract_columns_never_widen_role_policy`).
 
-- **Policy check**: `facis.contract/enforce` answers `allow` with the date
-  predicate `(hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP
-  '2026-07-01 00:00:00')` (composed with the role's row filter) and exactly the
-  four contract columns.
-- **Preview data**: of the 12 canned monthly rows of 2026, only the 6 rows of
-  January to June are returned, projected on the 4 contract columns.
-- **Ask for ALL columns**: the verdict still allows the request but projects the
-  columns to the 4 named in the contract: `cost_eur` and `generation_kw` are
-  never served, even when requested. This is the contract `columns` term
-  enforced as an intersection with the role allow-list (a contract never widens
-  what the role may see; see `contract_test.rego`,
-  `test_enforce_contract_columns_never_widen_role_policy`).
+### Block 2 - revoke the contract, then verify access is gone
 
-### Step 4 - revoke and verify access is gone (section 4)
+Click **Revoke current contract** (or the per-contract **revoke** button in the
+list): the agreement is removed from the policy store (the local equivalent of
+`POST /dsp/negotiations/{id}/terminate` on the provider side). The two test
+buttons then write to the single output under them:
 
-Click **Revoke contract**: the agreement is removed from the policy store (the
-local equivalent of `POST /dsp/negotiations/{id}/terminate` on the provider
-side). Then:
+- **Policy check as Energy Coop analyst**: `allow: false`, reason
+  `unknown contract type: ...` (deny by default), OK.
+- **Data preview as Energy Coop analyst**: HTTP 403, no rows, no columns, OK.
 
-- **Policy check after revocation**: `allow: false`, reason
-  `unknown contract type: ...` (deny by default).
-- **Preview data after revocation**: HTTP 403, no rows, no columns.
-
-### Step 5 - decision journal (section 5)
+### Journal (right-hand side)
 
 The panel polls `/demo/events`: every create/check/revoke is logged as a JSON
 line (`demo.contract.create`, `demo.contract.check`, `demo.contract.revoke`)
