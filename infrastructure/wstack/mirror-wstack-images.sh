@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
 # Pin, and optionally mirror, the OCM W-Stack images and Helm charts that eclipse-xfsc/deployment uses.
 #
 # By default it only plans: it clones eclipse-xfsc/deployment at --ref, renders each wrapper chart
@@ -19,6 +18,7 @@
 # Needs: bash, git, helm (v3.8+ or v4), skopeo, python3 with PyYAML. Runs on Linux and macOS.
 # Exits non-zero, without writing the lock, if any chart fails to build or render.
 # Check the result: infrastructure/wstack/check-baseline.py (see the README next to this script).
+# SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
 REPO=https://github.com/eclipse-xfsc/deployment.git

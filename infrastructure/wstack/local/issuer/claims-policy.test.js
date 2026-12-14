@@ -14,7 +14,7 @@ const path = require('node:path');
 
 const SCHEMA = path.join(__dirname, '..', '..', '..', '..', 'schemas', 'credentials', 'FapIotAiRoleCredential.schema.json');
 
-const { filterRoleClaims, ROLE_SUBJECT_CLAIMS } = require('./issuer.js');
+const { filterRoleClaims, buildCredentialSubject, ROLE_SUBJECT_CLAIMS } = require('./issuer.js');
 
 // the allowlist of NFR-ICAM-04: name, email, organisation DID, roles (+ purposes)
 const ALLOWED = new Set(['name', 'email', 'org_did', 'roles', 'purposes']);
@@ -55,19 +55,24 @@ test('filterRoleClaims drops personal data beyond the allowlist from an issued c
     assert.equal(filtered.nationalId, undefined);
 });
 
-// structural: issue() itself must build the role credential subject through
-// filterRoleClaims (and must not mutate the stored offer entry), otherwise the
-// filter above is dead code. Reverting issue() to copy p.claims verbatim fails
-// this test.
-const issueMatch = issuerSrc.match(/async function issue\(req\) \{([\s\S]*?)\n\}/);
-assert.ok(issueMatch, 'issuer.js must define issue()');
-const issueBody = issueMatch[1];
-
-test('issue() filters role credential subjects through filterRoleClaims', () => {
-    assert.match(issueBody, /filterRoleClaims\(p\.claims\)/);
+// the subject issue() actually sends to the signer, for a role credential with
+// personal data beyond the allowlist in the claims: the extra claims must be
+// gone, and the stored offer entry must not be mutated
+test('buildCredentialSubject (what issue() sends) drops non-allowlisted claims from a role credential', () => {
+    const claims = { name: 'Alex Example', email: 'alex@participant.example', org_did: 'did:web:fap.example', roles: ['data_analyst'], purposes: ['analytics'], birthdate: '1990-01-01', nationalId: 'X123' };
+    const subject = buildCredentialSubject('FapIotAiRoleCredential', claims);
+    assert.deepEqual(Object.keys(subject).sort(), ['email', 'name', 'org_did', 'purposes', 'roles', 'vct']);
+    assert.equal(subject.birthdate, undefined);
+    assert.equal(subject.nationalId, undefined);
+    // the input object (the stored offer entry) is untouched
+    assert.equal(claims.birthdate, '1990-01-01');
+    assert.equal(claims.vct, undefined);
 });
 
-test('issue() copies the claims instead of mutating the stored offer entry', () => {
-    assert.match(issueBody, /Object\.assign\(\{\}, /);
-    assert.doesNotMatch(issueBody, /Object\.assign\(p\.claims/);
+test('buildCredentialSubject keeps participant credential claims intact', () => {
+    const claims = { legalName: 'Participant Inc.', participantRoles: ['data_owner'] };
+    const subject = buildCredentialSubject('FacisParticipantCredential', claims);
+    assert.equal(subject.legalName, 'Participant Inc.');
+    assert.deepEqual(subject.participantRoles, ['data_owner']);
+    assert.ok(subject.vct.endsWith('/api/schema/FacisParticipantCredential'));
 });

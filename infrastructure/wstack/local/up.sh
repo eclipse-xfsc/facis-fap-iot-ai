@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
 # Brings up the OCM W-Stack on a local one-node kind cluster, from the charts of
 # eclipse-xfsc/deployment at the commit pinned in
 # infrastructure/wstack/wstack-images.lock.tsv. Local tests only.
@@ -40,6 +39,7 @@ case "${1:-}" in
     "") ;;
     --check|--dry-run) MODE=check ;;
     -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
+# SPDX-License-Identifier: Apache-2.0
     *) echo "FAIL: unknown argument '${1}' (expected nothing or --check)" >&2; exit 2 ;;
 esac
 require_settings || exit 1

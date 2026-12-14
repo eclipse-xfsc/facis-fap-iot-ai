@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Installs the guard with a stub verifier into a local Kubernetes cluster
 # (kind, k3d, minikube...), in its own namespace, for the end-to-end check
 # (e2e.sh). Local tests only: dev mode, http, a stub instead of the W-Stack.
@@ -30,7 +31,6 @@ esac
 kubectl --context "${ctx}" get ns "${ns}" >/dev/null 2>&1 || kubectl --context "${ctx}" create ns "${ns}"
 
 work="$(mktemp -d)"; chmod 700 "${work}"; trap 'rm -rf "${work}"' EXIT
-# SPDX-License-Identifier: Apache-2.0
 
 # Secrets: created once, kept across re-runs (Hydra encrypts its keys with the
 # system secret). Values go through files, never the command line.

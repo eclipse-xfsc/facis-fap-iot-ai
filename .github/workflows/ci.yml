@@ -174,8 +174,14 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             range="origin/main..HEAD"
           else
-            range="${{ github.event.before }}..${{ github.sha }}"
-            [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ] || range="-1"
+            before="${{ github.event.before }}"
+            # first push (before = 0000...) or force push (before not in the
+            # fetched history): fall back to the pushed commit only
+            if [ "${before}" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${before}" 2>/dev/null; then
+              range="-1"
+            else
+              range="${before}..${{ github.sha }}"
+            fi
           fi
           docker run --rm -v "${GITHUB_WORKSPACE}:/src" -w /src \
             zricethezav/gitleaks:v8.24.3 detect --source=. --no-banner --redact \
