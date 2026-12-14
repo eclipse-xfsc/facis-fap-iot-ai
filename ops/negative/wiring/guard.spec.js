@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // Wiring tests of the guard's login provider (NEG-GUARD-032..037): the real ORCE
 // image runs the flow of the guard's chart. Its dependencies are stubs on the
@@ -18,8 +19,10 @@ const { Stub, send, proxyTo } = require('./harness/stub.js');
 const { Orce, REPO } = require('./harness/orce.js');
 const { testTls } = require('./harness/tls.js');
 const { call, show } = require('./harness/http.js');
+const { chartEnv } = require('./harness/chart.js');
 
-const CHART = path.join(REPO, 'services/guard/helm/facis-guard/files');
+const GUARD_CHART = path.join(REPO, 'services/guard/helm/facis-guard');
+const CHART = path.join(GUARD_CHART, 'files');
 const STUB_VERIFIER = path.join(REPO, 'services/guard/local/stub-verifier.js');
 const CLIENT = 'facis-ai-insight-ui';
 const ORG = 'did:web:org-a.local.test';
@@ -87,21 +90,27 @@ describe('guard wiring', () => {
             { routes: { decision: () => true } }).start();
 
         const at = (s) => 'http://host.docker.internal:' + s.port;
-        const env = {
-            GUARD_HYDRA_ADMIN_URL: at(stubs.hydra),
-            GUARD_POLICY_URL: at(stubs.policy) + '/v1/data/facis/login/decision',
-            GUARD_VERIFIER_URL: at(stubs.verifier),
-            GUARD_VERIFIER_API: 'cvs-1.3',
-            GUARD_VERIFIER_TENANT: 'wiring',
-            GUARD_VERIFIER_GROUP: 'default',
-            GUARD_VERIFIER_PERMISSION_SET: 'wiring-role',
-            GUARD_FIRST_PARTY_CLIENTS: CLIENT,
-            GUARD_STATUS_LIST_ORIGINS: issuerOrigin,
-            GUARD_STATUS_LIST_BIT_ORDER: 'msb',
-            GUARD_ATTEMPT_TTL_SECONDS: '300',
-            GUARD_TRUSTED_PROXY_HOPS: '1',
-            GUARD_DEV: 'false'
-        };
+        // the chart's environment (its login-env ConfigMap) with the chart's defaults,
+        // given only what an install must give; the services the chart names itself
+        // (the authorization server, the policy engine) are replaced by the stubs, same path
+        const chart = chartEnv({
+            chart: GUARD_CHART, template: 'templates/login-provider.yaml', kind: 'ConfigMap', nameSuffix: '-login-env',
+            values: {
+                publicUrl: 'https://login.test',
+                existingSecrets: { hydra: 'wiring', postgres: 'wiring' },
+                policyEngine: { bundleConfigMap: 'wiring' },
+                clients: [{ clientId: CLIENT, redirectUris: ['https://app.test/callback'] }],
+                loginProvider: {
+                    verifier: { url: at(stubs.verifier), tenant: 'wiring', permissionSet: 'wiring-role' },
+                    statusListOrigins: [issuerOrigin]
+                }
+            }
+        });
+        const stubbed = (s, u) => at(s) + new URL(u).pathname.replace(/\/+$/, '');
+        const env = Object.assign({}, chart, {
+            GUARD_HYDRA_ADMIN_URL: stubbed(stubs.hydra, chart.GUARD_HYDRA_ADMIN_URL),
+            GUARD_POLICY_URL: stubbed(stubs.policy, chart.GUARD_POLICY_URL)
+        });
         const guard = (variant, e) => new Orce({
             service: 'guard', variant, env: e, flowsDir: path.join(CHART, 'orce-flows'),
             mounts: [[path.join(CHART, 'vendor'), '/negsuite/vendor']], hosts: ['issuer.test'],

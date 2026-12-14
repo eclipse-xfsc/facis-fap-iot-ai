@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """TB3, inside the cluster: the W-Stack network policies.
 
 The cases need the policies applied on the target (infrastructure/networkpolicy);

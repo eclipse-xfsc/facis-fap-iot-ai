@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The results of a live run: results.json and results.md.
 
 Host names of the target are written as ``<first label>.<target>`` (other

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // Runs inside the ORCE container before Node-RED starts, and prepares its home
 // (/data) as the service's Helm chart does, with the chart's files mounted

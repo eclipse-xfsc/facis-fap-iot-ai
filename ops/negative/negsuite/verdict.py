@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """What one live case observed, and the verdict it gets against the catalogue.
 
 Every case expects a refusal. ``expect`` names the controls allowed to refuse

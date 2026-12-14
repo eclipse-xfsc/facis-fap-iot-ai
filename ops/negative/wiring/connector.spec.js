@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // Wiring tests of the DSP connector (NEG-DSP-001, 011, 013..020, 024): the real
 // ORCE image runs the flows of the connector's chart. Its dependencies are
@@ -19,9 +20,11 @@ const { Stub, send, readJson } = require('./harness/stub.js');
 const { Orce, REPO } = require('./harness/orce.js');
 const { testTls } = require('./harness/tls.js');
 const { call, show } = require('./harness/http.js');
+const { chartEnv } = require('./harness/chart.js');
 const fx = require(path.join(REPO, 'services/dsp-connector/orce/tests/harness/sdjwt-fixtures.js'));
 
-const CHART = path.join(REPO, 'services/dsp-connector/helm/facis-dsp-connector/files');
+const CONNECTOR_CHART = path.join(REPO, 'services/dsp-connector/helm/facis-dsp-connector');
+const CHART = path.join(CONNECTOR_CHART, 'files');
 const DATASET = 'dataset:facis:net-grid-hourly';
 const OFFER = 'offer:facis:net-grid-hourly:read';
 const ADMIN = crypto.randomBytes(24).toString('hex');
@@ -109,38 +112,39 @@ describe('connector wiring', () => {
         stubs.provider = await new Stub('provider', (req, res) => send(res, 500, { error: 'wiring stub' })).start();
 
         const at = (s) => 'http://host.docker.internal:' + s.port;
-        // the chart's settings (templates/_settings.tpl), pointed at the stubs
-        const env = {
-            DSP_IAM_ENFORCE: 'enforce',
-            DSP_IAM_AUDIENCE: fx.CONNECTOR_AUD,
-            DSP_PARTICIPANT_VCT: fx.VCT,
-            DSP_TRUSTED_ISSUERS: ISS,
-            DSP_IAM_VP_TTL_SECONDS: '300',
-            DSP_IAM_DID_CACHE_TTL_SECONDS: '300',
-            DSP_STATUS_LIST_BIT_ORDER: 'msb',
-            DSP_IAM_DISCLOSE: 'legalName,participantRoles',
-            DSP_IAM_CATALOGUE: 'verified',
-            OCM_POLICY_URL: at(stubs.policy),
-            OCM_CRYPTO_URL: at(stubs.crypto),
-            OCM_STORAGE_URL: at(stubs.storage),
-            OCM_RETRIEVAL_URL: at(stubs.retrieval),
-            OCM_TENANT: 'wiring',
-            OCM_ACCOUNT: 'default',
-            OCM_REGION: 'EU',
-            OCM_COUNTRY: 'DE',
-            OCM_KEY_NAMESPACE: 'transit',
-            OCM_KEY_GROUP: 'default',
-            OCM_KEY: 'wiring-key',
-            DSP_ADMIN_TOKEN: ADMIN,
-            DSP_HMAC_SECRET: crypto.randomBytes(24).toString('hex'),
-            DSP_DATA_API_BASE_URL: 'https://data.test',
-            DSP_DEFAULT_TTL_SECONDS: '3600',
-            DSP_TRINO_URL: 'http://127.0.0.1:9',
-            DSP_PG_URI: 'postgres://wiring@127.0.0.1:9/none',
-            SFTP_KAFKA_BROKERS: '127.0.0.1:9',
-            DSP_KAFKA_BOOTSTRAP: '127.0.0.1:9',
-            DSP_INGEST_TOPIC: 'wiring.ingest'
-        };
+        // the chart's environment (its Secret: the settings of templates/_settings.tpl and
+        // the secrets) with the chart's defaults, given the stubs as dependencies. Kafka,
+        // Trino and the connector's database are not part of these cases: a closed port.
+        const closed = '127.0.0.1:9';
+        const env = Object.assign(chartEnv({
+            chart: CONNECTOR_CHART, template: 'templates/orce-secret.yaml', kind: 'Secret', nameSuffix: '-dsp-secrets',
+            values: {
+                dedicatedOrce: { adminToken: 'wiring' },
+                dsp: {
+                    hmacSecret: crypto.randomBytes(24).toString('hex'),
+                    dataApiBaseUrl: 'https://data.test',
+                    kafkaBootstrap: closed,
+                    kafkaBrokers: closed,
+                    trino: { url: 'http://' + closed },
+                    pg: { password: 'wiring' },
+                    iam: {
+                        adminToken: ADMIN,
+                        audience: fx.CONNECTOR_AUD,
+                        participantVct: fx.VCT,
+                        trustedIssuers: ISS,
+                        policyUrl: at(stubs.policy),
+                        wallet: {
+                            cryptoUrl: at(stubs.crypto),
+                            storageUrl: at(stubs.storage),
+                            retrievalUrl: at(stubs.retrieval),
+                            tenant: 'wiring',
+                            keyNamespace: 'transit',
+                            key: 'wiring-key'
+                        }
+                    }
+                }
+            }
+        }), { DSP_PG_URI: 'postgres://wiring@' + closed + '/none' });
         const connector = (variant, e) => new Orce({
             service: 'connector', variant, env: e, flowsDir: path.join(CHART, 'orce-flows'),
             mounts: [[path.join(CHART, 'orce-config'), '/negsuite/config']], hosts: ['issuer.test', 'participant.test', 'other.test'],

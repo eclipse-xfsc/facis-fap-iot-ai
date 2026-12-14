@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 name: Negative test suite
 
 on:
@@ -9,9 +10,9 @@ on:
       - "services/guard/orce/tests/**"
       - "services/dsp-connector/orce/tests/**"
       - "infrastructure/opa/bundle/**"
-      - "services/guard/helm/facis-guard/files/**"
+      - "services/guard/helm/facis-guard/**"
       - "services/guard/local/stub-verifier.js"
-      - "services/dsp-connector/helm/facis-dsp-connector/files/**"
+      - "services/dsp-connector/helm/facis-dsp-connector/**"
       - "services/dsp-connector/orce/flows/**"
       - "services/guard/orce/flows/**"
       - "services/guard/orce/src/**"
@@ -24,9 +25,9 @@ on:
       - "services/guard/orce/tests/**"
       - "services/dsp-connector/orce/tests/**"
       - "infrastructure/opa/bundle/**"
-      - "services/guard/helm/facis-guard/files/**"
+      - "services/guard/helm/facis-guard/**"
       - "services/guard/local/stub-verifier.js"
-      - "services/dsp-connector/helm/facis-dsp-connector/files/**"
+      - "services/dsp-connector/helm/facis-dsp-connector/**"
       - "services/dsp-connector/orce/flows/**"
       - "services/guard/orce/flows/**"
       - "services/guard/orce/src/**"
@@ -81,6 +82,12 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: "20"
+
+      - name: Set up Helm
+        # the wiring tests take each service's environment from its chart (helm template)
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
 
       - name: Wiring tests (guard, DSP connector)
         run: ops/negative/wiring/run.sh all

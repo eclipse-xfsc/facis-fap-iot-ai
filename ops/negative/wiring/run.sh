@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # The wiring tier of the negative suite: starts the real ORCE image with a
 # service's flows (from its Helm chart) and stub dependencies, plays the cases,
 # and always removes the containers it started.
 #
 # Usage: ops/negative/wiring/run.sh [guard|connector|all]     (default: all)
-# Needs: Docker (the image is linux/amd64: emulated on arm64), Node.js 20+, openssl.
+# Needs: Docker (the image is linux/amd64: emulated on arm64), Node.js 20+, openssl, Helm
+#        (each service's environment is rendered from its chart).
 # Env:   ORCE_IMAGE               another image (default: the release the charts pin)
 #        WIRING_READY_TIMEOUT_MS  how long a container may take to start its flows
 #        STUB_BIND                the address the stubs listen on (default 0.0.0.0
@@ -19,7 +21,7 @@ case "${1:-all}" in
     all) services=(guard connector) ;;
     *) echo "usage: $0 [guard|connector|all]" >&2; exit 2 ;;
 esac
-for t in docker node openssl; do command -v "$t" >/dev/null || { echo "missing: $t" >&2; exit 2; }; done
+for t in docker node openssl helm; do command -v "$t" >/dev/null || { echo "missing: $t" >&2; exit 2; }; done
 
 export NEGSUITE_WIRING_RUN="negsuite-wiring-$$-$(date +%s)"
 work="$(mktemp -d)"

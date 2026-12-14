@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """kubectl for the live cases: read logs, and port-forward to cluster-internal
 services (a port-forward reaches the pod through the API server, so it is
 not subject to the cluster's network policies: the suite's own helpers are

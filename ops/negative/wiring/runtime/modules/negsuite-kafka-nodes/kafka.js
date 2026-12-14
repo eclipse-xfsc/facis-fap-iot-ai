@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // Wiring-test stand-ins for the two node types of node-red-contrib-rdkafka the
 // connector's flows use ("kafka-broker", "rdkafka out"). Nothing is sent

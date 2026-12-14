@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """TB1, what the public hosts publish: internal APIs are not routed, a public
 prefix cannot be escaped, the internal ports do not answer, and TLS 1.2 is
 refused (NFR-ICAM-01: TLS 1.3 on all ICAM endpoints).

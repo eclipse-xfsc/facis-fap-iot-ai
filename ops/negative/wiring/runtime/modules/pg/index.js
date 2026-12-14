@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // Wiring-test stub of the PostgreSQL client (the chart installs pg): there is
 // no database, so every connection is refused, as with a database that is down.

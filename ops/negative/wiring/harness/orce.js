@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // Starts the ORCE image (Node-RED) with a service's flows from its Helm chart,
 // prepared as the chart prepares them (runtime/prepare.js), and its

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
 // Mints SD-JWT VCs for the negative suite: credentials the trusted issuer would
 // never issue (expired, not yet valid, vouching for another organisation, ...)
 // signed with its real key, and credentials of a foreign issuer.

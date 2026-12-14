@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The negative test catalogue (cases.yaml): loading and consistency checks.
 
 Each case is one invalid request that must be refused, with where it is

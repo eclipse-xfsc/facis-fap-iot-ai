@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // A dependency stub: an HTTP or HTTPS server on the test host whose answers can
 // be broken on purpose, for every route or for one named route:

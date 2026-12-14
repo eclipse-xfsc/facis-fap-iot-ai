@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Live steps: one function per catalogue case, registered as ``<area>.<name>``.
 
 A step returns an Outcome (what the system answered and which control

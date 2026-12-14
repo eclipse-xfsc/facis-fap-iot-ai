@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """TB2, the DSP connector: a counterparty's requests and the connector's own
 operator routes.
 

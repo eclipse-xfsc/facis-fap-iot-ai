@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Negative test suite: live results, 14 December 2026
 
 The live tier of the negative test suite ([`ops/negative`](../../ops/negative/README.md)) played
@@ -57,8 +58,8 @@ specific to the test host. The network area needs the W-Stack network policies a
   ([`gateway-tls13.yaml`](../../infrastructure/wstack/local/manifests/gateway-tls13.yaml)) is not
   applied on the test host. Check the target cluster's gateway the same way.
 
-**Known gaps confirmed live** (each case's `gap` in [`cases.yaml`](../../ops/negative/cases.yaml)
-has the reason and the owner)
+**All live cases** (each known gap's `gap` in [`cases.yaml`](../../ops/negative/cases.yaml) has
+the reason and the owner)
 
 | Case | Class | Boundary | Expected control | Observed | HTTP | Verdict | Detail |
 |---|---|---|---|---|---|---|---|
@@ -145,5 +146,3 @@ has the reason and the owner)
 | NEG-NET-002 The guard cannot reach the signer (least privilege per caller) | network | TB3 | network | network | - | **PASS** | guard -> signer blocked; guard -> verifier connects |
 | NEG-NET-003 Databases and the secret store are not reachable from a stranger pod | network | TB3 | network | accepted | - | **KNOWN GAP** | a stranger pod connects to cassandra, postgres-rw, openbao (known gap: no policy selects the databases or the secret store) |
 | NEG-NET-004 NATS subjects limited per client | network | TB3 | network | accepted | - | **KNOWN GAP** | a client of the W-Stack namespace may subscribe to every subject ('>') (known gap: NATS runs without subject permissions (upstream deployment)) |
-
-1 case(s) need attention.

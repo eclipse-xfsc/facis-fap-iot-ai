@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // A test CA and one server certificate for the HTTPS stubs (the status lists and
 // the did:web documents must be https), made per run with the openssl CLI. The

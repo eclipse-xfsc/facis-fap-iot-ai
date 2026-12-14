@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Live runner of the negative test suite.
 
 Plays every catalogue case that has a live step against one target and writes
@@ -94,10 +95,13 @@ def _play(selected, ctx, rows: list, verdicts: list) -> None:
         print(f"  {v:13} {c.id:16} {c.title}" + (f"  [{detail}]" if v != verdict.PASS else ""))
 
 
-def _sweep(ctx, when: str) -> None:
+def _sweep(ctx, selected, when: str) -> None:
     """Remove what an earlier, interrupted run left on the target (outage policies,
-    probe pods and namespaces), and say so loudly when that fails."""
+    probe pods and namespaces), and say so loudly when that fails. Only when the
+    selection has a case of an area that creates them (``outage.SWEEP_AREAS``)."""
     if not (ctx.target.get("KUBE_CONTEXT") or ctx.target.get("KUBE_SSH")):
+        return
+    if not any(c.live_step and c.live_step.split(".")[0] in outage.SWEEP_AREAS for c in selected):
         return
     try:
         left = outage.sweep(ctx.kube)
@@ -153,11 +157,11 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, _terminate)
     signal.signal(signal.SIGHUP, _terminate)
     try:
-        _sweep(ctx, "before the run")
+        _sweep(ctx, selected, "before the run")
         _play(selected, ctx, rows, verdicts)
     finally:
         ctx.kube.close()
-        _sweep(ctx, "after the run")
+        _sweep(ctx, selected, "after the run")
     meta = {
         "Date (UTC)": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
         "Target": tgt.name,

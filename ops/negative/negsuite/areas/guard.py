@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """TB2, wallet login: the guard (login provider) behind the authorization server.
 
 Each case starts a real OAuth login (authorization code + PKCE) at the

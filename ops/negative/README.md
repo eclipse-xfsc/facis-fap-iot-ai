@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Negative test suite
 
 Every invalid request the identity and access integration must refuse (fail
@@ -97,9 +98,11 @@ per target.
   W-Stack network policies applied (`infrastructure/networkpolicy`); without
   them they are skipped.
 - The exposure cases only read.
-- Before and after a run the runner deletes, in every namespace, what an
-  interrupted run may have left: NetworkPolicies labelled
-  `negative-test=outage`, pods and namespaces labelled `negative-test=probe`.
+- Before and after a run that includes a guard, dsp or network case, the
+  runner deletes, in every namespace, what an interrupted run may have left:
+  NetworkPolicies labelled `negative-test=outage`, pods and namespaces labelled
+  `negative-test=probe`. That also ends another run's outage: one such run at a
+  time per target. A run of only the exposure or oauth areas does not sweep.
 - For the internal APIs (the guard's admin API, the connector, the signer, the
   status list) the runner holds kubectl port-forwards on `127.0.0.1` of the
   machine it runs on, for the run's duration: any local process can use them

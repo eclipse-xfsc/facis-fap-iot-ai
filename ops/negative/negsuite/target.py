@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The environment a live run plays against: a KEY=VALUE file (targets/*.env).
 
 Everything host- or cluster-specific comes from it, so another environment

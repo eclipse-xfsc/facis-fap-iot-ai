@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Checks the negative test catalogue (cases.yaml): ids, required fields, every
 unit reference names a test that exists, every live step is defined by the
 runner, every gap has a reason and an owner. Prints the coverage counts.

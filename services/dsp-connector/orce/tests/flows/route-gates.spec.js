@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // route-gates.spec.js — a request without a presentation must meet the shared

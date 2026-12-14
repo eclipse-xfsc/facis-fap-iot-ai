@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Unit tests of the negative suite's runner: catalogue rules, verdicts,
 report redaction and target files. Run: python3 -m unittest discover -s ops/negative/tests"""
 
@@ -357,6 +358,34 @@ class RunSelectionTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(run.main(["--list", "--only", "oauth"]), 0)
         self.assertIn("NEG-OAUTH-001", out.getvalue())
+
+
+class SweepTest(unittest.TestCase):
+    def test_only_steps_of_the_sweep_areas_start_an_outage_or_a_probe(self):
+        import inspect
+
+        from negsuite import outage
+
+        for name, s in STEPS.items():
+            # the helpers a step calls live in the same module: check the module, not the function
+            src = inspect.getsource(sys.modules[s.fn.__module__])
+            if "outage.cut(" in src or "probe_pod(" in src:
+                self.assertIn(name.split(".")[0], outage.SWEEP_AREAS, name)
+
+    def test_a_selection_without_a_sweep_area_does_not_sweep(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        import run
+
+        ctx = SimpleNamespace(target={"KUBE_CONTEXT": "kind-test"}, kube=object())
+        exposure = SimpleNamespace(live_step="exposure.x")
+        network = SimpleNamespace(live_step="network.x")
+        with mock.patch.object(run.outage, "sweep", return_value=[]) as sweep:
+            run._sweep(ctx, [exposure], "before the run")
+            sweep.assert_not_called()
+            run._sweep(ctx, [exposure, network], "before the run")
+            sweep.assert_called_once()
 
 
 class LockoutKeyTest(unittest.TestCase):

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Negative test catalogue: every invalid request the identity and access
 # integration must refuse (fail closed), and where it is tested.
 #

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """A small HTTP client for the live cases: no redirects followed, a timeout on
 every request, TLS verified (optionally against an extra CA file), and the
 answer kept even when it is an error status."""

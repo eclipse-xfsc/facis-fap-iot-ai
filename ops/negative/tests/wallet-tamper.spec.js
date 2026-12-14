@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // The test wallet's tamper options (services/guard/local/test-wallet.js),
 // played against a fake verifier that records what the wallet posts.

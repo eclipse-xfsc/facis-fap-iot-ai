@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """TB2, the authorization server (Hydra) the applications log in through.
 
 Authorization requests are refused either with an error page or with a

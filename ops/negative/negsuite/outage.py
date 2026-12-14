@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Dependency outages for the live cases, without touching the dependency.
 
 An outage is a temporary NetworkPolicy on the CALLER: its pods may reach
@@ -147,6 +148,14 @@ def _delete(kube: Kube, namespace: str, name: str) -> None:
             err = str(e)
             time.sleep(2 * (attempt + 1))
     raise RuntimeError(f"the outage policy {namespace}/{name} could not be removed ({err}): delete it by hand")
+
+
+# The areas whose steps create what ``sweep`` removes (outage policies, probe pods
+# and namespaces). A run of other areas only reads or calls APIs, so it does not
+# sweep: an exposure check needs no delete rights and leaves a parallel run's
+# outage alone. tests/test_negsuite.py fails if a step outside these areas
+# starts an outage or a probe.
+SWEEP_AREAS = frozenset({"dsp", "guard", "network"})
 
 
 def sweep(kube: Kube) -> list[str]:

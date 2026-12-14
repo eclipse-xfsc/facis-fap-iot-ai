@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // One HTTP request with a time bound: a request the service does not answer
 // within the bound ends as {timedOut: true}, never as a hang of the suite.

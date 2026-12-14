@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // Wiring-test stub of node-rdkafka (the chart builds the real one): there is no
 // Kafka, so a client cannot be created, as with a broker that is unreachable.

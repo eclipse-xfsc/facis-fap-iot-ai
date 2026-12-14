@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Wiring tests
 
 The cases a unit test cannot see: how the flows are wired (HTTP in and out
@@ -11,7 +12,7 @@ ops/negative/wiring/run.sh              # guard and DSP connector, about 70 s wi
 ops/negative/wiring/run.sh guard        # or connector
 ```
 
-Needs Docker, Node.js 20+ and openssl. The image (`ecofacis/xfsc-orce`, the
+Needs Docker, Node.js 20+, openssl and Helm. The image (`ecofacis/xfsc-orce`, the
 release the charts pin) is linux/amd64: on an arm64 machine Docker emulates it.
 `run.sh` pulls it if missing and always removes the containers it started.
 
@@ -22,6 +23,11 @@ release the charts pin) is linux/amd64: on an arm64 machine Docker emulates it.
   containers do. The connector's database client, Kafka client and Kafka nodes
   are stand-ins (`runtime/modules/`): no database, no Kafka, and each Kafka
   publish is logged as `NEGSUITE_KAFKA_PUBLISH`.
+- `harness/chart.js` renders each service's environment from its chart
+  (`helm template`, the chart's defaults plus what an install must give), so a
+  changed default in `values.yaml` or a template reaches the tests. Only the
+  dependencies' addresses point at the stubs, and Kafka, Trino and the
+  connector's database at a closed port.
 - `harness/stub.js` serves each dependency from the test host (HTTP, or HTTPS
   with a CA made per run by `harness/tls.js`). A stub, or one of its routes, can
   be `refused`, `reset`, `hang`, `error` (500) or `garbage`.

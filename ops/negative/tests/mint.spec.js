@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // node --test ops/negative/tests/*.spec.js
 const test = require('node:test');
