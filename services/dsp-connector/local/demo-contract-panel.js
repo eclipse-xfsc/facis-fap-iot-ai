@@ -251,18 +251,17 @@ const PANEL = `<html lang="en"><head><meta charset="utf-8"><title>DSP contract d
 <div id="contractDesc" class="desc">-</div>
 <details><summary>raw JSON</summary><pre id="terms">-</pre></details>
 <button class="primary" onclick="createContract()">Create contract</button>
-<h3>Test access with the 3 users (single output)</h3>
-<button onclick="testUser(0)">Energy Coop user · data_analyst (expect allow)</button>
-<button onclick="testUser(1)">Energy Coop user · operator (expect deny: role not in contract)</button>
-<button onclick="testUser(2)">Mobility Lab user · data_analyst (expect deny: no contract City-Mobility Lab)</button>
 <pre id="out1">-</pre>
 </section>
 <section class="card">
-<h2>2 · Active contracts — revoke one</h2>
+<h2>2 · Active contracts — test access, then revoke one</h2>
 <div id="contracts"><span class="hint">loading...</span></div>
-<h3>Test access with the Energy Coop analyst (single output)</h3>
-<button onclick="testAfterRevoke('check')">Policy check as Energy Coop analyst (expect deny)</button>
-<button onclick="testAfterRevoke('data')">Data preview as Energy Coop analyst (expect deny)</button>
+<h3>Test access (single output) — with an active contract the Energy Coop analyst is allowed, without one everything is denied</h3>
+<button onclick="testUser(0)">Energy Coop user · data_analyst (expect allow with a contract)</button>
+<button onclick="testUser(1)">Energy Coop user · operator (expect deny: role not in contract)</button>
+<button onclick="testUser(2)">Mobility Lab user · data_analyst (expect deny: no contract City-Mobility Lab)</button>
+<button onclick="testAfterRevoke('check')">Policy check as Energy Coop analyst (expect deny after revoke)</button>
+<button onclick="testAfterRevoke('data')">Data preview as Energy Coop analyst (expect deny after revoke)</button>
 <pre id="out2">-</pre>
 </section>
 </div>
@@ -369,12 +368,12 @@ function needContract(outId) {
   return true;
 }
 async function testUser(i) {
-  if (needContract('out1')) return;
+  if (needContract('out2')) return;
   var u = USERS[i], ct = currentContract();
   var r = await req('/demo/check', { method: 'POST', body: JSON.stringify({ contractType: ct, role: u.role, org_did: u.org }) });
   var d = (r.body && r.body.decision) || {};
   var pass = d.allow === u.expect;
-  show('out1', u.label + ' [' + u.role + ' @ ' + u.org + '] on ' + ct + ' -> allow=' + d.allow + ', ' + (pass ? 'OK' : 'UNEXPECTED') + (d.reason ? ' | ' + d.reason : ''), pass ? 'ok' : 'ko');
+  show('out2', u.label + ' [' + u.role + ' @ ' + u.org + '] on ' + ct + ' -> allow=' + d.allow + ', ' + (pass ? 'OK' : 'UNEXPECTED') + (d.reason ? ' | ' + d.reason : ''), pass ? 'ok' : 'ko');
 }
 async function revoke(ct) {
   var r = await req('/demo/contract', { method: 'DELETE', body: JSON.stringify({ contractType: ct }) });
