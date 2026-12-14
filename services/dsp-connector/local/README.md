@@ -117,3 +117,27 @@ All decisions go through the real policy bundle (`facis.contract.enforce`,
 including the contract `columns` term); only the Trino rows and the connector
 HTTP endpoints are mocked. The Keycloak user of the counterparty organisation
 is created directly in Keycloak, not by the panel.
+
+## Demo panel: DSP contract lifecycle (create / revoke)
+
+`demo-contract-panel.js` is a single-file local demo UI (no build, no
+dependencies) that drives the full contract lifecycle against a local OPA:
+create a contract between City (Org1, data owner) and Energy Coop (Org2,
+consumer) with explicit terms (date window, visible columns, role, assignee
+DID), list the active contracts, test that a user of Energy Coop gets exactly
+the rows and columns the contract names (and that other users/orgs are
+denied), then revoke a contract and verify the access is gone. See
+[docs/demo-scenario-contract.md](../../../docs/demo-scenario-contract.md) for
+the step-by-step scenario.
+
+```bash
+# from the repository root, one command:
+services/dsp-connector/local/run-demo.sh        # http://localhost:8091/
+# headless check of the whole scenario (no browser):
+services/dsp-connector/local/demo-contract-panel.test.sh
+```
+
+All decisions go through the real policy bundle (`facis.contract.enforce`,
+including the contract `columns` term); only the Trino rows and the connector
+HTTP endpoints are mocked. The Keycloak user of Energy Coop is created
+directly in Keycloak, not by the panel.
