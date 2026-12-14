@@ -290,13 +290,27 @@ credential is real and its revocation can be timed:
 
 - **The guard can't check roles per application** behind Keycloak, because it sees only
   Keycloak as its client. Each application keeps its own role check.
-- **Logout.** Logging out of Keycloak doesn't call the guard. The guard keeps no session (every
-  login presents again), so there's nothing to end there.
+- **Logout.** Logging out of Keycloak doesn't call the guard: the identity provider has no logout
+  URL. With the guard's remembered login off, there is nothing to end there. With it on, the
+  remembered login lasts until its window ends, so a login right after a Keycloak logout, in the
+  same browser, needs no new presentation (it is still checked against the status list and the
+  login policy).
 - **Users stay in the realm** after their last login, with the roles of their last credential.
   They can't log in again without a valid credential, but an administrator may want to clean
   them up from time to time (a reinstalled wallet leaves one behind).
 - **Roles per credential, not per application.** Keycloak keeps every FAP role the credential
   holds, whatever the application: which roles an application accepts stays that application's
-  check (the guard's policy data only says which roles may come through Keycloak at all).
+  check. The guard's policy data for Keycloak's client only decides whether the login is allowed
+  (one allowed role is enough); it doesn't filter the roles that come through.
+- **The username is the holder's DID**, and Keycloak's usernames hold at most 255 characters. A
+  longer DID (a P-521 `did:jwk` is about 300) can't log in: Keycloak refuses the user, and the
+  login fails with an error rather than creating anything.
+- **Revocation within 5 minutes** holds for the clients the script sets up (5-minute tokens and
+  client sessions, no refresh token). Another client added to the realm by hand gets the realm's
+  defaults, unless it is set up the same way.
+- **Earlier versions of this branch** set the identity provider, the client and the flows
+  `facis-guard wallet only` and `facis-guard first login` up in the realm `facis`. A test
+  environment that ran them should delete those there (Identity providers, Clients,
+  Authentication), and reset the client's browser flow override if the client is kept.
 - **Keycloak's own OID4VP verifier** (26.8, experimental) isn't used: the presentation is checked
   by the W-Stack verifier through the guard.

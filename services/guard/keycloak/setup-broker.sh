@@ -193,19 +193,20 @@ flow() {
         id="$(jq -r --arg a "${alias}" '.[] | select(.alias == $a) | .id' "${work}/out")"
         echo "   flow created: ${alias}" >&2
     fi
-    # other executions out, the one wanted in
+    # other executions out, the one wanted in. Top level only: deleting a sub-flow
+    # deletes its children, which would then answer 404
     must 200 GET "${R}/authentication/flows/${enc}/executions"
-    for x in $(jq -r --arg p "${provider}" '.[] | select(.providerId != $p) | .id' "${work}/out"); do
+    for x in $(jq -r --arg p "${provider}" '.[] | select(.level == 0 and .providerId != $p) | .id' "${work}/out"); do
         must 204 DELETE "${R}/authentication/executions/${x}"
         echo "   flow ${alias}: removed an execution" >&2
     done
     must 200 GET "${R}/authentication/flows/${enc}/executions"
-    if ! jq -e --arg p "${provider}" 'any(.[]; .providerId == $p)' "${work}/out" >/dev/null; then
+    if ! jq -e --arg p "${provider}" 'any(.[]; .level == 0 and .providerId == $p)' "${work}/out" >/dev/null; then
         jq -n --arg p "${provider}" '{provider: $p}' > "${work}/b"
         must 201 POST "${R}/authentication/flows/${enc}/executions/execution" "${work}/b"
         must 200 GET "${R}/authentication/flows/${enc}/executions"
     fi
-    jq --arg p "${provider}" '[.[] | select(.providerId == $p)][0]' "${work}/out" > "${work}/ex"
+    jq --arg p "${provider}" '[.[] | select(.level == 0 and .providerId == $p)][0]' "${work}/out" > "${work}/ex"
     ex="$(jq -r .id "${work}/ex")"
     if [ "$(jq -r .requirement "${work}/ex")" != REQUIRED ]; then
         jq '.requirement = "REQUIRED"' "${work}/ex" > "${work}/b"
