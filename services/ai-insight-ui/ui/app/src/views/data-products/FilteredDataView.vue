@@ -62,13 +62,14 @@ async function load(): Promise<void> {
 // facis.contract/enforce with the verified token claims, so the rows/columns
 // are exactly the contract's date window + visible columns. Revoking the
 // contract (here or on the demo panel :8091) turns this into HTTP 403.
-type Contract = Record<string, any>
+interface Decision { allow: boolean; reason?: string; predicate?: string; columns?: string[] }
+type Contract = Record<string, unknown> & { assignee?: string }
 const tab = ref<'profile' | 'contract'>('profile')
 const contracts = ref<Record<string, Contract>>({})
 const selectedCt = ref<string>('')
 const ctLoading = ref(false)
 const ctError = ref<string | null>(null)
-const ctResult = ref<{ decision: any; contract: Contract | null; columns: string[]; rowCount: number; rows: Record<string, unknown>[] } | null>(null)
+const ctResult = ref<{ decision: Decision; contract: Contract | null; columns: string[]; rowCount: number; rows: Record<string, unknown>[] } | null>(null)
 const myOrg = computed(() => {
   const t = getAccessToken()
   if (!t) return ''
@@ -87,12 +88,7 @@ const ctInfo = computed(() => {
   const r = ctResult.value
   return r ? `${describeFilter(r.decision?.predicate || '', r.columns)} via contract, ${r.rowCount} rows` : ''
 })
-function describeContract(c: Contract & { id: string }): string {
-  const win = c.date_from && c.date_to ? `from ${c.date_from} to ${c.date_to}`
-    : c.date_from ? `from ${c.date_from} (open-ended)` : 'with no date bound'
-  const cols = Array.isArray(c.columns) && c.columns.length ? c.columns.join(', ') : 'all columns'
-  return `${c.id}: ${c.assigner || 'provider'} grants ${c.assignee || '?'} role ${Array.isArray(c.roles) ? c.roles.join(', ') : c.roles} on ${c.dataset || ASSET_ID}, ${win}, columns: ${cols}.`
-}
+
 async function authHeaders(): Promise<HeadersInit> {
   const token = getAccessToken()
   return { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }
@@ -107,6 +103,7 @@ async function loadContracts(): Promise<void> {
     contracts.value = body?.contracts ?? {}
     const mine = myContracts.value
     if (!mine.some((c) => c.id === selectedCt.value)) selectedCt.value = mine.length ? mine[mine.length - 1].id : ''
+    await loadContractData()
   } catch { /* keep the previous list */ }
 }
 async function loadContractData(): Promise<void> {
@@ -131,29 +128,6 @@ async function loadContractData(): Promise<void> {
     ctLoading.value = false
   }
 }
-async function revokeContract(): Promise<void> {
-  if (!selectedCt.value) return
-  ctLoading.value = true
-  ctError.value = null
-  try {
-    const r = await fetch('/demo/contract', {
-      method: 'DELETE',
-      headers: await authHeaders(),
-      body: JSON.stringify({ contractType: selectedCt.value })
-    })
-    const body = await r.json().catch(() => null)
-    if (!r.ok) { ctError.value = errorMessage(r.status, body); return }
-    ctResult.value = null
-    await loadContracts()
-    // after revocation, prove the access is gone: the next load must be denied
-    await loadContractData()
-  } catch {
-    ctError.value = networkErrorMessage()
-  } finally {
-    ctLoading.value = false
-  }
-}
-
 onMounted(() => { load(); loadContracts() })
 </script>
 
@@ -169,7 +143,7 @@ onMounted(() => { load(); loadContracts() })
       <span class="filtered-toolbar__profile">profile: <b>{{ auth.user?.role ?? 'not logged in' }}</b></span>
       <Button :label="'By profile'" size="small" :outlined="tab !== 'profile'" @click="tab = 'profile'; load()" />
       <Button :label="'Via DSP contract'" size="small" :outlined="tab !== 'contract'" @click="tab = 'contract'; loadContracts()" />
-      <Button label="Reload" icon="pi-refresh" size="small" :loading="loading" @click="tab === 'profile' ? load() : loadContractData()" />
+      <Button label="Reload" icon="pi-refresh" size="small" :loading="loading || ctLoading" @click="tab === 'profile' ? load() : loadContractData()" />
     </div>
 
     <template v-if="tab === 'profile'">
@@ -197,21 +171,13 @@ onMounted(() => { load(); loadContracts() })
     </template>
 
     <template v-else>
-      <div class="contract-picker">
-        <div v-if="myContracts.length === 0" class="filtered-info">
-          No active DSP contract for your organisation ({{ myOrg || 'unknown org' }}).
-          Create one on the demo panel at http://localhost:8091/.
-        </div>
+      <div v-if="myContracts.length > 1" class="contract-picker">
         <div v-for="c in myContracts" :key="c.id" class="contract-item">
           <label class="contract-item__label">
-            <input type="radio" name="ct" :value="c.id" v-model="selectedCt" />
-            <span class="contract-item__desc">{{ describeContract(c) }}</span>
+            <input v-model="selectedCt" type="radio" name="ct" :value="c.id" @change="loadContractData" />
+            <span class="contract-item__desc">{{ c.id }}</span>
           </label>
         </div>
-      </div>
-      <div class="filtered-toolbar">
-        <Button label="Load data via contract" size="small" :loading="ctLoading" :disabled="!selectedCt" @click="loadContractData" />
-        <Button label="Revoke contract" size="small" severity="danger" :loading="ctLoading" :disabled="!selectedCt" @click="revokeContract" />
       </div>
       <p v-if="ctInfo" class="filtered-info">{{ ctInfo }}</p>
       <p v-if="ctError" class="filtered-error">{{ ctError }}</p>
@@ -226,13 +192,13 @@ onMounted(() => { load(); loadContracts() })
         :search-fields="ctResult.columns"
         empty-icon="pi-file"
         empty-title="No rows"
-        empty-message="The contract's date window matched no rows."
+        empty-message="The date window matched no rows."
       />
       <EmptyState
         v-else-if="!ctError"
         icon="pi-file"
-        title="Nothing loaded yet"
-        message="Select a contract and load the data you may see through it."
+        title="Loading"
+        message="Loading the data you may access..."
       />
     </template>
   </div>
