@@ -112,7 +112,10 @@ They cover:
 - **People who leave an organisation.** Their pick-up is refused at once (the
   membership is checked again, not taken from the session). Their grant stays
   listed for the administrators, marked as having left, until it is withdrawn,
-  which revokes their credentials.
+  which revokes their credentials. Leaving Keycloak's group revokes nothing by
+  itself: until an administrator withdraws the grant, their credentials stay
+  valid and an offer made before they left can still be redeemed (it is then
+  revoked at the withdrawal).
 - **The issuing plugin keeps offers in memory.** If it restarts before the app
   has seen a redemption, the app reads 404 and shows the offer as expired, even
   for an offer redeemed seconds before; that credential can then only be

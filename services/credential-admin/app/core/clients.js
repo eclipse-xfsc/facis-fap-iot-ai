@@ -40,9 +40,18 @@ class Keycloak {
         if (hits.length !== 1) throw new Error(hits.length ? 'several groups carry ' + orgDid : 'no group carries ' + orgDid);
         return hits[0];
     }
+    // All of them, page by page: the pick-up check and the "left" label rely on a
+    // complete list, so a list that would be cut short is an error instead.
     async members(orgDid) {
         const g = await this.orgGroup(orgDid);
-        const users = await this.get('/groups/' + encodeURIComponent(g.id) + '/members?briefRepresentation=true&max=1000');
+        const PAGE = 500, PAGES = 100;
+        const users = [];
+        for (let i = 0; ; i++) {
+            if (i === PAGES) throw new Error('the group of ' + orgDid + ' has more than ' + PAGE * PAGES + ' members');
+            const page = await this.get('/groups/' + encodeURIComponent(g.id) + '/members?briefRepresentation=true&first=' + i * PAGE + '&max=' + PAGE);
+            users.push(...page);
+            if (page.length < PAGE) break;
+        }
         return users.filter((u) => u.enabled !== false).map((u) => ({
             sub: u.id, username: u.username, email: u.email || null, emailVerified: u.emailVerified === true,
             name: [u.firstName, u.lastName].filter(Boolean).join(' ') || null

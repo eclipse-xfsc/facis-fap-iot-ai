@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { makeServer } = require('../app/server');
+const { makeServer, Sessions, PENDING_MAX } = require('../app/server');
 const { Service } = require('../app/core/service');
 const { Store } = require('../app/core/store');
 const { fakes, ADMIN, ADA } = require('./fakes');
@@ -121,4 +121,18 @@ test('an oversized body is answered 413', async (t) => {
     const r = await fetch(base + '/api/members/' + ADA.sub + '/grant', { method: 'PUT', body: JSON.stringify({ roles: ['operator'], pad: 'x'.repeat(40000) }),
         headers: { cookie: admin.cookie, 'content-type': 'application/json', 'x-csrf': admin.csrf, origin: cfg.publicUrl } });
     assert.strictEqual(r.status, 413);
+});
+
+test('a flood of unfinished sign-ins drops the oldest one, and never stops a sign-in or a signed-in session', () => {
+    const sessions = new Sessions(false);
+    const res = () => { const r = { setHeader: (k, v) => { r.cookie = v; } }; return r; };
+    const first = sessions.create(res(), { pending: { state: 'first' } });
+    for (let i = 1; i < PENDING_MAX; i++) sessions.create(res(), { pending: { state: 's' + i } });
+    assert.strictEqual(sessions.map.size, PENDING_MAX);
+    const last = sessions.create(res(), { pending: { state: 'last' } });   // past the cap: no refusal
+    assert.strictEqual(sessions.map.size, PENDING_MAX);
+    assert.ok(!sessions.map.has(first.id), 'the oldest pending sign-in is dropped');
+    assert.ok(sessions.map.has(last.id));
+    const signedIn = sessions.create(res(), { p: { sub: 'did:example:ada' } });   // finishing a sign-in still works
+    assert.ok(sessions.map.has(signedIn.id));
 });

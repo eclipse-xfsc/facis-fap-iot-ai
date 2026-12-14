@@ -63,6 +63,10 @@ function config() {
 const IDLE_MS = 30 * 60000;
 const ABSOLUTE_MS = 8 * 3600000;
 const PENDING_MS = 10 * 60000;          // a sign-in not finished in ten minutes is dropped
+// Separate caps: pending sign-ins come from unauthenticated GET /login, so when
+// they are full the oldest one is dropped (never a refusal, which would keep
+// everyone out); only signed-in sessions are refused past their own cap.
+const PENDING_MAX = 5000;
 const SESSIONS_MAX = 20000;
 class Sessions {
     constructor(secure) { this.map = new Map(); this.name = secure ? '__Host-cadm' : 'cadm'; this.secure = secure; }
@@ -77,8 +81,14 @@ class Sessions {
     }
     create(res, data) {
         const now = Date.now();
-        for (const [k, s] of this.map) if (now - s.seen > IDLE_MS || (!s.p && now - s.created > PENDING_MS)) this.map.delete(k);
-        if (this.map.size >= SESSIONS_MAX) throw Object.assign(new Error('too many sessions'), { status: 503 });
+        let oldestPending = null, pending = 0, signedIn = 0;
+        for (const [k, s] of this.map) {
+            if (now - s.seen > IDLE_MS || (!s.p && now - s.created > PENDING_MS)) { this.map.delete(k); continue; }
+            if (s.p) signedIn++;
+            else { pending++; if (!oldestPending) oldestPending = k; }   // the map keeps insertion order
+        }
+        if (data.p && signedIn >= SESSIONS_MAX) throw Object.assign(new Error('too many sessions'), { status: 503 });
+        if (!data.p && pending >= PENDING_MAX) this.map.delete(oldestPending);
         const id = crypto.randomBytes(32).toString('base64url');
         const s = Object.assign({ id, created: Date.now(), seen: Date.now(), csrf: crypto.randomBytes(24).toString('base64url') }, data);
         this.map.set(id, s);
@@ -139,7 +149,7 @@ function makeServer(c, svc, oidc) {
             }
             if (req.method === 'GET' && p === '/login') {
                 const { url, pending } = await oidc.start();
-                try { sessions.create(res, { pending }); } catch (e) { return send(res, 503, { error: 'Too many sign-ins in progress. Try again in a few minutes.' }); }
+                sessions.create(res, { pending });   // never refused: past the cap, the oldest pending sign-in goes
                 return redirect(res, url);
             }
             if (req.method === 'GET' && p === '/callback') {
@@ -216,4 +226,4 @@ if (require.main === module) {
     makeServer(c, svc, oidc).listen(c.port, () => console.log('credential administration on :' + c.port + ' for ' + c.publicUrl));
 }
 
-module.exports = { makeServer, Sessions };
+module.exports = { makeServer, Sessions, PENDING_MAX, SESSIONS_MAX };

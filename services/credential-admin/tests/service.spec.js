@@ -162,6 +162,22 @@ test('Keycloak client: the organisation\'s members come from the one group carry
     assert.ok(asked.every((u) => u.startsWith('http://kc:8080/')));
 });
 
+test('Keycloak client: a group past one page of members is listed in full', async () => {
+    const { Keycloak } = require('../app/core/clients');
+    const everyone = Array.from({ length: 1203 }, (_, i) => ({ id: 'u' + i, username: 'p' + i }));
+    const json = (o) => ({ ok: true, status: 200, json: async () => o });
+    const fetch = async (u) => {
+        if (u.endsWith('/protocol/openid-connect/token')) return json({ access_token: 't', expires_in: 60 });
+        if (u.includes('/groups?')) return json([{ id: 'g2', attributes: { org_did: ['did:web:acme.example'] } }]);
+        const q = new URL(u).searchParams;
+        return json(everyone.slice(Number(q.get('first')), Number(q.get('first')) + Number(q.get('max'))));
+    };
+    const kc = new Keycloak({ baseUrl: 'http://kc:8080/', realm: 'facis', clientId: 'c', clientSecret: 's', fetch });
+    const members = await kc.members('did:web:acme.example');
+    assert.strictEqual(members.length, 1203);
+    assert.strictEqual(members[1202].sub, 'u1202');
+});
+
 function clocked() {
     const f = fakes();
     const clock = { now: Date.now() };

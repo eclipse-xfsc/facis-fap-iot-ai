@@ -85,9 +85,15 @@ async function loadPeople() {
     $('people').tBodies[0].replaceChildren(...people.map((m) => {
         const g = m.grant && !m.grant.withdrawn ? m.grant : null;
         const counts = g ? g.credentials.reduce((a, c) => { a[c.state] = (a[c.state] || 0) + 1; return a; }, {}) : {};
-        const b = el('button', { type: 'button', className: 'secondary small', textContent: m.self ? 'You' : m.left ? 'Withdraw' : g ? 'Change' : 'Grant roles', disabled: m.self });
+        // someone who left, withdrawn already, is still listed while a revocation failed:
+        // the editor then offers the per-credential Revoke (the sweep also retries)
+        const leftWithdrawn = m.left && m.grant && m.grant.withdrawn;
+        const b = el('button', { type: 'button', className: 'secondary small',
+            textContent: m.self ? 'You' : leftWithdrawn ? 'Credentials' : m.left ? 'Withdraw' : g ? 'Change' : 'Grant roles', disabled: m.self });
         b.addEventListener('click', () => openEditor(m));
-        return el('tr', {}, el('td', {}, m.name || m.username || m.sub, el('small', { textContent: m.left ? 'left the organisation: withdraw the roles' : m.email || '(no e-mail)' })),
+        const note = leftWithdrawn ? 'left the organisation, roles withdrawn: a revocation failed and is retried'
+            : m.left ? 'left the organisation: withdraw the roles' : m.email || '(no e-mail)';
+        return el('tr', {}, el('td', {}, m.name || m.username || m.sub, el('small', { textContent: note })),
             el('td', { textContent: g ? roleNames(g.roles) : '—' }), el('td', { textContent: g ? day(g.validUntil) : '' }),
             el('td', { textContent: Object.entries(counts).map(([k, v]) => v + ' ' + k).join(', ') }), el('td', {}, b));
     }));
