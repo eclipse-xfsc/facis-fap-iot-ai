@@ -1,0 +1,12 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "facis-credential-admin.fullname" . }}
+  labels:
+    {{- include "facis-credential-admin.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "facis-credential-admin.selectorLabels" . | nindent 4 }}
+  ports:
+    - { name: http, port: {{ .Values.service.port }}, targetPort: http }

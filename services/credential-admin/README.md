@@ -84,6 +84,12 @@ See [docs/qa-manual-test.md](docs/qa-manual-test.md): Keycloak setup
 (`keycloak/setup.sh`), the test issuer with its API token, `local/run.sh`, and
 the test cases.
 
+## Deploy it
+
+With the Helm chart in [helm/facis-credential-admin](helm/facis-credential-admin/README.md).
+It runs the stock `node` image with the app's code mounted from a ConfigMap,
+so there is no image of its own to build.
+
 ## Tests
 
 ```bash
@@ -98,8 +104,6 @@ They cover:
 
 ## Not yet done
 
-- **No Helm chart or container image yet.** It runs with `node` on the host
-  (`local/run.sh`).
 - **Each person belongs to one organisation.** A person in two organisation
   groups gets both DIDs in the token (the `org_did` mapper is multivalued and
   aggregates the groups' attributes) and is refused. Organisation groups are

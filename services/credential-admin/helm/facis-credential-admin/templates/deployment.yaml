@@ -1,0 +1,136 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- $full := include "facis-credential-admin.fullname" . }}
+{{- $o := .Values.oidc }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-env
+  labels:
+    {{- include "facis-credential-admin.labels" . | nindent 4 }}
+data:
+  PUBLIC_URL: {{ include "facis-credential-admin.publicUrl" . | quote }}
+  OIDC_ISSUER: {{ required "oidc.issuer is required (the Keycloak realm URL)" $o.issuer | quote }}
+  OIDC_CLIENT_ID: {{ $o.clientId | quote }}
+  ADMIN_ROLE: {{ $o.adminRole | quote }}
+  {{- with $o.adminRolesClaim }}
+  ADMIN_ROLES_CLAIM: {{ . | quote }}
+  {{- end }}
+  ORG_CLAIM: {{ $o.orgClaim | quote }}
+  ORG_ATTRIBUTE: {{ $o.orgAttribute | quote }}
+  KEYCLOAK_URL: {{ required "keycloak.url is required (Keycloak's base URL)" .Values.keycloak.url | quote }}
+  KEYCLOAK_REALM: {{ .Values.keycloak.realm | quote }}
+  ISSUER_URL: {{ required "issuer.url is required (the issuing plugin's offer API)" .Values.issuer.url | quote }}
+  ISSUER_ORIGIN: {{ required "issuer.origin is required (https://<tenant host>)" .Values.issuer.origin | quote }}
+  STATUS_URL: {{ required "statusList.url is required (the status list service)" .Values.statusList.url | quote }}
+  STATUS_TENANT: {{ required "statusList.tenant is required (the W-Stack tenant)" .Values.statusList.tenant | quote }}
+  WEB_WALLETS: {{ toJson .Values.webWallets | quote }}
+  PORT: "8080"
+  DATA_FILE: /data/credential-admin.json
+  OIDC_CLIENT_SECRET_FILE: /secrets/client-secret
+  ISSUER_TOKEN_FILE: /secrets/issuer-token
+---
+# The app's code (files/app, copied from services/credential-admin/app by
+# sync-app.sh), mounted into the stock Node image. ConfigMap keys hold no "/",
+# so core/x.js is stored as core__x.js and mounted back at its path.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-app
+  labels:
+    {{- include "facis-credential-admin.labels" . | nindent 4 }}
+data:
+{{- range $path, $_ := .Files.Glob "files/app/**" }}
+  {{ trimPrefix "files/app/" $path | replace "/" "__" }}: |
+{{ $.Files.Get $path | indent 4 }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "facis-credential-admin.labels" . | nindent 4 }}
+spec:
+  # Records are one file and sessions are held in memory: one replica, and
+  # never two at once (Recreate stops the old pod before the new one starts).
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "facis-credential-admin.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "facis-credential-admin.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/env: {{ toJson (list .Values.publicUrl .Values.oidc .Values.keycloak .Values.issuer .Values.statusList .Values.webWallets) | sha256sum | trunc 16 }}
+        checksum/app: {{ .Files.Glob "files/app/**" | toString | sha256sum | trunc 16 }}
+        checksum/secret: {{ toJson (list .Values.secrets .Values.existingSecret) | sha256sum | trunc 16 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: {{ include "facis-credential-admin.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "/app/server.js"]
+          envFrom:
+            - configMapRef: { name: {{ $full }}-env }
+          {{- if .Values.caBundle.configMap }}
+          env:
+            - { name: NODE_EXTRA_CA_CERTS, value: {{ printf "/etc/credential-admin-ca/%s" .Values.caBundle.key | quote }} }
+          {{- end }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: app, mountPath: /app, readOnly: true }
+            - { name: data, mountPath: /data }
+            - { name: secrets, mountPath: /secrets, readOnly: true }
+            {{- if .Values.caBundle.configMap }}
+            - { name: ca, mountPath: /etc/credential-admin-ca, readOnly: true }
+            {{- end }}
+          resources: {{ toJson .Values.resources }}
+      volumes:
+        - name: app
+          configMap:
+            name: {{ $full }}-app
+            items:
+              {{- range $path, $_ := .Files.Glob "files/app/**" }}
+              {{- $rel := trimPrefix "files/app/" $path }}
+              - { key: {{ $rel | replace "/" "__" | quote }}, path: {{ $rel | quote }} }
+              {{- end }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" $full) .Values.persistence.existingClaim }}
+        - name: secrets
+          secret:
+            secretName: {{ include "facis-credential-admin.secretName" . }}
+            items:
+              - { key: client-secret, path: client-secret }
+              - { key: issuer-token, path: issuer-token }
+        {{- if .Values.caBundle.configMap }}
+        - name: ca
+          configMap: { name: {{ .Values.caBundle.configMap }} }
+        {{- end }}

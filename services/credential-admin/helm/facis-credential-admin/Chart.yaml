@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v2
+name: facis-credential-admin
+description: >-
+  Organisation credential administration for the FAP IoT & AI: an organisation's
+  administrators grant roles to their people (signed in with Keycloak), who then
+  add their role credential to their wallet. Issues through the W-Stack issuing
+  plugin and revokes through the status list service.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
