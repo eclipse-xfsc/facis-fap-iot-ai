@@ -139,7 +139,16 @@ def row_for(stem: str, label: str, threshold: str, doc):
             if verified_rate is not None and verified_rate < 0.99:
                 failed = True
         if failed:
-            measured = f"p95 {p95:.0f} ms" if p95 is not None else "no samples in export"
+            # k6 exports an empty trend's p(95) as 0, so on the FAIL path use
+            # the same empty-trend test and say so, with the vp_verified rate
+            if p95 is None or k6_metric_max(doc, trend) == 0:
+                measured = "no samples in export"
+                if stem == "k6-vp-verify":
+                    verified_rate = k6_metric_rate(doc, "vp_verified")
+                    if verified_rate is not None:
+                        measured += f", vp_verified {verified_rate * 100:.0f}%"
+            else:
+                measured = f"p95 {p95:.0f} ms"
             return (label, threshold, measured, "FAIL")
         # k6 exports an empty trend's p(95) as 0: that means no samples, not a
         # 0 ms run (a real HTTP leg is never exactly 0 ms, so max == 0 works)

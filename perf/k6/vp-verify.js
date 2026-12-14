@@ -178,25 +178,30 @@ export default async function () {
     const postOk = post.status === 200 || post.status === 202 || post.status === 204;
     let record = null;
     let verified = false;
-    // poll until verified, rejected, or the deadline: a verification slower
-    // than the 500 ms target must still be timed, not silently failed
-    while (!verified && Date.now() - t0 < VERIFY_TIMEOUT_MS) {
-        record = http.get(
-            `${VERIFIER}/v1/tenants/${TENANT}/internal/presentations/${state}`,
-            { headers: h, tags: { leg: 'vp-record', name: 'vp-record' } },
-        );
-        // read the status from the body on any HTTP code: a 409 can carry
-        // presentation-rejected (definitive), not only presentation-pending
-        let status = null;
-        try { status = record.json('status'); } catch (e) { status = null; }
-        if (status === 'presentation-received') {
-            verified = true;
-        } else if (status === 'presentation-rejected') {
-            break; // definitive rejection: stop polling
-        } else if (record.status === 404 || record.status === 409) {
-            sleep(0.05); // record not ready yet; keep polling
-        } else {
-            break;
+    // poll only when the POST was accepted: after a refused post there is
+    // nothing to verify, and polling the pending record for the full timeout
+    // would just load the verifier
+    if (postOk) {
+        // poll until verified, rejected, or the deadline: a verification
+        // slower than the 500 ms target must still be timed, not silently failed
+        while (!verified && Date.now() - t0 < VERIFY_TIMEOUT_MS) {
+            record = http.get(
+                `${VERIFIER}/v1/tenants/${TENANT}/internal/presentations/${state}`,
+                { headers: h, tags: { leg: 'vp-record', name: 'vp-record' } },
+            );
+            // read the status from the body on any HTTP code: a 409 can carry
+            // presentation-rejected (definitive), not only presentation-pending
+            let status = null;
+            try { status = record.json('status'); } catch (e) { status = null; }
+            if (status === 'presentation-received') {
+                verified = true;
+            } else if (status === 'presentation-rejected') {
+                break; // definitive rejection: stop polling
+            } else if (record.status === 404 || record.status === 409) {
+                sleep(0.05); // record not ready yet; keep polling
+            } else {
+                break;
+            }
         }
     }
     // count the time only when the whole leg succeeded: a quick refusal must
@@ -206,7 +211,7 @@ export default async function () {
     vpVerified.add(postOk && verified ? 1 : 0);
 
     check(post, { 'post accepted': (r) => r.status === 200 || r.status === 202 || r.status === 204 });
-    check(record, {
+    if (record) check(record, {
         'record 200': (r) => r.status === 200,
         'presentation verified': (r) => r.status === 200 && r.json('status') === 'presentation-received',
     });
