@@ -212,35 +212,37 @@ const PANEL = `<html lang="en"><head><meta charset="utf-8"><title>DSP contract d
    --font-sans:-apple-system,BlinkMacSystemFont,'Segoe UI','Roboto','Helvetica Neue',Arial,sans-serif;
    --font-mono:'JetBrains Mono','Fira Code','Cascadia Code',monospace;
  }
- body{font-family:var(--font-sans);margin:0;background:var(--color-canvas);color:var(--color-text)}
- header{padding:16px 24px;background:var(--color-surface);border-bottom:1px solid var(--color-border);box-shadow:var(--shadow-soft)}
- header h1{font-size:18px;margin:0 0 4px;color:var(--color-text)}
- header .sub{font-size:12px;color:var(--color-muted)}
- main{padding:24px;display:flex;gap:16px;max-width:1280px;margin:0 auto;align-items:flex-start}
- .left{flex:1;display:flex;flex-direction:column;gap:16px;min-width:0}
- aside.journal{width:340px;flex-shrink:0;position:sticky;top:16px}
+ body{font-family:var(--font-sans);margin:0;background:var(--color-canvas);color:var(--color-text);line-height:1.5}
+ header{padding:20px 28px;background:var(--color-surface);border-bottom:1px solid var(--color-border);box-shadow:var(--shadow-soft)}
+ header h1{font-size:20px;margin:0 0 6px;color:var(--color-text)}
+ header .sub{font-size:13px;color:var(--color-muted);line-height:1.6}
+ main{padding:28px;display:flex;gap:20px;max-width:1360px;margin:0 auto;align-items:flex-start}
+ .left{flex:1;display:flex;flex-direction:column;gap:20px;min-width:0}
+ aside.journal{width:360px;flex-shrink:0;position:sticky;top:20px}
  aside.journal pre{max-height:75vh;font-size:11px}
- section.card,aside.card{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-control);padding:16px 20px;box-shadow:var(--shadow-soft)}
- h2{font-size:12px;color:var(--color-muted);text-transform:uppercase;letter-spacing:.05em;margin:0 0 10px;font-weight:600}
- h3{font-size:12px;color:var(--color-muted);margin:14px 0 6px;font-weight:600}
- .desc{font-size:13px;line-height:1.5;margin-bottom:8px}
- .contract-item{font-size:12px;margin:6px 0;line-height:1.5}
+ section.card,aside.card{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-control);padding:20px 24px;box-shadow:var(--shadow-soft)}
+ h2{font-size:12.5px;color:var(--color-muted);text-transform:uppercase;letter-spacing:.05em;margin:0 0 14px;font-weight:600}
+ h3{font-size:12.5px;color:var(--color-muted);margin:20px 0 10px;font-weight:600}
+ .desc{font-size:14px;line-height:1.6;margin-bottom:12px}
+ .contract-item{font-size:12.5px;padding:10px 0;line-height:1.6;border-bottom:1px solid var(--color-border)}
+ .contract-item:last-child{border-bottom:none}
  .contract-item .hint{font-family:var(--font-mono)}
- button{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:var(--radius-small);padding:6px 12px;margin:3px;cursor:pointer;font-size:13px;font-family:var(--font-sans);transition:all .15s}
+ .btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+ button{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:var(--radius-small);padding:8px 14px;cursor:pointer;font-size:13px;font-family:var(--font-sans);transition:all .15s}
  button:hover{border-color:var(--color-primary);color:var(--color-primary)}
  button.primary{background:var(--color-primary);border-color:var(--color-primary);color:#fff;font-weight:600}
  button.primary:hover{background:var(--color-primary-hover);color:#fff}
  button.danger{border-color:var(--color-danger);color:var(--color-danger-dark)}
  button.danger:hover{background:var(--color-danger-soft)}
- button.small{padding:2px 8px;font-size:11px;margin-left:8px}
- .ok{color:var(--color-success-dark);background:var(--color-success-soft);padding:1px 6px;border-radius:20px;font-size:12px;font-weight:600}
- .ko{color:var(--color-danger-dark);background:var(--color-danger-soft);padding:1px 6px;border-radius:20px;font-size:12px;font-weight:600}
- .warn{color:var(--color-warning-dark);background:var(--color-warning-light);padding:1px 6px;border-radius:20px;font-size:12px;font-weight:600}
- pre{background:var(--color-surface-2);border:1px solid var(--color-border);border-radius:var(--radius-small);padding:10px;max-height:260px;overflow:auto;font-size:12px;white-space:pre-wrap;font-family:var(--font-mono);color:var(--color-text)}
- details{margin-top:8px}
- summary{cursor:pointer;font-size:12px;color:var(--color-muted)}
- details pre{margin-top:6px}
- .hint{font-size:12px;color:var(--color-muted);margin-top:6px;line-height:1.5}
+ button.small{padding:3px 10px;font-size:11.5px;margin-left:10px}
+ .ok{color:var(--color-success-dark);background:var(--color-success-soft);padding:2px 8px;border-radius:20px;font-size:12px;font-weight:600}
+ .ko{color:var(--color-danger-dark);background:var(--color-danger-soft);padding:2px 8px;border-radius:20px;font-size:12px;font-weight:600}
+ .warn{color:var(--color-warning-dark);background:var(--color-warning-light);padding:2px 8px;border-radius:20px;font-size:12px;font-weight:600}
+ pre{background:var(--color-surface-2);border:1px solid var(--color-border);border-radius:var(--radius-small);padding:12px;margin:14px 0 0;max-height:280px;overflow:auto;font-size:12.5px;white-space:pre-wrap;font-family:var(--font-mono);color:var(--color-text)}
+ details{margin-top:12px}
+ summary{cursor:pointer;font-size:12.5px;color:var(--color-muted)}
+ details pre{margin-top:8px}
+ .hint{font-size:12.5px;color:var(--color-muted);margin-top:8px;line-height:1.6}
 </style></head><body>
 <header><h1>DSP contract demo: create / revoke (local)</h1>
 <div class="sub">OPA: <span id="opaStatus">checking...</span> · panel: <span id="self"></span> · Org1 City (data owner): did:web:facis.city.example · Org2 Energy Coop (consumer): did:web:facis.energy-coop.example · dataset: dataset:facis:net-grid-hourly (gold.net_grid_hourly)</div></header>
@@ -250,7 +252,7 @@ const PANEL = `<html lang="en"><head><meta charset="utf-8"><title>DSP contract d
 <h2>1 · Create the contract between City (Org1, data owner) and Energy Coop (Org2, consumer)</h2>
 <div id="contractDesc" class="desc">-</div>
 <details><summary>raw JSON</summary><pre id="terms">-</pre></details>
-<button class="primary" onclick="createContract()">Create contract</button>
+<div class="btn-row"><button class="primary" onclick="createContract()">Create contract</button></div>
 <pre id="out1">-</pre>
 </section>
 <section class="card">
@@ -258,15 +260,19 @@ const PANEL = `<html lang="en"><head><meta charset="utf-8"><title>DSP contract d
 <div id="contracts"><span class="hint">loading...</span></div>
 <h3>Test access (single output)</h3>
 <div id="testsWith">
-<span class="hint">an active demo contract exists: the Energy Coop analyst must be allowed</span><br>
+<span class="hint">an active demo contract exists: the Energy Coop analyst must be allowed</span>
+<div class="btn-row">
 <button onclick="testUser(0)">Energy Coop user · data_analyst (expect allow)</button>
 <button onclick="testUser(1)">Energy Coop user · operator (expect deny: role not in contract)</button>
 <button onclick="testUser(2)">Mobility Lab user · data_analyst (expect deny: no contract City-Mobility Lab)</button>
 </div>
+</div>
 <div id="testsWithout" style="display:none">
-<span class="hint">no active demo contract: everything must be denied</span><br>
+<span class="hint">no active demo contract: everything must be denied</span>
+<div class="btn-row">
 <button onclick="testAfterRevoke('check')">Policy check as Energy Coop analyst (expect deny)</button>
 <button onclick="testAfterRevoke('data')">Data preview as Energy Coop analyst (expect deny)</button>
+</div>
 </div>
 <pre id="out2">-</pre>
 </section>
