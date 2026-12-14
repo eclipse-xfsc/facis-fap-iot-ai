@@ -6,7 +6,7 @@ import DataTablePage from '@/components/common/DataTablePage.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { auth, getAccessToken } from '@/auth'
 import { decodeJwt } from '@/oidc'
-import { toColumnDefs, describeFilter, errorMessage, noTokenMessage, networkErrorMessage, type FilteredDataResponse } from '@/services/filteredData'
+import { toColumnDefs, errorMessage, noTokenMessage, networkErrorMessage, type FilteredDataResponse } from '@/services/filteredData'
 
 // CR Flow D / TC-GOV-001: profile-filtered preview of a lakehouse table. The
 // rows/columns are decided by OPA from the verified token claims (date window
@@ -23,9 +23,6 @@ const result = ref<FilteredDataResponse | null>(null)
 
 const columnDefs = computed(() => toColumnDefs(result.value?.columns ?? []))
 const rows = computed<Record<string, unknown>[]>(() => result.value?.rows ?? [])
-const filterInfo = computed(() => result.value
-  ? `${describeFilter(result.value.predicate, result.value.columns)}: ${result.value.assetId} (${result.value.layer}.${result.value.table}), ${result.value.rowCount} rows`
-  : '')
 
 async function load(): Promise<void> {
   loading.value = true
@@ -84,10 +81,6 @@ const myContracts = computed(() => {
 })
 const ctColumnDefs = computed(() => toColumnDefs(ctResult.value?.columns ?? []))
 const ctRows = computed<Record<string, unknown>[]>(() => ctResult.value?.rows ?? [])
-const ctInfo = computed(() => {
-  const r = ctResult.value
-  return r ? `${describeFilter(r.decision?.predicate || '', r.columns)} via contract, ${r.rowCount} rows` : ''
-})
 
 async function authHeaders(): Promise<HeadersInit> {
   const token = getAccessToken()
@@ -143,11 +136,9 @@ onMounted(() => { load(); loadContracts() })
       <span class="filtered-toolbar__profile">profile: <b>{{ auth.user?.role ?? 'not logged in' }}</b></span>
       <Button :label="'By profile'" size="small" :outlined="tab !== 'profile'" @click="tab = 'profile'; load()" />
       <Button :label="'Via DSP contract'" size="small" :outlined="tab !== 'contract'" @click="tab = 'contract'; loadContracts()" />
-      <Button label="Reload" icon="pi-refresh" size="small" :loading="loading || ctLoading" @click="tab === 'profile' ? load() : loadContractData()" />
     </div>
 
     <template v-if="tab === 'profile'">
-      <p v-if="filterInfo" class="filtered-info">{{ filterInfo }}</p>
       <p v-if="error" class="filtered-error">{{ error }}</p>
 
       <DataTablePage
@@ -179,7 +170,6 @@ onMounted(() => { load(); loadContracts() })
           </label>
         </div>
       </div>
-      <p v-if="ctInfo" class="filtered-info">{{ ctInfo }}</p>
       <p v-if="ctError" class="filtered-error">{{ ctError }}</p>
 
       <DataTablePage
@@ -210,14 +200,6 @@ onMounted(() => { load(); loadContracts() })
   align-items: center;
   gap: 12px;
   margin: 8px 0;
-}
-.filtered-info {
-  font-family: monospace;
-  font-size: 12px;
-  background: var(--surface-ground, #161b22);
-  border: 1px solid var(--surface-border, #30363d);
-  border-radius: 6px;
-  padding: 6px 10px;
 }
 .filtered-error {
   color: #f85149;
