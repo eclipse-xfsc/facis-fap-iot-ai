@@ -256,12 +256,11 @@ const PANEL = `<html lang="en"><head><meta charset="utf-8"><title>DSP contract d
 <button onclick="testUser(1)">Energy Coop user · operator (expect deny: role not in contract)</button>
 <button onclick="testUser(2)">Mobility Lab user · data_analyst (expect deny: no contract City-Mobility Lab)</button>
 <pre id="out1">-</pre>
-<h3>Active contracts in the policy store (survive a page reload)</h3>
-<div id="contracts"><span class="hint">loading...</span></div>
 </section>
 <section class="card">
-<h2>2 · Revoke the contract</h2>
-<button class="danger" onclick="revoke()">Revoke current contract</button>
+<h2>2 · Active contracts — revoke one</h2>
+<div id="contracts"><span class="hint">loading...</span></div>
+<button class="danger" onclick="revoke()">Revoke current contract (marked *)</button>
 <h3>Test after revocation (single output)</h3>
 <button onclick="testAfterRevoke('check')">Policy check as Energy Coop analyst (expect deny)</button>
 <button onclick="testAfterRevoke('data')">Data preview as Energy Coop analyst (expect deny)</button>
@@ -340,7 +339,10 @@ function renderContracts() {
     var mark = (k === contractType) ? '* ' : '';
     var span = document.createElement('span');
     span.className = 'hint';
+    span.style.cursor = 'pointer';
+    span.title = 'click to select as current contract';
     span.textContent = mark + describeTerms(Object.assign({ contractType: k }, c));
+    span.onclick = function(){ contractType = k; renderContracts(); show('out2', 'current contract: ' + k, ''); };
     div.appendChild(span);
     var b = document.createElement('button');
     b.textContent = 'revoke';
