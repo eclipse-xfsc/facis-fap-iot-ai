@@ -78,21 +78,26 @@ The list shows every contract in the policy store (`GET /demo/contracts`), each
 with a one-line description and a per-contract **revoke** button. The list is
 re-read on every page load, so a reload does not lose the contracts (the OPA
 store is in-memory: contracts vanish only when OPA restarts). The test buttons
-always run against the most recent demo contract, and all of them write to the
-single output under them, with OK / UNEXPECTED. With an active contract the
-Energy Coop analyst is allowed; with no contract everything is denied:
+shown depend on the current state, and all of them write to the single output
+under them, with OK / UNEXPECTED. The test buttons always run against the most
+recent demo contract.
+
+With an active contract, the panel shows the "contract active" buttons:
 
 | Button | Expected |
 |---|---|
 | Energy Coop user, `data_analyst` | allow, OK (valid City-Energy Coop contract, role admitted; date predicate `hour >= '2026-01-01' AND hour < '2026-07-01'`, the 4 contract columns) |
 | Energy Coop user, `operator` | deny, OK: role not admitted by the contract |
 | Mobility Lab user (`did:web:facis.mobility-lab.example`), `data_analyst` | deny, OK: no agreement between City and Mobility Lab, even though the role matches |
-| Policy check as Energy Coop analyst | `allow: false`, reason `unknown contract type: ...` (deny by default) once the contract is revoked, OK |
-| Data preview as Energy Coop analyst | HTTP 403, no rows, no columns, once the contract is revoked, OK |
 
 Click a per-contract **revoke** button: the agreement is removed from the policy
 store (the local equivalent of `POST /dsp/negotiations/{id}/terminate` on the
-provider side), and the two last test buttons confirm the access is gone.
+provider side), and the panel switches to the "no active contract" buttons:
+
+| Button | Expected |
+|---|---|
+| Policy check as Energy Coop analyst | `allow: false`, reason `unknown contract type: ...` (deny by default), OK |
+| Data preview as Energy Coop analyst | HTTP 403, no rows, no columns, OK |
 
 The Mobility Lab deny is the provider-side check that the caller's organisation
 is the agreement's assignee, the check the DSP data path performs separately
