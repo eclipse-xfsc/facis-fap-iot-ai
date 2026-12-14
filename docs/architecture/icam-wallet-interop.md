@@ -17,8 +17,9 @@ smartphone wallet for role credentials).
   test host, **with three workarounds on the cluster** and an issuer that sends
   selective disclosures (see [PCM Cloud](#pcm-cloud)).
 - A **native phone wallet, Paradym on an iPhone**, receives the role
-  credential and logs in through the guard on the same test host, with no
-  change (see [Smartphone](#smartphone-fr-iam-007)).
+  credential and logs in through the guard on the same test host, with
+  nothing added for Paradym: it ran with the test host's workarounds (see
+  [Smartphone](#smartphone-fr-iam-007)).
 - The **XFSC PCM mobile app** (`eclipse-xfsc/mobile-wallet`) can't receive the
   role credential: its wallet library doesn't support `dc+sd-jwt` (see
   [XFSC PCM mobile app](#xfsc-pcm-mobile-app-2026-12-10)).
@@ -53,7 +54,7 @@ guard's login asks for `org_did` and `roles` only.
 | walt.id (1.2.1, then 1.3.0) | Third-party web wallet | **Fail** | **Fail** | The pinned W-Stack release without corrections | [Without the corrections](#without-the-corrections) |
 | PCM Cloud (account service 1.0.19-alpha, web UI 1.0.31-alpha) | XFSC web wallet | **Pass** | **Pass** | `deployment` `main` at `c196d05` on a public test host, with three workarounds and an issuer that sends disclosures | [PCM Cloud](#pcm-cloud) |
 | PCM Cloud, with the W-Stack's demo issuing plugin and its developer credential | XFSC web wallet | **Pass** | **Fail** from the web UI (pass through its API) | Same | [PCM Cloud](#pcm-cloud), finding 3 |
-| Paradym (iOS, version not recorded) | Third-party phone wallet | **Pass** | **Pass** | Same test host, no change | [Smartphone](#smartphone-fr-iam-007) |
+| Paradym (iOS, version not recorded) | Third-party phone wallet | **Pass** | **Pass** | Same test host and its workarounds, nothing added for Paradym | [Smartphone](#smartphone-fr-iam-007) |
 | XFSC PCM mobile app (`main`, app 1.0.1; branch `oid4vc`, app 2.0.1) | XFSC phone wallet | **Fail** | Not reached | Same test host | [XFSC PCM mobile app](#xfsc-pcm-mobile-app-2026-12-10) |
 
 The test issuer's corrections and the test host's workarounds are test
@@ -137,7 +138,7 @@ strict wallet stops:
 | Step | What the W-Stack sends | Rule | Upstream fix proposed |
 |---|---|---|---|
 | Issuer metadata | The demo issuing plugin's `ldp_vc` type declares the binding method `did` and the signing value `ES256` | OpenID4VCI 1.0 §12.2.4 (`did:<method>`), Appendix A | [oid4-vci-issuer-dummycontentsigner#21](https://github.com/eclipse-xfsc/oid4-vci-issuer-dummycontentsigner/pull/21) |
-| Issuer routes | The tenant's route list is under a key the tenant chart doesn't read, so `/api/nonce`, `/api/credential` and `/.well-known/oauth-authorization-server` are not routed | Configuration | [deployment#18](https://github.com/eclipse-xfsc/deployment/pull/18) |
+| Issuer routes | The tenant's route list is under a key the tenant chart doesn't read, so `/api/nonce`, `/api/credential` and `/.well-known/oauth-authorization-server` are not routed | Configuration | [deployment#18](https://github.com/eclipse-xfsc/deployment/pull/18), closed on 2026-12-14, superseded on `deployment`'s `main` by `9867a07` (see [What the result depends on](#what-the-result-depends-on)) |
 | Token | `authorization_details` without `credential_identifiers` | OpenID4VCI 1.0: REQUIRED | [oid4-vci-authorization-bridge#27](https://github.com/eclipse-xfsc/oid4-vci-authorization-bridge/pull/27) |
 | Request object | Served as `application/jwt`; no `aud`; no `client_metadata` | `aud` and `client_metadata`: OpenID4VP 1.0 §5.8, §5.9.3, §5.1. Media type: RFC 9101 registers `application/oauth-authz-req+jwt` and tolerates `application/jwt`; OpenID4VP requires the former only for `request_uri_method=post`, but walt.id refuses the latter | [oid4-vci-credential-verification-service#13](https://github.com/eclipse-xfsc/oid4-vci-credential-verification-service/pull/13) (closed, see below) |
 | Status list token | `iss` is the list's URL, not the DID that signs it | Token Status List: interop, not a MUST | [statuslist-service#17](https://github.com/eclipse-xfsc/statuslist-service/pull/17) |
@@ -165,19 +166,18 @@ level-2 check still passed with all of it (14/0/3).
 | Test issuer: adds `response_types_supported` and removes `authorization_details_types_supported` from the authorization server metadata | Wallets before walt.id 1.3.0 | — |
 | Test issuer: removes `authorization_details` from the token answer when it has no `credential_identifiers` | authorization-bridge#27 | Open |
 | Test issuer: completes the request object (`aud`, `client_metadata`), serves it as `application/oauth-authz-req+jwt` and has the signer sign it again with the tenant's key | credential-verification-service#13 | **Closed** on 2026-12-03, when the maintainer merged and deleted its target branch (`oid4vp`); the verifier's `main` still serves the request object without them |
-| Guard level 2: `public-routes.sh` adds the missing tenant routes (nonce, credential, status lists, issuer and authorization server metadata) | deployment#18 | Open. The maintainer's `pcm-cloud` branch renames the keys, but its issuer list still has no `/api/nonce`, `/api/credential`, `/api/schema` or `/.well-known/oauth-authorization-server`, and `/api/status` is still exact-match |
+| Guard level 2: `public-routes.sh` adds the missing tenant routes (nonce, credential, status lists, issuer and authorization server metadata) | deployment#18 | Superseded on `deployment`'s `main`. `c196d05` (2026-12-07) reads the route list from `ocm_issuer`, the key #18 renames it to, but its issuer list still has no `/api/nonce`, `/api/schema` or `/.well-known/oauth-authorization-server`, and `/api/status` is still exact-match. `9867a07` (2026-12-11) adds them, rewrites the credential route to `/v1/tenants/{tenant}/credential` and makes `/api/status` a prefix match. #18 was closed on 2026-12-14 |
 | Guard level 2: verifier 1.3.17-alpha and SD-JWT service 1.2.14 instead of the pinned 1.3.7-alpha and 1.2.13 | SD-JWT presentation matching and key binding | Newer releases, not in the pinned `deployment` commit |
 
-The maintainer's current work on `deployment` (the `pcm-cloud` branch, with
-PCM Cloud) is expected to address these issues; no version or date is known.
-That branch still pins the same verifier (1.3.17-alpha) and a demo plugin
-without #21's change (2.4.4). Until a release fixes them, a deployment of the
-pinned release works with a strict wallet only with equivalent corrections in
-front of it. The branch was merged into `deployment`'s `main` on 2026-12-07
-(`c196d05`), where the issuer routes and the request object's media type were
-still open. `main` added the issuer routes on 2026-12-11 (`9867a07`), not run
-yet; the media type is still open (see [PCM Cloud](#pcm-cloud), findings 1
-and 2).
+The maintainer's work on `deployment`, with PCM Cloud, was merged into
+`deployment`'s `main` on 2026-12-07 (`c196d05`, no release tag yet). At
+`c196d05` the verifier is 1.4.0 and the demo plugin is chart 2.4.4, image
+2.4.3, without #21's change; the issuer routes and the request object's media
+type were still open. `main` added the issuer routes on 2026-12-11
+(`9867a07`), which supersedes deployment#18; not run yet. The media type is
+still open (see [PCM Cloud](#pcm-cloud), findings 1 and 2). Until a release
+fixes them, a deployment of the pinned release works with a strict wallet
+only with equivalent corrections in front of it.
 
 Also seen on the W-Stack, not caused by the wallet: the well-known service
 (1.5.2, the newest) can't read an issuer that has no stored credential types,
@@ -201,7 +201,10 @@ Reported as
    as "designed, not generated", and
    [`icam-target-architecture.md`](icam-target-architecture.md) §7 said the
    format today was `jwt_vc_json`, while the local setup issued and verified
-   `dc+sd-jwt`. PR #31, merged on 2026-12-08, aligned both.
+   `dc+sd-jwt`. PR #31, merged on 2026-12-08, aligned both. The fix is on the
+   issuer's side: the PCM Cloud run on 2026-12-09 shows the role credential
+   with its claims selectively disclosable once the test issuer passes a
+   disclosure frame to the signer (see [PCM Cloud result](#pcm-cloud-result)).
 2. **"Could not verify" in walt.id.** walt.id looks up the status list
    token's key from its `iss`, which is the list's URL (statuslist-service#17).
    The guard reads the status list itself, so revocation is still enforced at
@@ -241,7 +244,7 @@ release tag yet) and run from there on 2026-12-08 and 2026-12-09.
 | Component | Version |
 |---|---|
 | OCM W-Stack and PCM Cloud | `eclipse-xfsc/deployment` `main` at `c196d05` (2026-12-07, merge of the `pcm-cloud` branch), with its own bootstrap steps; observability left out |
-| W-Stack services | credential verification 1.4.0, credential retrieval 1.2.0, storage 1.4.0, issuance 1.9.2, pre-authorization bridge 2.5.7, demo issuing plugin (dummy content signer) 2.4.3, well-known 1.5.2, status list 1.5.0, signer 2.3.9 |
+| W-Stack services | credential verification 1.4.0, credential retrieval 1.2.0, storage 1.4.0, issuance 1.9.2, pre-authorization bridge 2.5.7, demo issuing plugin (dummy content signer) chart 2.4.4, image 2.4.3, well-known 1.5.2, status list 1.5.0, signer 2.3.9 |
 | PCM Cloud | account service 1.0.19-alpha, web UI 1.0.31-alpha |
 | Test host | A single-node kind cluster with public host names and publicly trusted certificates; W-Stack tenant `facis` and PCM Cloud tenant `demo-tenant` |
 
@@ -287,13 +290,15 @@ The runs drove the wallet through its API and its web UI.
    path the issuance service doesn't serve, and `/api/status` is an exact match,
    so the credential's own status URL answers 404. Same gap as deployment#18.
    `deployment`'s `main` added these routes on 2026-12-11 (`9867a07`), covering
-   the workaround's routes and adding `/api/schema`; not run yet.
+   the workaround's routes and adding `/api/schema`, which supersedes #18; not
+   run yet.
 2. **Request object media type.** The verifier serves the request object as
    `application/jwt`; PCM Cloud's holder side, like strict wallets, requires
    `application/oauth-authz-req+jwt` (RFC 9101, OpenID4VP 1.0). It was fixed
    in credential-verification-service#13, which was closed unmerged on
    2026-12-03 (see [What the result depends on](#what-the-result-depends-on));
-   not in 1.4.0.
+   not in 1.4.0 or 1.4.1 (the same commit), which `deployment`'s `main` pins
+   since 2026-12-13.
 3. **The web UI can't present the demo plugin's SD-JWTs.** The demo plugin never
    sends a disclosure frame, so its SD-JWTs carry every claim in plain (0
    disclosures). The web UI always sends the requested claims as disclosures
@@ -353,7 +358,10 @@ test host of the [PCM Cloud](#pcm-cloud) run.
 ### Paradym (2026-12-09)
 
 The Paradym wallet (Animo Solutions, App Store; version not recorded) on an
-iPhone, against the same test host, with nothing changed on either side.
+iPhone, against the same test host, with nothing added for Paradym: the test
+host kept the workarounds and the test issuer of the [PCM Cloud](#pcm-cloud)
+run, so this doesn't show that Paradym works with a W-Stack release without
+them.
 Cross-device: QR codes on a laptop, scanned with the phone.
 
 | Flow | Result |
@@ -371,7 +379,9 @@ credential (see [XFSC PCM mobile app](#xfsc-pcm-mobile-app-2026-12-10)).
 - For web wallet demonstrations, **PCM Cloud** (the XFSC wallet) and
   **walt.id 1.3.0** both work, each only with the corrections and workarounds
   above, until a W-Stack release includes the fixes.
-- For a phone, **Paradym** works with no change.
+- For a phone, **Paradym** works with nothing added for it, but only on the
+  test host with the same workarounds, until a W-Stack release includes the
+  fixes.
 - **Re-run this test** on that release, and with a phone wallet that syncs
   with PCM Cloud once one exists.
 - FR-IAM-007 stays not demonstrated until that run.
@@ -387,3 +397,8 @@ credential (see [XFSC PCM mobile app](#xfsc-pcm-mobile-app-2026-12-10)).
   against the merges of PR #31 and PR #35.
 - **2026-12-11:** PCM Cloud run (2026-12-08 and 2026-12-09), Paradym on an
   iPhone (2026-12-09) and the XFSC PCM mobile app (2026-12-10) added.
+- **2026-12-14:** review: Paradym's result is stated with the test host's
+  workarounds; the verifier and demo plugin versions are given for
+  `deployment` at `c196d05` instead of the deleted branch; `9867a07` noted as
+  superseding deployment#18 (closed); the verifier's media type finding covers 1.4.1;
+  finding 1 points to the disclosure fix.
