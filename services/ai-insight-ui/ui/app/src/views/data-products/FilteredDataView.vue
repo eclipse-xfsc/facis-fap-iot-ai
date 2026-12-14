@@ -61,7 +61,8 @@ async function load(): Promise<void> {
 // contract (here or on the demo panel :8091) turns this into HTTP 403.
 interface Decision { allow: boolean; reason?: string; predicate?: string; columns?: string[] }
 type Contract = Record<string, unknown> & { assignee?: string }
-const tab = ref<'profile' | 'contract'>('profile')
+// the contract tab is the default: the demo reads "data visible -> revoke -> no data"
+const tab = ref<'profile' | 'contract'>('contract')
 const contracts = ref<Record<string, Contract>>({})
 const selectedCt = ref<string>('')
 const ctLoading = ref(false)
