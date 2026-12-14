@@ -107,6 +107,31 @@ enforced as an intersection with the role allow-list: a contract never widens
 what the role may see (see `contract_test.rego`,
 `test_enforce_contract_columns_never_widen_role_policy`).
 
+### Same lifecycle inside the application: My Data, tab "Via DSP contract"
+
+The ai-insight UI's **My Data** page (`/data-products/my-data`) has a second
+tab, **Via DSP contract**, next to the profile-filtered one. It talks to the
+mock API (`:8090`) on three Bearer-verified endpoints that run the same
+`facis.contract/enforce` policy as the panel:
+
+- `GET /demo/contracts` — the active contracts; the tab lists those whose
+  assignee is the caller's `org_did` claim.
+- `POST /demo/contract-data {assetId, contractType}` — the data visible
+  THROUGH the selected contract: OPA composes the contract's date-window
+  predicate with the role filter and intersects the contract `columns` with
+  the role allow-list, then the mock applies the predicate and the projection
+  to the canned rows. The provider-side check (caller org = contract assignee)
+  is enforced here too, so a contract between City and another org yields 403.
+- `DELETE /demo/contract {contractType}` — revokes the selected contract.
+
+So the demo can be played entirely from the app: log in as the Energy Coop
+`data_analyst`, create the contract on the panel (:8091), open **My Data > Via
+DSP contract**, click **Load data via contract** (rows in the 2026 H1 window,
+only the 4 contract columns), then **Revoke contract**: the tab reloads and
+shows the deny (HTTP 403, `unknown contract type: ...`). Note the profile tab
+("By profile") is governed by `facis.lakehouse` (role + row filter) and does
+NOT consult the contracts; only the DSP-contract tab does.
+
 ### Journal (right-hand side)
 
 The panel polls `/demo/events`: every create/check/revoke is logged as a JSON
