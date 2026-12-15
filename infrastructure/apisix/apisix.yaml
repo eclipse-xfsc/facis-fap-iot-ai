@@ -89,7 +89,13 @@ data:
             # would fail); audience + issuer are checked via claim_validator
             use_jwks: true
             claim_validator:
-              audience: ["facis-lakehouse-api"]
+              # APISIX 3.13 expects an object here, not a list: a list fails
+              # schema validation, the route is not loaded and every
+              # /lakehouse/data request gets 404 while the pod shows Ready
+              audience:
+                claim: "aud"
+                required: true
+                match_with_client_id: true
               issuer:
                 valid_issuers: ["REPLACE-AT-DEPLOY: <trusted-issuer>"]
             token_signing_alg_values_expected: "RS256"
@@ -98,7 +104,9 @@ data:
           # (facis.apisix decodes the bearer token in input.request.headers).
           # Deny -> 403. TC-GOV-001: denied without VC/token.
           opa:
-            host: "http://guard-policy.guard-local.svc.cluster.local:8181"  # deploy-time: <guard-release>-policy.<guard-ns>:8181
+            # deploy-time value, NO local default: <guard-release>-policy.<guard-ns>:8181
+            # (release "guard", namespace "guard-local" in the local wstack)
+            host: "REPLACE-AT-DEPLOY: <guard-release>-policy.<guard-namespace>.svc.cluster.local:8181"
             # the plugin reads `allow` at the top of what this path returns —
             # that is the `result` rule, not the whole package
             policy: "facis/apisix/result"

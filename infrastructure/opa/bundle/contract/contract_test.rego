@@ -134,3 +134,32 @@ test_enforce_org_admin_contract_has_no_date_predicate if {
 	d.allow == true
 	d.predicate == ""
 }
+
+# --- review fixes: empty column intersection is a deny, upper date bound alone ---
+
+# a contract column that overlaps nothing the role may see must deny, not
+# "allow with zero columns" (the data plane would build SELECT * for [])
+test_enforce_denies_empty_column_intersection if {
+	d := enforce with input as object.union(analyst_input, {"columns": ["net_grid"]})
+	d.allow == false
+	contains(d.reason, "do not overlap")
+}
+
+test_enforce_org_denies_empty_column_intersection if {
+	base := data.facis.vocabulary.contracts["urn:facis:contract:net-grid-hourly:analytics-h1-2026"]
+	contracts := object.union(data.facis.vocabulary.contracts, {"urn:facis:contract:net-grid-hourly:typo": object.union(base, {"columns": ["net_grid"]})})
+	d := enforce_org with input as {"contract_type": "urn:facis:contract:net-grid-hourly:typo", "dataset": "dataset:facis:net-grid-hourly"} with data.facis.vocabulary.contracts as contracts
+	d.allow == false
+	contains(d.reason, "do not overlap")
+}
+
+# a contract with only an end date still gets the upper bound
+test_date_predicate_upper_bound_only if {
+	c := {"time_column": "hour", "date_from": "", "date_to": "2026-07-01T00:00:00Z"}
+	date_predicate(c) == "hour < TIMESTAMP '2026-07-01 00:00:00'"
+}
+
+test_date_predicate_no_bounds if {
+	c := {"time_column": "hour", "date_from": "", "date_to": ""}
+	date_predicate(c) == ""
+}

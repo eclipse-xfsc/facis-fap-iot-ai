@@ -90,6 +90,16 @@ for ct in $(jq -r '.contracts | keys[]' "${vocab}"); do
     [ "$v_from" = "$o_from" ]; drift_check "$ct date_from matches ODRL gteq" $?
     [ "$v_to" = "$o_to" ]; drift_check "$ct date_to matches ODRL lt" $?
     [ "$v_cols" = "$o_cols" ]; drift_check "$ct columns match ODRL template" $?
+    # the contract's columns must exist in the table's column_policy default
+    # list, otherwise the intersection is empty and enforcement denies (or
+    # worse, used to serve SELECT *): catch typos like "net_grid" here
+    v_lt="$(jq -r --arg ct "$ct" '.contracts[$ct].layer + "." + .contracts[$ct].table' "${vocab}")"
+    missing="$(jq -r --arg ct "$ct" --arg t "$v_lt" '
+      (.contracts[$ct].columns // []) as $c |
+      (.lakehouse.column_policy[$t].default // []) as $d |
+      [$c[] | select(($d | index(.)) | not)] | join(",")
+    ' "${vocab}")"
+    [ -z "$missing" ]; drift_check "$ct columns exist in column_policy of $v_lt (missing: ${missing:-none})" $?
     # the ODRL date_to must be a strict bound (odrl:lt), matching the SQL
     # predicate's "<": a lteq here would drift from the enforced predicate
     lteq="$(jq --arg ct "$ct" '[.contracts[] | select(.contractType == $ct) | ."odrl:permission"[]."odrl:constraint"[] | select(."odrl:leftOperand" == "odrl:dateTime" and ."odrl:operator" == "odrl:lteq")] | length' "${odrl}")"
