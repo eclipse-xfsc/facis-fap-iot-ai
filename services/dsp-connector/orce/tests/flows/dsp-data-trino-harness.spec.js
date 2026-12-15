@@ -40,6 +40,18 @@ function baseWindow(overrides) {
     return Object.assign({ assetId: 'dataset:facis:net-grid-hourly', from: '', to: '', agreementId: '', roles: '' }, overrides);
 }
 
+// Gateway decision headers as facis-apisix's serverless-pre-function sets
+// them (X-Facis-Gateway / X-Facis-Row-Predicate / X-Facis-Columns, lowercased
+// by Node-RED's http-in). Tests on the enforced path must carry them: without
+// the marker the connector fails closed with gateway_decision_missing.
+function gwHeaders(overrides) {
+    return Object.assign({
+        'x-facis-gateway': 'facis-apisix',
+        'x-facis-row-predicate': '',
+        'x-facis-columns': ''
+    }, overrides);
+}
+
 test('lookup: known assetId resolves schema/table/timeColumn from the real datasets.json', async () => {
     const r = await runNode(DATA_FLOW, 'dsp-data-lookup-fn', {
         env: { DSP_DATASETS_PATH: TMP_DATASETS_FILE },
@@ -184,7 +196,7 @@ test('policy: OPA allow -> predicate applied and columns projected in the SQL', 
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
             env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
-            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst', from: '2026-04-01T00:00:00Z', to: '2026-04-02T00:00:00Z' }) }
+            msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst', from: '2026-04-01T00:00:00Z', to: '2026-04-02T00:00:00Z' }) }
         });
         assert.equal(r.sent[0].statusCode, 200);
         // roles from the signed URL are what OPA is asked about
@@ -216,7 +228,7 @@ test('policy: OPA deny -> 403 policy_denied and Trino is never called', async ()
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
             env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
-            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_scientist' }) }
+            msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_scientist' }) }
         });
         assert.equal(r.sent[0].statusCode, 403);
         assert.equal(r.sent[0].payload['dspace:code'], 'policy_denied');
@@ -288,7 +300,7 @@ test('policy: OPA unreachable (connection refused) -> 503 policy_engine_unavaila
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
             env: { DSP_TRINO_URL: 'http://127.0.0.1:' + trino.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + deadPort },
-            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' }) }
+            msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' }) }
         });
         assert.equal(r.sent[0].statusCode, 503);
         assert.equal(r.sent[0].payload['dspace:code'], 'policy_engine_unavailable');
@@ -313,7 +325,7 @@ test('policy: OPA answers non-JSON -> 503 policy_engine_unavailable, Trino is ne
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
             env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
-            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' }) }
+            msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' }) }
         });
         assert.equal(r.sent[0].statusCode, 503);
         assert.equal(r.sent[0].payload['dspace:code'], 'policy_engine_unavailable');
@@ -337,7 +349,7 @@ const CATALOGUE = [{
     offers: [{ id: 'offer:facis:net-grid-hourly:read', contractType: 'urn:facis:contract:net-grid-hourly:analytics-h1-2026' }]
 }];
 
-test('agreement: known agreement -> facis.contract.enforce called, window clamped to the contract', async () => {
+test('agreement: known agreement -> person-level facis.contract.enforce called, window clamped to the contract', async () => {
     const captured = {};
     const server = stubOpaAndTrino(
         { allow: true, reason: 'ok', predicate: "hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00'", columns: ['hour', 'net_grid_kw'] },
@@ -351,14 +363,17 @@ test('agreement: known agreement -> facis.contract.enforce called, window clampe
             env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, DSP_CONTRACTS_PATH: CONTRACTS_PATH },
             globalCtx,
             // the consumer asks for a full-year window; the contract clamps it to H1 2026
-            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-1', from: '2026-01-01T00:00:00Z', to: '2027-01-01T00:00:00Z' }) }
+            msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-1', from: '2026-01-01T00:00:00Z', to: '2027-01-01T00:00:00Z' }) }
         });
         assert.equal(r.sent[0].statusCode, 200);
-        assert.ok(captured.opaPath.endsWith('/v1/data/facis/contract/enforce_org'), captured.opaPath);
+        // person-level contract gate: facis.contract.enforce, NOT enforce_org
+        // (enforce_org knows no person roles and let e.g. a data_analyst token
+        // on an admin-contract URL see every column)
+        assert.ok(captured.opaPath.endsWith('/v1/data/facis/contract/enforce'), captured.opaPath);
         assert.equal(captured.opaInput.contract_type, 'urn:facis:contract:net-grid-hourly:analytics-h1-2026');
-        assert.equal(captured.opaInput.dataset, 'dataset:facis:net-grid-hourly');
         assert.equal(captured.opaInput.org_did, 'did:web:consumer.example.org');
-        assert.equal(captured.opaInput.roles, undefined, 'no person roles sent on the org path');
+        assert.equal(JSON.stringify(captured.opaInput.roles), JSON.stringify(['data_consumer']), 'person roles from the signed URL are verified against the contract');
+        assert.equal(captured.opaInput.dataset, undefined, 'the person-level contract gate takes no dataset field');
         // window clamped to the contract's date_to (2026-07-01)
         assert.ok(captured.sql.includes("hour BETWEEN TIMESTAMP '2026-01-01 00:00:00' AND TIMESTAMP '2026-07-01 00:00:00'"), captured.sql);
     } finally {
@@ -378,7 +393,7 @@ test('agreement: unknown agreementId -> 403 agreement_not_found, OPA and Trino n
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
             env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
             globalCtx: new Map([['negotiations', NEGOTIATIONS], ['dspCatalogue', CATALOGUE]]),
-            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-unknown' }) }
+            msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-unknown' }) }
         });
         assert.equal(r.sent[0].statusCode, 403);
         assert.equal(r.sent[0].payload['dspace:code'], 'agreement_not_found');
@@ -388,12 +403,22 @@ test('agreement: unknown agreementId -> 403 agreement_not_found, OPA and Trino n
     }
 });
 
-test('agreement without contract template -> finalized agreement alone authorizes, OPA not called', async () => {
+test('agreement without contract template -> OPA lakehouse.enforce still applies (no blanket skip)', async () => {
     const captured = {};
     let opaHits = 0;
     const server = http.createServer((req, res) => {
         res.setHeader('Content-Type', 'application/json');
-        if (req.url.startsWith('/v1/data/')) { opaHits++; res.end(JSON.stringify({ result: { allow: false } })); return; }
+        if (req.url.startsWith('/v1/data/')) {
+            opaHits++;
+            let body = '';
+            req.on('data', (c) => { body += c; });
+            req.on('end', () => {
+                captured.opaPath = req.url;
+                captured.opaInput = JSON.parse(body).input;
+                res.end(JSON.stringify({ result: { allow: true, reason: 'ok', predicate: "hour >= TIMESTAMP '2026-01-01 00:00:00'", columns: ['hour'] } }));
+            });
+            return;
+        }
         let body = '';
         req.on('data', (c) => { body += c; });
         req.on('end', () => { captured.sql = body; res.end(JSON.stringify({ columns: [{ name: 'hour' }], data: [] })); });
@@ -405,11 +430,148 @@ test('agreement without contract template -> finalized agreement alone authorize
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
             env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, DSP_CONTRACTS_PATH: CONTRACTS_PATH },
             globalCtx: new Map([['negotiations', negs], ['dspCatalogue', cat]]),
-            msg: { _dspDataWindow: baseWindow({ assetId: 'dataset:facis:energy-balance-hourly', schema: 'gold', table: 'energy_balance_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-2', from: '2026-04-01T00:00:00Z', to: '2026-04-02T00:00:00Z' }) }
+            msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ assetId: 'dataset:facis:energy-balance-hourly', schema: 'gold', table: 'energy_balance_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-2', from: '2026-04-01T00:00:00Z', to: '2026-04-02T00:00:00Z' }) }
         });
         assert.equal(r.sent[0].statusCode, 200);
-        assert.equal(opaHits, 0, 'no person-role gate on the DSP path');
+        assert.equal(opaHits, 1, 'the person-role gate applies even without a contract template');
+        assert.ok(captured.opaPath.endsWith('/v1/data/facis/lakehouse/enforce'), captured.opaPath);
+        assert.equal(JSON.stringify(captured.opaInput.roles), JSON.stringify(['data_consumer']));
+        assert.ok(captured.sql.startsWith('SELECT "hour" FROM'), captured.sql);
         assert.ok(captured.sql.includes("hour BETWEEN TIMESTAMP '2026-04-01 00:00:00' AND TIMESTAMP '2026-04-02 00:00:00'"), captured.sql);
+        assert.ok(captured.sql.includes("(hour >= TIMESTAMP '2026-01-01 00:00:00')"), captured.sql);
+    } finally {
+        server.close();
+    }
+});
+
+// --- the gateway's OPA decision arrives as X-Facis-* headers ----------------
+// facis-apisix's serverless-pre-function forwards facis/apisix/result's
+// predicate + columns upstream; the data plane re-applies them on top of its
+// own OPA decision and fails closed when they are missing.
+
+test('gateway: missing X-Facis-Gateway with OCM_POLICY_URL set -> 403 gateway_decision_missing, Trino never called', async () => {
+    let hits = 0;
+    const server = http.createServer((req, res) => {
+        hits++;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ result: { allow: true }, columns: [], data: [] }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' }) }
+        });
+        assert.equal(r.sent[0].statusCode, 403);
+        assert.equal(r.sent[0].payload['dspace:code'], 'gateway_decision_missing');
+        assert.equal(hits, 0);
+    } finally {
+        server.close();
+    }
+});
+
+test('gateway: predicate + columns are re-applied and combined with the data plane OPA decision', async () => {
+    const captured = {};
+    const server = stubOpaAndTrino(
+        { allow: true, reason: 'ok', predicate: "hour >= TIMESTAMP '2026-01-01 00:00:00'", columns: ['hour', 'zone_id', 'net_grid_kw'] },
+        { columns: [{ name: 'hour' }, { name: 'net_grid_kw' }], data: [] },
+        captured
+    );
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            msg: {
+                req: { headers: gwHeaders({
+                    'x-facis-row-predicate': "hour < TIMESTAMP '2026-07-01 00:00:00'",
+                    'x-facis-columns': '["hour", "net_grid_kw"]'
+                }) },
+                _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst', from: '2026-04-01T00:00:00Z', to: '2026-04-02T00:00:00Z' })
+            }
+        });
+        assert.equal(r.sent[0].statusCode, 200);
+        // column projection is the INTERSECTION of both decisions (zone_id dropped)
+        assert.ok(captured.sql.startsWith('SELECT "hour", "net_grid_kw" FROM'), captured.sql);
+        // row predicate is the CONJUNCTION of both decisions
+        assert.ok(captured.sql.includes("(hour >= TIMESTAMP '2026-01-01 00:00:00') AND (hour < TIMESTAMP '2026-07-01 00:00:00')"), captured.sql);
+        assert.ok(captured.sql.includes("hour BETWEEN TIMESTAMP '2026-04-01 00:00:00' AND TIMESTAMP '2026-04-02 00:00:00'"), captured.sql);
+    } finally {
+        server.close();
+    }
+});
+
+test('gateway: columns that do not overlap the OPA decision -> 403 policy_denied, Trino never called', async () => {
+    const captured = {};
+    let trinoHits = 0;
+    const server = http.createServer((req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url.startsWith('/v1/data/')) {
+            res.end(JSON.stringify({ result: { allow: true, reason: 'ok', predicate: '', columns: ['hour'] } }));
+            return;
+        }
+        trinoHits++;
+        res.end(JSON.stringify({ columns: [], data: [] }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            msg: {
+                req: { headers: gwHeaders({ 'x-facis-columns': '["cost_eur"]' }) },
+                _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' })
+            }
+        });
+        assert.equal(r.sent[0].statusCode, 403);
+        assert.equal(r.sent[0].payload['dspace:code'], 'policy_denied');
+        assert.equal(trinoHits, 0);
+    } finally {
+        server.close();
+    }
+});
+
+test('gateway: malformed row predicate header -> 502 invalid_gateway_predicate, Trino never called', async () => {
+    let trinoHits = 0;
+    const server = http.createServer((req, res) => {
+        trinoHits++;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ columns: [], data: [] }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            msg: {
+                req: { headers: gwHeaders({ 'x-facis-row-predicate': "hour; DROP TABLE net_grid_hourly; --" }) },
+                _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' })
+            }
+        });
+        assert.equal(r.sent[0].statusCode, 502);
+        assert.equal(r.sent[0].payload['dspace:code'], 'invalid_gateway_predicate');
+        assert.equal(trinoHits, 0);
+    } finally {
+        server.close();
+    }
+});
+
+test('gateway: malformed columns header -> 502 invalid_gateway_columns, Trino never called', async () => {
+    let trinoHits = 0;
+    const server = http.createServer((req, res) => {
+        trinoHits++;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ columns: [], data: [] }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            msg: {
+                req: { headers: gwHeaders({ 'x-facis-columns': 'not-json' }) },
+                _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' })
+            }
+        });
+        assert.equal(r.sent[0].statusCode, 502);
+        assert.equal(r.sent[0].payload['dspace:code'], 'invalid_gateway_columns');
+        assert.equal(trinoHits, 0);
     } finally {
         server.close();
     }

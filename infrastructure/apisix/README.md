@@ -21,9 +21,22 @@ Adds the API gateway that the SRS names as the lakehouse's REST interface
 - **Row/column filtering (TC-GOV-001)** — `facis.lakehouse.row_filter` returns
   a SQL WHERE predicate taken only from the bundle vocabulary
   (`lakehouse.row_filters`, matched against the caller's verified `roles` /
-  `org_did` claims). The predicate is never taken from the client. The data
+  `org_did` claims). The predicate is never taken from the client. The core
+  `opa` plugin only reads `allow`, so the route's `serverless-pre-function`
+  re-queries the same `facis/apisix/result` policy and forwards the full
+  decision to the DSP pod as `X-Facis-Gateway` / `X-Facis-Row-Predicate` /
+  `X-Facis-Columns` request headers (`ngx.req.set_header` overwrites any
+  client-supplied value; the NetworkPolicy allows only this gateway to reach
+  the DSP pod). The data plane re-applies them in `dsp-data-trino-fn`
+  (conjunction of row predicates, intersection of column projections, on top of
+  its own OPA decision) and refuses with 403 `gateway_decision_missing` any
+  request that arrives without the marker, so a request that bypassed the
+  gateway's policy gate is never served. The data
   plane re-enforces the same policy itself: `dsp-data-trino-fn` calls
-  `facis.lakehouse.enforce` with the roles bound into the HMAC-signed URL and
+  `facis.contract.enforce` (person-level: profile verification against the
+  contract, date window, role-scoped columns) when the signed URL carries an
+  agreement with a contract template, and `facis.lakehouse.enforce`
+  otherwise, with the roles bound into the HMAC-signed URL, and
   applies the returned predicate in its SQL WHERE and projects exactly the
   returned columns (SELECT list), so a non-empty predicate at the gateway is
   allowed and still never serves more than the policy grants. The
@@ -53,6 +66,9 @@ client --Bearer <Keycloak token>--> https://fap-iotai.facis.cloud/lakehouse/data
   -> facis-apisix:9080  [openid-connect 401? -> opa/403? -> limit-count 429?]
   -> proxy-rewrite  /lakehouse/data/<assetId> -> /api/data/<assetId>
   -> facis-dsp-connector-orce:1880  (HMAC-signed URL verification + Trino gold read)
+  The OPA decision's predicate/columns travel as X-Facis-* upstream headers
+  (set by the route's serverless-pre-function) and are re-applied by the
+  connector, which refuses requests without them.
 ```
 
 ## Files
@@ -92,6 +108,10 @@ kubectl apply -f infrastructure/ingress/facis-ingress-apisix.yaml
    `facis.apisix` package reads exactly.
 6. `policy-engine:8181` must resolve to the guard chart's policy engine (same
    convention as `AI_INSIGHT_POLICY__OPA_URL=http://policy-engine:8181`).
+   Set the pod env `FACIS_POLICY_URL` to the same engine's base URL WITH
+   scheme (e.g. `http://<guard-release>-policy.<guard-namespace>.svc.cluster.local:8181`):
+   the route's `serverless-pre-function` uses it to forward the decision's
+   `predicate`/`columns` as X-Facis-* upstream headers.
 7. Include the new `/lakehouse` endpoint in the TLS 1.3 evidence scan
    (`infrastructure/tls/`).
 
