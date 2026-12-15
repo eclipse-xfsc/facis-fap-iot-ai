@@ -210,15 +210,15 @@ const NET_GRID_ASSETS = {
     "dataset:facis:net-grid-hourly": { layer: "gold", table: "net_grid_hourly", timeColumn: "hour" },
 };
 const NET_GRID_ROWS = [
-    { hour: "2026-03-10T08:00:00Z", zone_id: "north", consumption_kw: 12.4, generation_kw: 3.1, net_grid_kw: 9.3, cost_eur: 2.48 },
-    { hour: "2026-03-10T13:00:00Z", zone_id: "south", consumption_kw: 21.7, generation_kw: 14.2, net_grid_kw: 7.5, cost_eur: 4.11 },
-    { hour: "2026-05-21T03:00:00Z", zone_id: "north", consumption_kw: 4.1, generation_kw: 0.0, net_grid_kw: 4.1, cost_eur: 0.82 },
-    { hour: "2026-06-30T23:00:00Z", zone_id: "east", consumption_kw: 9.8, generation_kw: 1.2, net_grid_kw: 8.6, cost_eur: 1.96 },
-    { hour: "2026-08-15T12:00:00Z", zone_id: "south", consumption_kw: 15.2, generation_kw: 8.4, net_grid_kw: 6.8, cost_eur: 3.04 },
-    { hour: "2026-10-05T09:00:00Z", zone_id: "north", consumption_kw: 11.0, generation_kw: 2.2, net_grid_kw: 8.8, cost_eur: 2.20 },
-    { hour: "2026-10-05T18:00:00Z", zone_id: "east", consumption_kw: 18.9, generation_kw: 0.4, net_grid_kw: 18.5, cost_eur: 3.78 },
-    { hour: "2026-11-02T07:00:00Z", zone_id: "south", consumption_kw: 10.6, generation_kw: 1.8, net_grid_kw: 8.8, cost_eur: 2.12 },
-    { hour: "2026-11-30T22:00:00Z", zone_id: "north", consumption_kw: 6.4, generation_kw: 0.0, net_grid_kw: 6.4, cost_eur: 1.28 },
+    { hour: "2026-03-10T08:00:00Z", avg_consumption_kw: 12.4, avg_generation_kw: 3.1, net_grid_kw: 9.3, avg_price_eur_per_kwh: 2.48, estimated_hourly_cost_eur: 2.48 },
+    { hour: "2026-03-10T13:00:00Z", avg_consumption_kw: 21.7, avg_generation_kw: 14.2, net_grid_kw: 7.5, avg_price_eur_per_kwh: 4.11, estimated_hourly_cost_eur: 4.11 },
+    { hour: "2026-05-21T03:00:00Z", avg_consumption_kw: 4.1, avg_generation_kw: 0.0, net_grid_kw: 4.1, avg_price_eur_per_kwh: 0.82, estimated_hourly_cost_eur: 0.82 },
+    { hour: "2026-06-30T23:00:00Z", avg_consumption_kw: 9.8, avg_generation_kw: 1.2, net_grid_kw: 8.6, avg_price_eur_per_kwh: 1.96, estimated_hourly_cost_eur: 1.96 },
+    { hour: "2026-08-15T12:00:00Z", avg_consumption_kw: 15.2, avg_generation_kw: 8.4, net_grid_kw: 6.8, avg_price_eur_per_kwh: 3.04, estimated_hourly_cost_eur: 3.04 },
+    { hour: "2026-10-05T09:00:00Z", avg_consumption_kw: 11.0, avg_generation_kw: 2.2, net_grid_kw: 8.8, avg_price_eur_per_kwh: 2.20, estimated_hourly_cost_eur: 2.20 },
+    { hour: "2026-10-05T18:00:00Z", avg_consumption_kw: 18.9, avg_generation_kw: 0.4, net_grid_kw: 18.5, avg_price_eur_per_kwh: 3.78, estimated_hourly_cost_eur: 3.78 },
+    { hour: "2026-11-02T07:00:00Z", avg_consumption_kw: 10.6, avg_generation_kw: 1.8, net_grid_kw: 8.8, avg_price_eur_per_kwh: 2.12, estimated_hourly_cost_eur: 2.12 },
+    { hour: "2026-11-30T22:00:00Z", avg_consumption_kw: 6.4, avg_generation_kw: 0.0, net_grid_kw: 6.4, avg_price_eur_per_kwh: 1.28, estimated_hourly_cost_eur: 1.28 },
 ];
 
 // normalize '2026-01-01 00:00:00' / '2026-01-01T00:00:00Z' to a comparable ISO string

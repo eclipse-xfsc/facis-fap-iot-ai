@@ -244,8 +244,11 @@ spec:
       ports:
         - { port: 1880 }   # facis-dsp-connector-orce (upstream /api/data)
     - to:
+        # deploy-time: the guard's namespace, same value as the issuer egress
+        # rule above (REPLACE-AT-DEPLOY guard namespace; "guard" by convention,
+        # "guard-local" in the local wstack)
         - namespaceSelector:
-            matchLabels: { kubernetes.io/metadata.name: guard-local }  # deploy-time: the guard's namespace
+            matchLabels: { kubernetes.io/metadata.name: guard }
       ports:
         - { port: 8181 }   # guard-policy (OPA data API)
     - to:
