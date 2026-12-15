@@ -528,7 +528,16 @@ test('gateway: malformed row predicate header -> 502 invalid_gateway_predicate, 
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
-        for (const bad of ["hour; DROP TABLE net_grid_hourly; --", "1=1) OR (1=1", "hour >= (SELECT 1"]) {
+        // includes the quoted-parentheses breakout: the naive paren count sees
+        // '(' and ')' inside the string literals and passes, but the group is
+        // really closed early at "1=1)"
+        for (const bad of [
+            "hour; DROP TABLE net_grid_hourly; --",
+            "1=1) OR (1=1",
+            "hour >= (SELECT 1",
+            "x='(' AND 1=1) OR (')' = ')'",
+            "hour >= '2026-01-01" // unterminated string literal
+        ]) {
             const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
                 env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
                 msg: {
@@ -567,6 +576,29 @@ test('gateway: forged predicate cannot cancel the OPA row filter (additive-only 
         assert.equal(r.sent[0].statusCode, 200);
         // the OPA predicate (H1 2026) is still present and ANDed, not replaced
         assert.ok(captured.sql.includes("(hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00') AND (hour >= TIMESTAMP '2026-08-01 00:00:00')"), captured.sql);
+    } finally {
+        server.close();
+    }
+});
+
+test('gateway: predicate with parentheses inside a string literal is accepted (quote-aware count)', async () => {
+    const captured = {};
+    const server = stubOpaAndTrino(
+        { allow: true, reason: 'ok', predicate: '', columns: ['hour'] },
+        { columns: [{ name: 'hour' }], data: [] },
+        captured
+    );
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            msg: {
+                req: { headers: gwHeaders({ 'x-facis-row-predicate': "zone_id = 'a(b)c' AND note <> 'x)y'" }) },
+                _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' })
+            }
+        });
+        assert.equal(r.sent[0].statusCode, 200);
+        assert.ok(captured.sql.includes("(zone_id = 'a(b)c' AND note <> 'x)y')"), captured.sql);
     } finally {
         server.close();
     }
