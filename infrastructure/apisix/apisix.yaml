@@ -10,8 +10,9 @@
 # to the DSP HTTP-pull endpoint GET /api/data/:assetId on the DSP ORCE pod.
 # The full OPA decision (allow + predicate + columns) is forwarded to the DSP
 # pod as X-Facis-Gateway / X-Facis-Row-Predicate / X-Facis-Columns headers by
-# the route's serverless-pre-function (the core opa plugin only reads
-# `allow`); the DSP connector re-applies them and refuses requests without them.
+# the route's serverless-post-function (the core opa plugin only reads
+# `allow`); the DSP connector re-applies them additively on top of its own OPA
+# decision (requests on the direct /api/data pull path arrive without them).
 #
 # Deploy: kubectl apply -f infrastructure/apisix/apisix.yaml
 #   - Secret/facis-apisix-oidc (client_secret of the OIDC client
@@ -49,10 +50,16 @@ data:
       node_listen: 9080
       enable_admin: false
       enable_control: false
+    nginx_config:
+      # expose FACIS_POLICY_URL to the nginx workers: without this entry
+      # os.getenv("FACIS_POLICY_URL") returns nil inside the Lua plugins
+      # (verified on apache/apisix:3.13.0-debian)
+      envs:
+        - FACIS_POLICY_URL
     plugins:
       - openid-connect
       - opa
-      - serverless-pre-function
+      - serverless-post-function
       - limit-count
       - proxy-rewrite
       - http-logger
@@ -113,12 +120,16 @@ data:
           # only reads `allow`, so they would never reach the data plane.
           # This function re-queries the SAME policy with the SAME input and
           # forwards the full decision to the DSP pod as upstream headers.
-          # ngx.req.set_header overwrites any client-supplied X-Facis-* value,
-          # and the NetworkPolicy allows only this gateway to reach the DSP pod,
-          # so the connector can trust a present X-Facis-Gateway marker and
-          # refuses requests that arrive without it (fail closed).
-          serverless-pre-function:
-            phase: rewrite
+          # ngx.req.set_header overwrites any client-supplied X-Facis-* value.
+          # It runs as a POST-function (access phase, after openid-connect and
+          # opa) so the auth ordering is preserved: no token still gets 401 from
+          # openid-connect, a denied token still gets 403 from opa. The DSP
+          # connector treats the headers as purely additive (it can only
+          # narrow its own OPA decision with them, never widen it), because
+          # the direct /api/data pull path bypasses this gateway and must keep
+          # working without the headers.
+          serverless-post-function:
+            phase: access
             functions:
               - |-
                 return function(conf, ctx)
