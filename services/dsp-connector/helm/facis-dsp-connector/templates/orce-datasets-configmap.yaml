@@ -8,9 +8,16 @@ metadata:
     app.kubernetes.io/component: orce-datasets
 data:
 {{- $datasetsPath := "files/orce-config/datasets.json" }}
+{{- $contractsPath := "files/orce-config/contracts.json" }}
 {{- if .Files.Get $datasetsPath }}
   datasets.json: |
 {{ .Files.Get $datasetsPath | indent 4 }}
 {{- else }}
   datasets.json: "[]"
+{{- end }}
+{{- if .Files.Get $contractsPath }}
+  contracts.json: |
+{{ .Files.Get $contractsPath | indent 4 }}
+{{- else }}
+  contracts.json: '{"contracts": []}'
 {{- end }}
