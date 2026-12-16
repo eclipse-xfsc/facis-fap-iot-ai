@@ -331,12 +331,13 @@ class KubeLogsTest(unittest.TestCase):
         self.assertEqual(k.logs_since("ns", "deploy/other", 30).count("\n"), 1, "per workload")
 
     def test_timestamps_with_a_zone_offset(self):
-        from negsuite.kube import _rfc3339
+        from negsuite.kube import _stamp_ns
 
-        z = _rfc3339("2026-12-14T10:00:00.123456789Z")
-        self.assertAlmostEqual(_rfc3339("2026-12-14T11:00:00.123456789+01:00"), z, places=5)
-        self.assertAlmostEqual(_rfc3339("2026-12-14T05:00:00-05:00"), z - 0.123456789, places=5)
-        self.assertIsNone(_rfc3339("Detailed"))
+        z = _stamp_ns("2026-12-14T10:00:00.123456789Z")
+        self.assertEqual(_stamp_ns("2026-12-14T11:00:00.123456789+01:00"), z)
+        self.assertEqual(_stamp_ns("2026-12-14T05:00:00-05:00"), z - 123456789)
+        self.assertEqual(_stamp_ns("2026-12-14T10:00:00.1Z"), z - 23456789)
+        self.assertIsNone(_stamp_ns("Detailed"))
 
 
 class RemoteForwardTest(unittest.TestCase):
@@ -359,10 +360,12 @@ class RemoteForwardTest(unittest.TestCase):
             with self.subTest(shell=shell), tempfile.TemporaryDirectory() as d:
                 pidfile = Path(d) / "pid"
                 p = self.start(shell, ["sh", "-c", f'echo $$ > "{pidfile}"; exec sleep 300'])
+                seen: dict = {}
+                self.addCleanup(self._kill, p, seen)
                 deadline = time.monotonic() + 10
                 while not (pidfile.exists() and pidfile.read_text().strip()) and time.monotonic() < deadline:
                     time.sleep(0.05)
-                pid = int(pidfile.read_text())
+                pid = seen["pid"] = int(pidfile.read_text())
                 os.kill(pid, 0)  # running while the session is open
                 time.sleep(1.5)
                 self.assertIsNone(p.poll(), "it waits while stdin stays open")
@@ -370,6 +373,22 @@ class RemoteForwardTest(unittest.TestCase):
                 p.wait(10)
                 with self.assertRaises(ProcessLookupError, msg="no process left behind"):
                     os.kill(pid, 0)
+                seen.pop("pid")  # gone: its number may belong to another process by now
+
+    @staticmethod
+    def _kill(p, seen: dict) -> None:
+        """Whatever the test found, leave no process behind."""
+        import os
+        import signal
+
+        if "pid" in seen:
+            try:
+                os.kill(seen["pid"], signal.SIGKILL)
+            except OSError:
+                pass
+        if p.poll() is None:
+            p.kill()
+            p.wait()
 
     def test_the_status_of_a_command_that_ends_first(self):
         for shell in self.SHELLS:
@@ -378,37 +397,270 @@ class RemoteForwardTest(unittest.TestCase):
                 self.assertEqual(p.wait(10), 3, "a failed forward is reported while the session is still open")
                 p.stdin.close()
 
-    def test_over_ssh_the_forward_is_tied_to_stdin(self):
+
+class _FakeForward:
+    """Stands in for the forward's process (ssh -L + kubectl port-forward): ``ok`` listens
+    on the tunnel's port and says "Forwarding from" until its stdin is closed; a string
+    is an error that ends it at once."""
+
+    script: list = []
+    made: list = []
+
+    def __init__(self, cmd, stdin=None, stdout=None, stderr=None, text=None):
+        import io
+        import socket
         import subprocess
+
+        # the forward ends when its stdin closes: a pipe, never the runner's own stdin
+        assert stdin is subprocess.PIPE, stdin
+        self.cmd, self.events, self.returncode = cmd, [], None
+        self.port = int(cmd[cmd.index("-L") + 1].split(":")[1])
+        behaviour = _FakeForward.script.pop(0)
+        _FakeForward.made.append(self)
+        self.listener = None
+        if behaviour == "ok":
+            self.listener = socket.socket()
+            self.listener.bind(("127.0.0.1", self.port))
+            self.listener.listen()
+            self.stdout = io.StringIO(f"Forwarding from 127.0.0.1:{self.port} -> 8080\n")
+        else:
+            stderr.write(behaviour + "\n")
+            stderr.flush()
+            self.stdout = io.StringIO("")
+            self.returncode = 1
+        fake = self
+
+        class Stdin:
+            def close(self):
+                fake.events.append("stdin closed")
+                fake._end(0)
+
+        self.stdin = Stdin()
+
+    def _end(self, rc):
+        if self.returncode is None:
+            self.returncode = rc
+        if self.listener:
+            self.listener.close()
+            self.listener = None
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        import subprocess
+
+        if self.returncode is None:
+            raise subprocess.TimeoutExpired(self.cmd, timeout)
+        return self.returncode
+
+    def terminate(self):
+        self.events.append("terminate")
+        self._end(-15)
+
+    def kill(self):
+        self.events.append("kill")
+        self._end(-9)
+
+
+class ForwardTest(unittest.TestCase):
+    """Opening and closing a port-forward over ssh, with a fake ssh."""
+
+    def setUp(self):
+        from negsuite import kube
+
+        self.kube = kube
+        self.real = kube.subprocess.Popen
+        kube.subprocess.Popen = _FakeForward
+        _FakeForward.script, _FakeForward.made = [], []
+
+    def tearDown(self):
+        self.kube.subprocess.Popen = self.real
+        for f in _FakeForward.made:
+            f._end(0)
+
+    def k(self):
+        return self.kube.Kube("ctx", ssh_host="test-host")
+
+    def test_open_once_kubectl_listens_and_closed_by_stdin(self):
+        from negsuite.kube import _listening
+
+        _FakeForward.script = ["ok"]
+        with self.k().port_forward("ns", "svc/x", 8080) as port:
+            self.assertTrue(_listening(port))
+        f = _FakeForward.made[0]
+        self.assertEqual(f.events, ["stdin closed"], "stdin first; terminate only if that does not end it")
+        remote = f.cmd[-1]
+        self.assertTrue(remote.startswith("sh -c "), "the remote login shell only has to start sh")
+        self.assertIn("kubectl --context ctx -n ns port-forward --address 127.0.0.1 svc/x", remote)
+        self.assertIn("exec 3<&0", remote)
+        for opt in ("ExitOnForwardFailure=yes", "ControlMaster=no", "ControlPath=none", "ServerAliveInterval=10"):
+            self.assertIn(opt, f.cmd)
+        self.assertIn(f"127.0.0.1:{f.port}:127.0.0.1:{f.port}", f.cmd, "the local end on 127.0.0.1 only")
+
+    def test_other_kubectl_calls_keep_the_users_ssh_connection_sharing(self):
+        cmd = self.k()._cmd(["get", "pods"])
+        self.assertIn("BatchMode=yes", cmd)
+        self.assertNotIn("ControlMaster=no", cmd)
+
+    def test_a_taken_port_is_replaced(self):
+        _FakeForward.script = ["bind [127.0.0.1]:1: Address already in use", "ok"]
+        with self.k().port_forward("ns", "svc/x", 8080) as port:
+            self.assertEqual(port, _FakeForward.made[1].port)
+        self.assertEqual(len(_FakeForward.made), 2)
+
+    def test_another_failure_raises_with_kubectls_message(self):
+        _FakeForward.script = ['Error from server (NotFound): services "x" not found']
+        with self.assertRaisesRegex(RuntimeError, 'services "x" not found'):
+            with self.k().port_forward("ns", "svc/x", 8080):
+                self.fail("a failed forward is not handed out")
+        self.assertEqual(len(_FakeForward.made), 1)
+
+    def test_close_stops_every_forward_even_when_one_fails(self):
+        import contextlib
+
+        k = self.k()
+        closed = []
+
+        def failing():
+            raise RuntimeError("stop failed")
+
+        for i, cb in enumerate([lambda: closed.append(0), failing, lambda: closed.append(2)]):
+            stack = contextlib.ExitStack()
+            stack.callback(cb)
+            k._held[("ns", f"svc/{i}", 80)] = (stack, 1000 + i)
+        with self.assertRaisesRegex(RuntimeError, "stop failed"):
+            k.close()
+        self.assertEqual(sorted(closed), [0, 2])
+        self.assertEqual(k._held, {})
+
+    def test_run_gives_kubectl_no_stdin_unless_asked(self):
+        import subprocess
+
+        calls = []
+
+        class Done:
+            returncode, stdout, stderr = 0, "ok\r\né".encode() + b"\xff", b""
+
+        def run(cmd, **kw):
+            calls.append(kw)
+            return Done()
+
+        real = self.kube.subprocess.run
+        self.kube.subprocess.run = run
+        try:
+            out = self.k().run("get", "pods")
+            self.k().run("apply", "-f", "-", stdin="x: 1")
+        finally:
+            self.kube.subprocess.run = real
+        self.assertEqual(calls[0]["stdin"], subprocess.DEVNULL)
+        self.assertEqual(calls[1]["input"], b"x: 1")
+        self.assertEqual(out, "ok\r\né�", "line ends kept, a bad byte replaced")
+
+
+class KubeLogsMoreTest(unittest.TestCase):
+    def setUp(self):
+        import time
+        from datetime import datetime, timezone
 
         from negsuite import kube
 
-        seen = {}
+        now = time.time()
+        base = datetime.fromtimestamp(int(now) - 1, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        self.at = lambda ns: f"{base}.{ns:09d}Z"
+        self.k = kube.Kube("ctx")
+        self.logs = ""
+        self.calls = []
 
-        class Exited:
-            stdin = None
+        def run(*args, **kw):
+            self.calls.append(args)
+            return self.logs
 
-            def __init__(self, cmd, **kw):
-                seen["cmd"], seen["kw"] = cmd, kw
+        self.k.run = run
 
-            def poll(self):
-                return 1
+    def test_lines_of_several_pods_come_oldest_first_to_the_nanosecond(self):
+        # as kubectl 1.37 prints them with --all-pods
+        self.logs = (
+            f"[pod/v-1/c] {self.at(300)} third\n[pod/v-1/c] {self.at(101)} second\n[pod/v-2/c] {self.at(100)} first\n"
+        )
+        self.assertEqual(self.k.logs_since("ns", "deploy/v", 30).split("\n"), ["first", "second", "third"])
+        self.assertIn("--all-pods=true", self.calls[0])
 
-            def wait(self, *_):
-                return 1
+    def test_a_line_with_a_unicode_line_break_stays_one_line(self):
+        self.logs = f'{self.at(1)} {{"event":"guard.login.refused","reason":"a b"}}\n'
+        ev = self.k.json_events("ns", "deploy/g", 30, "guard.login")
+        self.assertEqual([e["reason"] for e in ev], ["a b"])
 
-        real = kube.subprocess.Popen
-        kube.subprocess.Popen = Exited
-        try:
-            with self.assertRaises(RuntimeError):
-                with kube.Kube("ctx", ssh_host="test-host").port_forward("ns", "svc/x", 8080):
-                    pass
-        finally:
-            kube.subprocess.Popen = real
-        self.assertEqual(seen["kw"]["stdin"], subprocess.PIPE)
-        remote = seen["cmd"][-1]
-        self.assertIn("kubectl --context ctx -n ns port-forward svc/x", remote)
-        self.assertTrue(remote.startswith("exec 3<&0; "), remote)
+    def test_mark_shuts_out_lines_logged_before_it(self):
+        self.logs = f"{self.at(1)} an earlier case's reason, never read\n"
+        self.k.mark("ns", "deploy/v")
+        self.assertEqual(self.k.logs_since("ns", "deploy/v", 30), "")
+        self.logs += f"{self.at(2)} this case's reason\n"
+        self.assertEqual(self.k.logs_since("ns", "deploy/v", 30), "this case's reason")
+
+    def test_a_mark_is_in_each_pods_own_clock(self):
+        # pod a's node is ahead, pod b's is far behind this machine: the mark, not the local
+        # clock, decides; a pod kubectl could not read is said, not taken for a quiet one
+        far_behind = "2020-01-01T00:00:00.000000000Z"
+        self.logs = (
+            f"[pod/v-a/c] {self.at(500)} a before the mark\n[pod/v-b/c] {far_behind} b before the mark\n"
+            "error: container c in pod v-c is waiting to start\n"
+        )
+        self.k.mark("ns", "deploy/v")
+        self.assertIn("--tail=1", self.calls[-1])
+        self.assertIn("--ignore-errors", self.calls[-1])
+        self.assertIn("v-c is waiting to start", self.k.skipped("ns", "deploy/v"))
+        b_after = far_behind.replace(".000000000Z", ".000000001Z")
+        self.logs += f"[pod/v-b/c] {b_after} b after the mark\n[pod/v-a/c] {self.at(400)} a, old line seen late\n"
+        self.assertEqual(self.k.logs_since("ns", "deploy/v", 30), "b after the mark")
+        self.k.forget_marks()
+        self.logs += f"[pod/v-b/c] {b_after.replace('001Z', '002Z')} b, a later case without a mark\n"
+        self.assertEqual(self.k.logs_since("ns", "deploy/v", 30), "", "without a mark, this machine's clock decides")
+
+    def test_a_read_where_kubectl_skipped_every_pod_fails(self):
+        # --ignore-errors: kubectl exits 0 and prints its error on stdout
+        self.logs = "error: container c in pod v-1 is waiting to start: ContainerCreating\n"
+        with self.assertRaisesRegex(RuntimeError, "waiting to start"):
+            self.k.logs_since("ns", "deploy/v", 30)
+        with self.assertRaisesRegex(RuntimeError, "waiting to start"):
+            self.k.mark("ns", "deploy/v")
+        self.logs = f"[pod/v-2/c] {self.at(1)} line\n"
+        self.assertEqual(self.k.logs_since("ns", "deploy/v", 30), "line")
+        self.assertEqual(self.k.skipped("ns", "deploy/v"), "", "a full read clears the note")
+
+    def test_a_failed_mark_leaves_the_workload_read_by_time(self):
+        self.logs = f"{self.at(500)} the mark\n"
+        self.k.mark("ns", "deploy/v")
+        self.k.run = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("timed out"))
+        with self.assertRaises(RuntimeError):
+            self.k.mark("ns", "deploy/v")
+        self.k.run = lambda *a, **kw: f"{self.at(400)} before the old mark, within the time window\n"
+        self.assertEqual(self.k.logs_since("ns", "deploy/v", 30), "before the old mark, within the time window")
+
+    def test_without_all_pods_the_mark_is_the_newest_container_line(self):
+        # an older kubectl: no [pod/..] prefix, one line per container, in no set order
+        def run(*args, **kw):
+            if "--all-pods=true" in args:
+                raise RuntimeError("kubectl -n ns logs: error: unknown flag: --all-pods")
+            return self.logs
+
+        self.k.run = run
+        self.logs = f"{self.at(500)} container a\n{self.at(100)} container b\n"
+        self.k.mark("ns", "deploy/v")
+        self.logs += f"{self.at(300)} b, before the mark\n{self.at(600)} after the mark\n"
+        self.assertEqual(self.k.logs_since("ns", "deploy/v", 30), "after the mark")
+
+    def test_an_older_kubectl_reads_without_all_pods(self):
+        def run(*args, **kw):
+            self.calls.append(args)
+            if "--all-pods=true" in args:
+                raise RuntimeError("kubectl -n ns logs: error: unknown flag: --all-pods")
+            return f"{self.at(5)} line\n"
+
+        self.k.run = run
+        self.assertEqual(self.k.logs_since("ns", "deploy/v", 30), "line")
+        self.k.logs_since("ns", "deploy/v", 30)
+        self.assertEqual([("--all-pods=true" in c) for c in self.calls], [True, False, False])
 
 
 class RunSelectionTest(unittest.TestCase):

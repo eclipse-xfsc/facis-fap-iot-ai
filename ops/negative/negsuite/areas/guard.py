@@ -131,6 +131,7 @@ def login(
         return Login(state="page-unreadable", http=200, challenge=challenge)
     attempt, link = m_id.group(1), m_link.group(1).replace("&amp;", "&")
     # refusal reasons are read from the logs from here on: not an earlier case's
+    _mark_logs(ctx)
     ctx.state["mark"] = time.time()
     w = ctx.wallet("present", link, json.dumps(case or {}))
     if w.returncode == 3:
@@ -189,6 +190,27 @@ def _verifier_said(stdout: str) -> str:
     return "no reason given"
 
 
+def _mark_logs(ctx: Ctx) -> None:
+    """The verifier's and the guard's log lines so far are not this login's evidence,
+    even within the clock margin of a log read (an earlier case's lines nobody read)."""
+    t = ctx.target
+    workloads = [
+        (t.get("WSTACK_NAMESPACE", "ocm-wstack"), t.get("VERIFIER_WORKLOAD", "deploy/credential-verification-service"))
+    ]
+    if t.get("GUARD_NAMESPACE"):
+        workloads.append((t.get("GUARD_NAMESPACE"), t.get("GUARD_LOGIN_WORKLOAD", "deploy/guard-login")))
+    notes = []
+    for ns, workload in workloads:
+        try:
+            ctx.kube.mark(ns, workload)
+        except Exception as e:  # noqa: BLE001 - logs are evidence, not a precondition
+            notes.append(f"; {workload} not marked, read by time: {str(e)[:80]}")
+            continue
+        if ctx.kube.skipped(ns, workload):
+            notes.append(f"; {workload} marked in part, {ctx.kube.skipped(ns, workload)}")
+    ctx.state["log_mark"] = "".join(notes)
+
+
 def _since_mark(ctx: Ctx) -> int:
     """Seconds of log to read: from just before the wallet's post of this login."""
     mark = ctx.state.get("mark") or ctx.state.get("case_started") or ctx.started
@@ -199,16 +221,19 @@ def _verifier_reason(ctx: Ctx) -> str:
     """The verifier answers the wallet only "error during receiving": its log has why.
     Empty when the log has no reason; ``ctx.state["verifier_log"]`` says what was read."""
     ns = ctx.target.get("WSTACK_NAMESPACE", "ocm-wstack")
+    workload = ctx.target.get("VERIFIER_WORKLOAD", "deploy/credential-verification-service")
     since = _since_mark(ctx)
     try:
-        text = ctx.kube.logs_since(
-            ns, ctx.target.get("VERIFIER_WORKLOAD", "deploy/credential-verification-service"), since
-        )
+        text = ctx.kube.logs_since(ns, workload, since)
     except Exception as e:  # noqa: BLE001 - logs are evidence, not a precondition
         ctx.state["verifier_log"] = f"log read failed: {str(e)[:120]}"
         return ""
-    lines = [ln for ln in text.splitlines() if "Detailed Error: " in ln]
-    ctx.state["verifier_log"] = f"{len(text.splitlines())} log lines of the last {since} s, {len(lines)} with a reason"
+    read = text.split("\n") if text else []  # not splitlines(): a reason may hold U+2028
+    lines = [ln for ln in read if "Detailed Error: " in ln]
+    ctx.state["verifier_log"] = (
+        f"{len(read)} log lines of the last {since} s, {len(lines)} with a reason"
+        + _read_notes(ctx, ns, workload)
+    )
     if not lines:
         return ""
     last = lines[-1].split("Detailed Error: ", 1)[1].split("\t", 1)[0]
@@ -220,14 +245,20 @@ def _guard_events(ctx: Ctx, prefix: str = "guard.") -> list[dict]:
     ns = ctx.target.get("GUARD_NAMESPACE")
     if not ns:
         return []
+    workload = ctx.target.get("GUARD_LOGIN_WORKLOAD", "deploy/guard-login")
     since = _since_mark(ctx)
     try:
-        events = ctx.kube.json_events(ns, ctx.target.get("GUARD_LOGIN_WORKLOAD", "deploy/guard-login"), since, prefix)
+        events = ctx.kube.json_events(ns, workload, since, prefix)
     except Exception as e:  # noqa: BLE001 - logs are evidence, not a precondition
         ctx.state["guard_log"] = f"log read failed: {str(e)[:120]}"
         return []
-    ctx.state["guard_log"] = f"{len(events)} {prefix} event(s) in the last {since} s"
+    ctx.state["guard_log"] = f"{len(events)} {prefix} event(s) in the last {since} s" + _read_notes(ctx, ns, workload)
     return events
+
+
+def _read_notes(ctx: Ctx, namespace: str, workload: str) -> str:
+    skipped = ctx.kube.skipped(namespace, workload)
+    return ctx.state.get("log_mark", "") + (f"; {skipped}" if skipped else "")
 
 
 def refusal(ctx: Ctx, r: Login) -> Outcome:

@@ -80,6 +80,9 @@ def _play(selected, ctx, rows: list, verdicts: list) -> None:
         outcome, skipped = None, None
         if c.live_step:
             ctx.state["case_started"] = time.time()
+            for key in ("mark", "log_mark"):  # an earlier case's login is not where this case's log reads start
+                ctx.state.pop(key, None)
+            ctx.kube.forget_marks()
             ctx.state["case"] = c
             try:
                 outcome = STEPS[c.live_step].fn(ctx)
@@ -160,8 +163,10 @@ def main(argv: list[str] | None = None) -> int:
         _sweep(ctx, selected, "before the run")
         _play(selected, ctx, rows, verdicts)
     finally:
-        ctx.kube.close()
-        _sweep(ctx, selected, "after the run")
+        try:
+            ctx.kube.close()
+        finally:
+            _sweep(ctx, selected, "after the run")
     meta = {
         "Date (UTC)": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
         "Target": tgt.name,

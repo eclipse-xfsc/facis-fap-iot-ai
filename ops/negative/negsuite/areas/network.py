@@ -17,6 +17,7 @@ import shlex
 import subprocess
 from collections.abc import Iterator
 
+from ..kube import SSH_OPTIONS
 from ..steps import REPO, Ctx, step
 from ..verdict import Outcome, Skip
 
@@ -92,7 +93,7 @@ def wstack_deny(ctx: Ctx) -> Outcome:
         args += ["--public-url", t["WSTACK_PUBLIC_BASE"].rstrip("/") + "/.well-known/did.json"]
     script = (REPO / "infrastructure/networkpolicy/verify-deny.sh").read_text()
     if ctx.kube.ssh_host:
-        cmd = ["ssh", "-o", "BatchMode=yes", ctx.kube.ssh_host, "bash -s -- " + shlex.join(args)]
+        cmd = ["ssh", *SSH_OPTIONS, ctx.kube.ssh_host, "bash -s -- " + shlex.join(args)]
     else:
         cmd = ["bash", "-s", "--", *args]
     p = subprocess.run(cmd, input=script, capture_output=True, text=True, timeout=600)

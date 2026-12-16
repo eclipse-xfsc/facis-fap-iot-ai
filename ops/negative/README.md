@@ -39,7 +39,12 @@ python3 ops/negative/run.py --target ... --case NEG-GUARD-025,NEG-GUARD-026
 
 Needs Python 3.10+, Node.js 20+ and, for the cases that read audit events or
 reach internal services, kubectl access to the target's cluster (`KUBE_CONTEXT`,
-or `KUBE_SSH` to run kubectl on another host over ssh).
+or `KUBE_SSH` to run kubectl on another host over ssh). With kubectl 1.31 or
+later the runner reads the logs of every pod of a workload; an older kubectl reads
+the one pod it picks. With `KUBE_SSH` each port-forward runs under `sh` on that
+host and ends when the runner closes it or ends, also when the runner is killed.
+If the ssh connection drops instead, the remote port-forward ends only when the
+ssh server notices, which with its default settings can take hours.
 
 The connector cases need a DSP connector deployed for the target (`CONNECTOR_*`)
 that trusts the target's participant issuer and asks its own policy engine,
@@ -69,12 +74,14 @@ test named with the case id, and `closed-gaps.sh` (run by CI and by
 known gap with unit or wiring tests has such a todo, and every todo a gap.
 
 **Reasons.** The verifier answers a wallet only "error during receiving"; the
-runner reads the reason from the verifier's log (`VERIFIER_WORKLOAD`) for the
-time since the presentation, as `verifier:<words>`. The authorization server's
-OAuth error is `hydra:<error>`. With more than one verifier or guard replica a
-log read sees one pod only, and with cases run in parallel against one target
-the events of another run can fall in the same window: run one suite at a time
-per target.
+runner reads the reason from the verifier's log (`VERIFIER_WORKLOAD`), as
+`verifier:<words>`. The authorization server's OAuth error is `hydra:<error>`.
+Before each login the runner marks the newest log line of each verifier and guard
+pod, and reads only what comes after it; when a mark fails it reads the time
+since the login, and the evidence says so, as it says a pod whose log kubectl
+could not read. With an older kubectl (see above) a read sees one pod only, and
+the events of another run against the same target fall after the same mark: run
+one suite at a time per target.
 
 **What a live run changes on the target.**
 
@@ -106,7 +113,8 @@ per target.
 - For the internal APIs (the guard's admin API, the connector, the signer, the
   status list) the runner holds kubectl port-forwards on `127.0.0.1` of the
   machine it runs on, for the run's duration: any local process can use them
-  meanwhile.
+  meanwhile. With `KUBE_SSH` they also listen on `127.0.0.1` of the ssh host, for
+  any process there.
 
 **Results.** The live run on the test host of 14 Dec 2026, with its findings:
 [`docs/icam/negative-results-2026-12-14.md`](../../docs/icam/negative-results-2026-12-14.md).
