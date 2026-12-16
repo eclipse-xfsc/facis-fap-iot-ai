@@ -58,6 +58,7 @@ jq -n --arg i "${issuer}" --arg o "${orgs}" '{
   clients: {
     "facis-ai-insight-ui": {allowed_roles: ["administrator", "data_scientist", "data_analyst"]},
     "facis-local-test": {allowed_roles: ["administrator", "data_engineer", "data_scientist", "data_analyst", "operator"]},
+    "facis-keycloak-broker": {allowed_roles: ["administrator", "data_scientist", "data_analyst"]},
     "facis-nifi": {allowed_roles: ["administrator", "operator"]},
     "facis-superset": {allowed_roles: ["administrator", "data_scientist", "data_analyst"]}}}' \
   > "${out}/policy-data/facis/login_config/data.json"

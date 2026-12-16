@@ -14,6 +14,9 @@ DSP_PARTICIPANT_VCT: {{ .Values.dsp.iam.participantVct | quote }}
 DSP_IAM_VP_TTL_SECONDS: {{ .Values.dsp.iam.vpTtlSeconds | quote }}
 DSP_STATUS_LIST_BIT_ORDER: {{ .Values.dsp.iam.statusListBitOrder | quote }}
 DSP_IAM_DISCLOSE: {{ .Values.dsp.iam.disclose | quote }}
+IAM_ISSUER_URL: {{ .Values.dsp.iam.issuerUrl | quote }}
+IAM_STATUS_URL: {{ .Values.dsp.iam.statusUrl | quote }}
+DSP_ROLE_ISSUER: {{ .Values.dsp.iam.roleIssuer | quote }}
 OCM_POLICY_URL: {{ .Values.dsp.iam.policyUrl | quote }}
 IAM_ISSUER_URL: {{ .Values.dsp.iam.issuerUrl | quote }}
 IAM_STATUS_URL: {{ .Values.dsp.iam.statusUrl | quote }}

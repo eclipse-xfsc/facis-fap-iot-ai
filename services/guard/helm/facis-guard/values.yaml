@@ -132,6 +132,15 @@ clients: []
 #    # server-side application: confidential client, secret via client_secret_basic
 #    confidential: true
 #    secret: <--set / values file kept out of git>
+#  - clientId: facis-keycloak-broker
+#    name: Keycloak (wallet login identity provider)
+#    # Keycloak as token issuer (docs/keycloak-broker.md): a confidential client,
+#    # whose secret is the key facis-keycloak-broker of existingSecrets.clients.
+#    # The login policy data must list it under clients, with the roles allowed
+#    # through Keycloak.
+#    confidential: true
+#    tokenEndpointAuthMethod: client_secret_basic   # or client_secret_post
+#    redirectUris: [https://keycloak.example.org/realms/facis/broker/facis-guard/endpoint]
 
 clientRegistration:
   # Image with curl and jq (the DSP connector chart uses the same one).
