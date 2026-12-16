@@ -339,6 +339,78 @@ class KubeLogsTest(unittest.TestCase):
         self.assertIsNone(_rfc3339("Detailed"))
 
 
+class RemoteForwardTest(unittest.TestCase):
+    """The remote ``kubectl port-forward`` ends with the ssh session that started it."""
+
+    SHELLS = [s for s in ("/bin/sh", "/bin/bash") if Path(s).exists()]
+
+    def start(self, shell: str, argv: list[str]):
+        import subprocess
+
+        from negsuite.kube import _tied_to_stdin
+
+        return subprocess.Popen([shell, "-c", _tied_to_stdin(argv)], stdin=subprocess.PIPE, text=True)
+
+    def test_the_command_ends_when_stdin_closes(self):
+        import os
+        import time
+
+        for shell in self.SHELLS:
+            with self.subTest(shell=shell), tempfile.TemporaryDirectory() as d:
+                pidfile = Path(d) / "pid"
+                p = self.start(shell, ["sh", "-c", f'echo $$ > "{pidfile}"; exec sleep 300'])
+                deadline = time.monotonic() + 10
+                while not (pidfile.exists() and pidfile.read_text().strip()) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                pid = int(pidfile.read_text())
+                os.kill(pid, 0)  # running while the session is open
+                time.sleep(1.5)
+                self.assertIsNone(p.poll(), "it waits while stdin stays open")
+                p.stdin.close()  # what ssh's end does to the remote command
+                p.wait(10)
+                with self.assertRaises(ProcessLookupError, msg="no process left behind"):
+                    os.kill(pid, 0)
+
+    def test_the_status_of_a_command_that_ends_first(self):
+        for shell in self.SHELLS:
+            with self.subTest(shell=shell):
+                p = self.start(shell, ["sh", "-c", "exit 3"])
+                self.assertEqual(p.wait(10), 3, "a failed forward is reported while the session is still open")
+                p.stdin.close()
+
+    def test_over_ssh_the_forward_is_tied_to_stdin(self):
+        import subprocess
+
+        from negsuite import kube
+
+        seen = {}
+
+        class Exited:
+            stdin = None
+
+            def __init__(self, cmd, **kw):
+                seen["cmd"], seen["kw"] = cmd, kw
+
+            def poll(self):
+                return 1
+
+            def wait(self, *_):
+                return 1
+
+        real = kube.subprocess.Popen
+        kube.subprocess.Popen = Exited
+        try:
+            with self.assertRaises(RuntimeError):
+                with kube.Kube("ctx", ssh_host="test-host").port_forward("ns", "svc/x", 8080):
+                    pass
+        finally:
+            kube.subprocess.Popen = real
+        self.assertEqual(seen["kw"]["stdin"], subprocess.PIPE)
+        remote = seen["cmd"][-1]
+        self.assertIn("kubectl --context ctx -n ns port-forward svc/x", remote)
+        self.assertTrue(remote.startswith("exec 3<&0; "), remote)
+
+
 class RunSelectionTest(unittest.TestCase):
     def test_unknown_areas_cases_and_empty_selections_are_refused(self):
         import contextlib

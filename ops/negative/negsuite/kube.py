@@ -5,7 +5,8 @@ not subject to the cluster's network policies: the suite's own helpers are
 never mistaken for an allowed caller).
 
 With ``ssh_host`` (the target's KUBE_SSH), kubectl runs on that host over ssh,
-and a port-forward is tunnelled: ``ssh -L`` to a ``kubectl port-forward`` there.
+and a port-forward is tunnelled: ``ssh -L`` to a ``kubectl port-forward`` there,
+which ends when the tunnel closes.
 """
 
 from __future__ import annotations
@@ -52,6 +53,21 @@ def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def _tied_to_stdin(argv: list[str]) -> str:
+    """A shell command that runs ``argv`` until it ends or the shell's stdin closes,
+    whichever comes first, and exits with its status. Over ssh the remote command's
+    stdin closes when the session ends, so a ``kubectl port-forward`` started this way
+    ends with its tunnel. Without it, the forward outlives the ssh that started it: with
+    no terminal, ssh sends the remote command no hangup."""
+    return (
+        "exec 3<&0; "
+        f"{shlex.join(argv)} </dev/null & a=$!; "
+        "cat <&3 >/dev/null & w=$!; "
+        'while kill -0 "$a" 2>/dev/null && kill -0 "$w" 2>/dev/null; do sleep 1; done; '
+        'kill "$a" "$w" 2>/dev/null; wait "$a"'
+    )
 
 
 class Kube:
@@ -158,13 +174,15 @@ class Kube:
                 "-L",
                 f"{port}:127.0.0.1:{port}",
                 self.ssh_host,
-                shlex.join(k),
+                _tied_to_stdin(k),
             ]
         else:
             cmd = self._cmd(pf)
         # stderr to a file: a pipe nobody reads fills up over a long run and stalls the forward
         err = tempfile.TemporaryFile(mode="w+")
-        p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=err, text=True)
+        # over ssh, stdin is the remote forward's lifeline: closing it (or this process ending) ends the forward
+        stdin = subprocess.PIPE if self.ssh_host else subprocess.DEVNULL
+        p = subprocess.Popen(cmd, stdin=stdin, stdout=subprocess.DEVNULL, stderr=err, text=True)
         try:
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
@@ -185,8 +203,15 @@ class Kube:
             yield port
         finally:
             err.close()
-            p.terminate()
-            try:
-                p.wait(5)
-            except subprocess.TimeoutExpired:
-                p.kill()
+            if p.stdin:
+                p.stdin.close()  # the remote forward ends, then ssh: see _tied_to_stdin
+                try:
+                    p.wait(5)
+                except subprocess.TimeoutExpired:
+                    pass
+            if p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(5)
+                except subprocess.TimeoutExpired:
+                    p.kill()
