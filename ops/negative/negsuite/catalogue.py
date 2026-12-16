@@ -263,7 +263,7 @@ TODO_RE = re.compile(r"""todo:\s*['"`](NEG-[A-Z0-9]+-\d{3}):""")
 # a test call with its options object: test('<title>', { todo: '...', ... }, ...)
 # (a title may go on with " + ..." after its first string: that string is the title here)
 _CALL_OPTS_RE = re.compile(
-    r"""\b(test|it|describe)\(\s*(['"`])((?:\\.|(?!\2).)*)\2(?:\s*\+[^,{}]*)?\s*,\s*\{([^{}]*)\}""", re.S
+    r"""\b(test|it|describe)\(\s*(['"`])((?:\\.|(?!\2).)*)\2(\s*\+[^,{}]*)?\s*,\s*\{([^{}]*)\}""", re.S
 )
 # the wiring specs wiring/run.sh plays (its "all"), whose TAP output closed-gaps.sh checks
 WIRING_SPECS = ("guard", "connector")
@@ -272,6 +272,8 @@ WIRING_SPECS = ("guard", "connector")
 SPEC_GLOBS = (
     "services/guard/orce/tests/flows/*.spec.js",
     "services/dsp-connector/orce/tests/flows/*.spec.js",
+    "services/ai-insight-service/orce/tests/flows/*.spec.js",
+    "services/ai-insight-ui/orce/tests/flows/*.spec.js",
     *(f"ops/negative/wiring/{s}.spec.js" for s in WIRING_SPECS),
 )
 
@@ -283,6 +285,7 @@ class Todo:
     kind: str  # test | it | describe
     title: str
     options: str
+    prefix: bool = False  # the title goes on with " + ...": only its start is known
 
 
 def todo_tests(repo: Path) -> tuple[list[Todo], list[str]]:
@@ -297,8 +300,8 @@ def todo_tests(repo: Path) -> tuple[list[Todo], list[str]]:
             text = code(rel, f.read_text(encoding="utf-8"))
             found = 0
             for m in _CALL_OPTS_RE.finditer(text):
-                for i in TODO_RE.findall(m.group(4)):
-                    out.append(Todo(rel, i, m.group(1), re.sub(r"\\(.)", r"\1", m.group(3)), m.group(4)))
+                for i in TODO_RE.findall(m.group(5)):
+                    out.append(Todo(rel, i, m.group(1), re.sub(r"\\(.)", r"\1", m.group(3)), m.group(5), bool(m.group(4))))
                     found += 1
             for t in _table_todos(rel, text):
                 out.append(t)
@@ -461,7 +464,9 @@ def _references(c: Case, t: Todo) -> bool:
     test (titled with the case id)."""
     if t.file.startswith("ops/negative/wiring/"):
         return t.title.startswith(c.id + ":")
-    return isinstance(c.unit, tuple) and any(r.file == t.file and r.test and r.test in t.title for r in c.unit)
+    if not isinstance(c.unit, tuple):
+        return False
+    return any(r.file == t.file and r.test and (r.test in t.title or (t.prefix and r.test.startswith(t.title))) for r in c.unit)
 
 
 def coverage(cases: list[Case]) -> dict[str, int]:

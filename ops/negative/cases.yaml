@@ -1163,34 +1163,815 @@ cases:
       reason: NATS runs without subject permissions (upstream deployment)
       owner: W-Stack deployment (upstream)
 
-  # --- AI Insight service and UI (TB2): cases written on top of the flow D work ----------
+  # --- ai-insight: the API's token check (TB2) -----------------------------------
 
   - id: NEG-AI-001
-    title: AI Insight API without a token, with a malformed, expired, forged or alg none token
+    title: AI Insight API without a token, or with an Authorization that is not a bearer token
     boundary: TB2
     component: ai-insight
     class: missing_auth
     requirements: [FR-IAM-006, FR-IAM-009, TC-GOV-001]
-    expect: [ai-insight]
-    unit: planned
+    expect: ["ai-insight:401"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — no Authorization header"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a Basic Authorization header"
     live: planned
 
   - id: NEG-AI-002
-    title: AI Insight API with a token of another issuer or audience
+    title: AI Insight API with a malformed token
+    boundary: TB2
+    component: ai-insight
+    class: malformed
+    requirements: [FR-IAM-006, TC-GOV-001]
+    expect: ["ai-insight:401"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a bearer value that is not a JWT"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a JWT whose parts are not JSON"
+    live: planned
+
+  - id: NEG-AI-003
+    title: AI Insight API with an expired token
+    boundary: TB2
+    component: ai-insight
+    class: expired
+    requirements: [FR-IAM-006, TC-GOV-001]
+    expect: ["ai-insight:401"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — an expired token"
+    live: planned
+
+  - id: NEG-AI-004
+    title: AI Insight API with a token not yet valid
+    boundary: TB2
+    component: ai-insight
+    class: not_yet_valid
+    requirements: [FR-IAM-006, TC-GOV-001]
+    expect: ["ai-insight:401"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a token not yet valid"
+
+  - id: NEG-AI-005
+    title: AI Insight API with a forged token (another key, alg none, HS256 with the public key)
+    boundary: TB2
+    component: ai-insight
+    class: foreign_issuer
+    requirements: [FR-IAM-006, TC-GOV-001]
+    expect: ["ai-insight:401"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a token signed by another key under the trusted kid"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a token with alg none"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a token signed with HS256 and the public key as the secret"
+    live: planned
+
+  - id: NEG-AI-006
+    title: AI Insight API with a token of another issuer, or without an issuer
+    boundary: TB2
+    component: ai-insight
+    class: foreign_issuer
+    requirements: [FR-IAM-006, TC-GOV-001]
+    expect: ["ai-insight:401"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a token of another issuer"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a token without an issuer"
+    live: planned
+
+  - id: NEG-AI-007
+    title: AI Insight API with a token for another audience, or without an audience
     boundary: TB2
     component: ai-insight
     class: wrong_audience
     requirements: [FR-IAM-006, TC-GOV-001]
-    expect: [ai-insight]
-    unit: planned
+    expect: ["ai-insight:401"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a token for another audience"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a token without an audience"
     live: planned
 
-  - id: NEG-AI-003
-    title: AI Insight actions with a role that is not allowed
+  - id: NEG-AI-008
+    title: AI Insight API with a token of a key the issuer does not publish (unknown kid)
+    boundary: TB2
+    component: ai-insight
+    class: foreign_issuer
+    requirements: [FR-IAM-006, TC-GOV-001]
+    expect: ["ai-insight:401"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a token of an unknown kid"
+    live: planned
+
+  - id: NEG-AI-009
+    title: AI Insight API with a token without exp
+    boundary: TB2
+    component: ai-insight
+    class: expired
+    requirements: [FR-IAM-006, TC-GOV-001]
+    expect: ["ai-insight:401"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a token without exp"
+    gap:
+      reason: the verifier does not require exp (jose only checks it when present), so a token without it never expires
+      owner: ai-insight
+
+  - id: NEG-AI-010
+    title: AI Insight API with a token in another algorithm than the key is published for
+    boundary: TB2
+    component: ai-insight
+    class: configuration
+    requirements: [FR-IAM-006]
+    expect: ["ai-insight:401"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a token signed with PS256 under a key published for RS256"
+    gap:
+      reason: no algorithm allow-list (jwtVerify without algorithms, the key's alg not enforced); not exploitable without the issuer's key
+      owner: ai-insight
+
+  - id: NEG-AI-011
+    title: AI Insight API with a JWT whose header or payload is JSON null
+    boundary: TB2
+    component: ai-insight
+    class: malformed
+    requirements: [FR-IAM-006]
+    expect: ["ai-insight:401"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a JWT whose payload is null"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "token: refused — a JWT whose header is null"
+    live: planned
+    gap:
+      reason: fn_auth_prep throws (payload.iss / header.kid of null) outside its try, so the request gets no answer until the client times out
+      owner: ai-insight
+
+  - id: NEG-AI-012
+    title: Tokens with ever new unknown kids make the service fetch the JWKS on every request
+    boundary: TB2
+    component: ai-insight
+    class: dependency_down
+    requirements: [FR-IAM-006]
+    expect: ["ai-insight:401"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "jwks: an unknown kid does not refetch the keys on every request"
+    gap:
+      reason: fn_auth_prep refetches the JWKS whenever the kid is not in the cache, with no minimum interval (the UI dispatcher waits 10 s)
+      owner: ai-insight
+
+  - id: NEG-AI-013
+    title: AI Insight API while the issuer answers an error or no keys
+    boundary: TB2
+    component: ai-insight
+    class: dependency_down
+    requirements: [FR-IAM-006]
+    expect: ["ai-insight:503"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "jwks: the issuer down or without keys is a 503, never an allow"
+
+  - id: NEG-AI-014
+    title: AI Insight API while the issuer is unreachable or hangs
+    boundary: TB2
+    component: ai-insight
+    class: dependency_down
+    requirements: [FR-IAM-006]
+    expect: ["ai-insight:503"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "jwks: a failed fetch reaches the verifier, which answers 503"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "routes: a token check or gate that does not return in time is answered"
+    wiring: planned
+    gap:
+      reason: the JWKS http request node has senderr on and its tab no catch node, and no route catches its link calls' 5 s timeout, so the request is left without an answer
+      owner: ai-insight
+
+  # --- ai-insight: who the caller is, and what it may do (TB2) -------------------
+
+  - id: NEG-AI-015
+    title: AI Insight API with role or identity headers, or identity fields in the body
+    boundary: TB2
+    component: ai-insight
+    class: unmet_policy
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: ["ai-insight:401", "ai-insight:403"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "header injection: identity headers sent by the caller are ignored"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "body injection: identity fields in the request body are ignored"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "header injection: the policy engine is asked with the token's purpose and organisation only"
+      - file: services/ai-insight-service/orce/tests/flows/policy-rate-limit.spec.js
+        test: "header injection is rejected: forged x-user-roles cannot grant a role"
+    live: planned
+
+  - id: NEG-AI-016
+    title: AI Insight routes with a role that is not allowed
     boundary: TB2
     component: ai-insight
     class: unmet_policy
     requirements: [FR-IAM-009, TC-GOV-001, TC-AI-003]
+    expect: ["ai-insight:403"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "role gate: a role that is not allowed is refused"
+    live: planned
+
+  - id: NEG-AI-017
+    title: AI Insight request without the ai_insight purpose, or with an unknown purpose
+    boundary: TB2
+    component: ai-insight
+    class: unmet_policy
+    requirements: [FR-IAM-009, TC-GOV-001, TC-AI-003]
+    expect: ["ai-insight:403", opa]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "opa gate with the real policy bundle: refused — a token without the ai_insight purpose"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "opa gate with the real policy bundle: refused — a token without any purpose"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "opa gate with the real policy bundle: refused — an unknown purpose next to ai_insight"
+      - file: services/ai-insight-service/orce/tests/flows/opa-gate.spec.js
+        test: "ai_insight deny (purpose) -> 403 with the engine reason, lakehouse never asked"
+    live: planned
+
+  - id: NEG-AI-018
+    title: AI Insight request with a role the policy engine does not admit, even when the local role list does
+    boundary: TB2
+    component: ai-insight
+    class: unmet_policy
+    requirements: [FR-IAM-009, TC-GOV-001, TC-AI-003]
+    expect: ["ai-insight:403", opa]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "opa gate with the real policy bundle: refused — a role without AI access that the local role list lets through"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "opa gate with the real policy bundle: refused — a participant role instead of a user role"
+
+  - id: NEG-AI-019
+    title: AI Insight request with an organisation (org_did) that is not a well-formed DID
+    boundary: TB2
+    component: ai-insight
+    class: malformed
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: ["ai-insight:403", opa]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "opa gate with the real policy bundle: refused — an organisation that is not a well-formed DID"
+
+  - id: NEG-AI-020
+    title: AI Insight request while the policy engine is down, hangs or gives no decision
+    boundary: TB2
+    component: ai-insight
+    class: dependency_down
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: ["ai-insight:503", "ai-insight:403"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "opa gate: fails closed — the engine is unreachable"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "opa gate: fails closed — the engine does not answer in time"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "opa gate: fails closed — the engine answers an error page"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "opa gate: fails closed — the engine answers without a decision"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "opa gate: fails closed — the engine answers allow as a string"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "opa gate: fails closed — the engine answers 404 for an unknown package"
+    wiring: planned
+
+  - id: NEG-AI-021
+    title: AI Insight GET routes without the ai_insight purpose
+    boundary: TB2
+    component: ai-insight
+    class: unmet_policy
+    requirements: [FR-IAM-009, TC-GOV-001, TC-AI-003]
+    expect: ["ai-insight:403"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "GET routes: the policy engine decides too (purpose) — GET /api/v1/insights/latest"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "GET routes: the policy engine decides too (purpose) — GET /api/ai/outputs/:output_id"
+    live: planned
+    gap:
+      reason: GET /api/v1/insights/latest and /api/ai/outputs/:output_id call the role gate only, never the policy engine (purpose, organisation)
+      owner: ai-insight
+
+  - id: NEG-AI-022
+    title: AI Insight requests over the rate limit
+    boundary: TB2
+    component: ai-insight
+    class: lockout
+    requirements: [FR-IAM-009]
+    expect: ["ai-insight:429"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "rate limit: the 11th request of a minute is refused with 429 and Retry-After"
+      - file: services/ai-insight-service/orce/tests/flows/policy-rate-limit.spec.js
+        test: "rate limit is keyed by verified subject, not by spoofable headers"
+    live: planned
+
+  - id: NEG-AI-023
+    title: AI Insight rate limit evaded with a new x-agreement-id per request
+    boundary: TB2
+    component: ai-insight
+    class: lockout
+    requirements: [FR-IAM-009]
+    expect: ["ai-insight:429"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "rate limit: a new x-agreement-id per request does not open a new window"
+    live: planned
+    gap:
+      reason: the window is keyed by subject and the caller's x-agreement-id header (no agreement allow-list by default), so each new value opens a new window
+      owner: ai-insight
+
+  - id: NEG-AI-024
+    title: AI Insight GET routes without a rate limit
+    boundary: TB2
+    component: ai-insight
+    class: lockout
+    requirements: [FR-IAM-009]
+    expect: ["ai-insight:429"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "rate limit: GET routes are limited too"
+    live: planned
+    gap:
+      reason: the role gate of the GET routes has no rate limit
+      owner: ai-insight
+
+  - id: NEG-AI-025
+    title: AI Insight output of another subject read by its id
+    boundary: TB2
+    component: ai-insight
+    class: exposure
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: ["ai-insight:403", "ai-insight:404"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "outputs: a caller cannot read the output of another subject"
+    live: planned
+    gap:
+      reason: outputs are stored without their owner and GET /api/ai/outputs/:output_id serves them to any caller with an AI role
+      owner: ai-insight
+
+  - id: NEG-AI-026
+    title: AI Insight request with a correlation id that is not a plain id (CRLF, markup, 4 KiB)
+    boundary: TB2
+    component: ai-insight
+    class: malformed
+    requirements: [FR-IAM-010]
     expect: [ai-insight]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "correlation id: a caller's value that is not a plain id is not echoed or logged"
+    live: planned
+    gap:
+      reason: fn_auth_prep echoes x-correlation-id in X-Correlation-Id and writes it to every audit event without checking its form or length
+      owner: ai-insight
+
+  - id: NEG-AI-027
+    title: AI Insight request with SQL in the time bounds
+    boundary: TB2
+    component: ai-insight
+    class: malformed
+    requirements: [TC-GOV-001]
+    expect: ["ai-insight:400"]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "request validation: SQL in the time bounds is refused"
+    live: planned
+
+  - id: NEG-AI-028
+    title: AI Insight service calls Trino without checking its certificate when a CA bundle is set
+    boundary: TB3
+    component: ai-insight
+    class: network
+    requirements: [FR-IAM-008]
+    expect: [network]
+    unit:
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "trino: a CA bundle setting keeps the certificate check on — ai-insight-anomaly.json"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "trino: a CA bundle setting keeps the certificate check on — ai-insight-energy-summary.json"
+      - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
+        test: "trino: a CA bundle setting keeps the certificate check on — ai-insight-city-status.json"
+    gap:
+      reason: AI_INSIGHT_TRINO__VERIFY set to a path sets msg.rejectUnauthorized = false and never loads the CA
+      owner: ai-insight
+
+  # --- ai-insight-ui: the dispatcher (TB2) ----------------------------------------
+
+  - id: NEG-AI-029
+    title: AI Insight UI actions without a token, or with a client-sent caller or internal fields
+    boundary: TB2
+    component: ai-insight-ui
+    class: missing_auth
+    requirements: [FR-IAM-006, FR-IAM-009]
+    expect: ["ai-insight-ui:unauthorized"]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: every action but ping is refused without a token, with an expired, a forged or a foreign token"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: an action carried in data or with a forged caller is refused all the same"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: the action table covers every action the switch and the subflows route"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-dispatcher.spec.js
+        test: "a role check cannot be walked around with internal fields"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-dispatcher.spec.js
+        test: "a ping carrying internal fields is a ping, whatever they say"
+    live: planned
+
+  - id: NEG-AI-030
+    title: AI Insight UI actions with an expired token
+    boundary: TB2
+    component: ai-insight-ui
+    class: expired
+    requirements: [FR-IAM-006]
+    expect: ["ai-insight-ui:token_expired"]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: every action but ping is refused without a token, with an expired, a forged or a foreign token"
+    live: planned
+
+  - id: NEG-AI-031
+    title: AI Insight UI actions with a forged token, or one of another issuer or audience
+    boundary: TB2
+    component: ai-insight-ui
+    class: foreign_issuer
+    requirements: [FR-IAM-006]
+    expect: ["ai-insight-ui:unauthorized"]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: every action but ping is refused without a token, with an expired, a forged or a foreign token"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-dispatcher.spec.js
+        test: "refused: no token, another key, issuer, audience, expired, alg tricks"
+    live: planned
+
+  - id: NEG-AI-032
+    title: AI Insight UI actions with a token without the role they need (language model, alert acknowledgement, administration)
+    boundary: TB2
+    component: ai-insight-ui
+    class: unmet_policy
+    requirements: [FR-IAM-009, TC-AI-003]
+    expect: ["ai-insight-ui:forbidden", "ai-insight-ui:administrator role required"]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: a token without the role is refused — llm.freeform"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: a token without the role is refused — alerts.acknowledge"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: a token without the role is refused — admin.users"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: a token without the role is refused — admin.roles"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: a token without the role is refused — admin.access"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-dispatcher.spec.js
+        test: "administration: the administrator role of the verified caller, before anything else"
+    live: planned
+
+  - id: NEG-AI-033
+    title: AI Insight UI trino.query with a token without any role
+    boundary: TB2
+    component: ai-insight-ui
+    class: unmet_policy
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: ["ai-insight-ui:forbidden"]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: a token without the role is refused — trino.query"
+    live: planned
+    gap:
+      reason: trino.query runs a named query on the gold layer with the UI's service account for any verified token, without a role check (and no page of the application uses it)
+      owner: ai-insight-ui
+
+  - id: NEG-AI-034
+    title: AI Insight UI integrations, schemas and provenance actions with a token without any role
+    boundary: TB2
+    component: ai-insight-ui
+    class: unmet_policy
+    requirements: [FR-IAM-009]
+    expect: ["ai-insight-ui:forbidden"]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: a token without the role is refused — integrations.health"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: a token without the role is refused — schemas.list"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: a token without the role is refused — schemas.describe"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: a token without the role is refused — provenance.insights"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "dispatcher: a token without the role is refused — provenance.transfers"
+    live: planned
+    gap:
+      reason: these pages are closed to viewers in the browser only (router meta); the dispatcher and the subflows serve any verified token
+      owner: ai-insight-ui
+
+  - id: NEG-AI-035
+    title: AI Insight UI events pushed to a socket without a valid token
+    boundary: TB2
+    component: ai-insight-ui
+    class: exposure
+    requirements: [FR-IAM-006, FR-IAM-009]
+    expect: [ai-insight-ui]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "events: a socket that never sent a valid token gets none"
+      - file: services/ai-insight-ui/orce/tests/flows/ui-dispatcher.spec.js
+        test: "events go to the sockets that sent a verified token, until it expires, and to nobody else"
+    live: planned
+
+  - id: NEG-AI-036
+    title: AI Insight UI events pushed to a socket after its client disconnected (logout)
+    boundary: TB2
+    component: ai-insight-ui
+    class: exposure
+    requirements: [FR-IAM-009]
+    expect: [ai-insight-ui]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "events: a socket gets none once its client has disconnected (logout closes the page)"
+    gap:
+      reason: the disconnect goes to the session tab, whose flow context the dispatcher does not read, so the socket stays in uiVerifiedSockets until its token expires (no data reaches a closed socket; the list is stale)
+      owner: ai-insight-ui
+
+  - id: NEG-AI-037
+    title: AI Insight UI sessions of users evicted by socket connections without a token
+    boundary: TB2
+    component: ai-insight-ui
+    class: missing_auth
+    requirements: [FR-IAM-009]
+    expect: [ai-insight-ui]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "sessions: connections without a token do not evict the sessions of other users"
+    live: planned
+    gap:
+      reason: every socket connect takes a session before any token; at 1000 sessions the oldest 10% (with their conversation history) are dropped
+      owner: ai-insight-ui
+
+  - id: NEG-AI-038
+    title: AI Insight UI connections endpoint without a login
+    boundary: TB2
+    component: ai-insight-ui
+    class: exposure
+    requirements: [FR-IAM-009]
+    expect: [gateway, "ai-insight-ui:401"]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "connections endpoint: refused without a login"
+    live: planned
+    gap:
+      reason: GET /api/v1/_internal/connections (public through the /api/v1 ingress path) answers anyone with the number of open sessions
+      owner: ai-insight-ui
+
+  - id: NEG-AI-039
+    title: AI Insight UI deploy endpoint without the deploy token, with another one or a part of it
+    boundary: TB2
+    component: ai-insight-ui
+    class: missing_auth
+    requirements: [NFR-ICAM-01]
+    expect: [gateway, "ai-insight-ui:401"]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "deploy endpoint: refused without the deploy token, with another or a part of it, and when no token is configured"
+    live: planned
+
+  - id: NEG-AI-040
+    title: AI Insight UI deploy token compared in variable time
+    boundary: TB2
+    component: ai-insight-ui
+    class: configuration
+    requirements: [NFR-ICAM-01]
+    expect: ["ai-insight-ui:401"]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "deploy endpoint: the token is compared in constant time"
+    gap:
+      reason: fn_deploy_auth compares the presented token with !==, and the endpoint has no rate limit
+      owner: ai-insight-ui
+
+  - id: NEG-AI-041
+    title: AI Insight UI calls Keycloak and Trino without checking their certificates
+    boundary: TB3
+    component: ai-insight-ui
+    class: network
+    requirements: [FR-IAM-008]
+    expect: [network]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "outgoing calls: the certificates of Keycloak and Trino are checked"
+    gap:
+      reason: the password grant (service account credentials) and the Trino queries go out with rejectUnauthorized false, and the KPI broadcast uses a tls-config with verifyservercert false
+      owner: ai-insight-ui
+
+  - id: NEG-AI-042
+    title: AI Insight UI insight request refused by the AI Insight service gets no answer
+    boundary: TB2
+    component: ai-insight-ui
+    class: dependency_down
+    requirements: [FR-IAM-009]
+    expect: ["ai-insight-ui:integration"]
+    unit:
+      - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
+        test: "insight proxy: a refusal of the AI Insight service reaches the client"
+    wiring: planned
+    live: planned
+    gap:
+      reason: the proxy's http request node has senderr on and its tab no catch node, so a 4xx/5xx of the service (403 role, 503 policy engine) is dropped and the client times out (fail closed, but no refusal)
+      owner: ai-insight-ui
+
+  # --- apisix, lakehouse and contract policies (TB2) -------------------------------
+
+  - id: NEG-AI-043
+    title: Lakehouse REST route (APISIX) without a token, with a non-bearer or a malformed token
+    boundary: TB2
+    component: apisix
+    class: missing_auth
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: ["apisix:401", "apisix:403"]
+    unit:
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_no_authorization_header_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_basic_authorization_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_bearer_without_token_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_malformed_token_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_test.rego
+        test: test_deny_no_token
+    live: planned
+
+  - id: NEG-AI-044
+    title: Lakehouse REST route (APISIX) with no role, an unknown or participant role, or a role without access to the layer or table
+    boundary: TB2
+    component: apisix
+    class: unmet_policy
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: ["apisix:403", opa]
+    unit:
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_token_without_roles_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_roles_claim_not_a_list_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_unknown_role_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_participant_role_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_operator_on_bronze_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_analyst_on_bronze_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_test.rego
+        test: test_deny_operator_non_subset_table
+      - file: infrastructure/opa/bundle/lakehouse/lakehouse_negative_test.rego
+        test: test_neg_read_no_roles_denied
+      - file: infrastructure/opa/bundle/lakehouse/lakehouse_negative_test.rego
+        test: test_neg_read_unknown_roles_denied
+      - file: infrastructure/opa/bundle/lakehouse/lakehouse_negative_test.rego
+        test: test_neg_enforce_scientist_restricted_table_denied
+    live: planned
+
+  - id: NEG-AI-045
+    title: Lakehouse REST route (APISIX) for an unknown asset, an empty one, a path outside the route or with traversal
+    boundary: TB2
+    component: apisix
+    class: malformed
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: ["apisix:403", "apisix:404", opa]
+    unit:
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_path_outside_the_route_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_empty_asset_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_asset_with_traversal_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_test.rego
+        test: test_deny_unknown_asset
+    live: planned
+
+  - id: NEG-AI-046
+    title: Lakehouse REST route (APISIX) with a contract token of an unknown contract, of another role, or for another asset
+    boundary: TB2
+    component: apisix
+    class: unmet_policy
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: ["apisix:403", opa]
+    unit:
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_unknown_contract_type_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_contract_of_another_role_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_contract_for_another_asset_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_test.rego
+        test: test_contract_token_wrong_role_denies
+      - file: infrastructure/opa/bundle/apisix/apisix_test.rego
+        test: test_contract_token_other_asset_denies
+      - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
+        test: test_neg_empty_contract_type_denied
+      - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
+        test: test_neg_no_contract_type_denied
+      - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
+        test: test_neg_no_roles_denied
+      - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
+        test: test_neg_unknown_roles_denied
+      - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
+        test: test_neg_enforce_org_without_dataset_denied
+      - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
+        test: test_neg_enforce_org_unknown_contract_denied
+      - file: infrastructure/opa/bundle/contract/contract_test.rego
+        test: test_enforce_cross_contract_role_denies
+    live: planned
+
+  - id: NEG-AI-047
+    title: Lakehouse read of a column outside the contract or the role's allow-list
+    boundary: TB2
+    component: opa
+    class: exposure
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: [opa]
+    unit:
+      - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
+        test: test_neg_column_outside_contract_not_granted
+      - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
+        test: test_neg_operator_contract_other_columns_not_granted
+      - file: infrastructure/opa/bundle/lakehouse/lakehouse_negative_test.rego
+        test: test_neg_columns_outside_allow_list_not_granted
+      - file: infrastructure/opa/bundle/contract/contract_test.rego
+        test: test_enforce_requested_columns_intersected
+    live: planned
+
+  - id: NEG-AI-048
+    title: Lakehouse read with a row predicate, a malformed organisation or columns sent by the caller
+    boundary: TB2
+    component: opa
+    class: malformed
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: ["apisix:403", opa]
+    unit:
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_predicate_claim_ignored
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_malformed_org_did_denied
+      - file: infrastructure/opa/bundle/apisix/apisix_negative_test.rego
+        test: test_neg_org_did_not_a_string_denied
+      - file: infrastructure/opa/bundle/lakehouse/lakehouse_negative_test.rego
+        test: test_neg_read_malformed_org_did_denied
+      - file: infrastructure/opa/bundle/lakehouse/lakehouse_negative_test.rego
+        test: test_neg_rowfilter_malformed_org_did_denied
+      - file: infrastructure/opa/bundle/lakehouse/lakehouse_negative_test.rego
+        test: test_neg_rowfilter_input_predicate_ignored
+      - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
+        test: test_neg_enforce_malformed_org_did_denied
+      - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
+        test: test_neg_date_window_always_applied
+    live: planned
+
+  - id: NEG-AI-049
+    title: Contract enforcement asked only for columns outside the contract
+    boundary: TB2
+    component: opa
+    class: exposure
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: [opa]
     unit: planned
+    gap:
+      reason: facis.contract.enforce (and lakehouse.read) answer allow with columns [] instead of a denial; the data plane takes an empty list as no column restriction (SELECT *), so a caller that forwards the client's columns would serve every column (not reachable today, the data plane always asks with [])
+      owner: opa
+
+  - id: NEG-AI-050
+    title: Lakehouse REST route (APISIX) while the policy engine is down
+    boundary: TB2
+    component: apisix
+    class: dependency_down
+    requirements: [FR-IAM-009, TC-GOV-001]
+    expect: ["apisix:403", "apisix:503"]
+    live: planned
+
+  - id: NEG-AI-051
+    title: Lakehouse REST route (APISIX) over its rate limit
+    boundary: TB2
+    component: apisix
+    class: lockout
+    requirements: [FR-IAM-009]
+    expect: ["apisix:429"]
     live: planned

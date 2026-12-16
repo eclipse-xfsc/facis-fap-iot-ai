@@ -18,6 +18,10 @@ on:
       - "services/guard/orce/src/**"
       - "services/dsp-connector/orce/config/**"
       - "services/ai-insight-ui/ui/app/public/facis-logo.svg"
+      - "services/ai-insight-service/orce/tests/**"
+      - "services/ai-insight-service/orce/flows/**"
+      - "services/ai-insight-ui/orce/tests/**"
+      - "services/ai-insight-ui/orce/flows/**"
       - ".github/workflows/negative-suite.yml"
   pull_request:
     branches: [main]
@@ -35,6 +39,10 @@ on:
       - "services/guard/orce/src/**"
       - "services/dsp-connector/orce/config/**"
       - "services/ai-insight-ui/ui/app/public/facis-logo.svg"
+      - "services/ai-insight-service/orce/tests/**"
+      - "services/ai-insight-service/orce/flows/**"
+      - "services/ai-insight-ui/orce/tests/**"
+      - "services/ai-insight-ui/orce/flows/**"
       - ".github/workflows/negative-suite.yml"
   workflow_dispatch:
 
@@ -121,6 +129,20 @@ jobs:
           npm install --include=dev
           node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="${RUNNER_TEMP}/dsp-connector.tap" flows/*.spec.js
 
+      - name: AI Insight service flow tests (TAP)
+        if: ${{ !cancelled() }}
+        working-directory: services/ai-insight-service/orce
+        run: |
+          npm ci
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="${RUNNER_TEMP}/ai-insight-service.tap" tests/flows/*.spec.js
+
+      - name: AI Insight UI flow tests (TAP)
+        if: ${{ !cancelled() }}
+        working-directory: services/ai-insight-ui/orce/tests
+        run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="${RUNNER_TEMP}/ai-insight-ui.tap" flows/*.spec.js
+
       - name: No known gap passes
         if: ${{ !cancelled() }}
-        run: ops/negative/closed-gaps.sh "${RUNNER_TEMP}/guard.tap" "${RUNNER_TEMP}/dsp-connector.tap"
+        run: >-
+          ops/negative/closed-gaps.sh "${RUNNER_TEMP}/guard.tap" "${RUNNER_TEMP}/dsp-connector.tap"
+          "${RUNNER_TEMP}/ai-insight-service.tap" "${RUNNER_TEMP}/ai-insight-ui.tap"

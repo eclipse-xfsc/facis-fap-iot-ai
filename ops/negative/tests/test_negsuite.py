@@ -135,6 +135,27 @@ class CatalogueTest(unittest.TestCase):
                 any("none of its tests" in e for e in errors(case(unit=ref), case(id="NEG-T-002", unit=two, gap=gap)))
             )
 
+    def test_a_todo_on_a_title_built_in_a_loop_covers_its_tests(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            spec = repo / "services/guard/orce/tests/flows/x.spec.js"
+            spec.parent.mkdir(parents=True)
+            spec.write_text(
+                "for (const f of ['a.json', 'b.json']) {\n"
+                "    test('refused — ' + f, { todo: 'NEG-T-001: open' }, () => {});\n}\n"
+                "test('refused two', () => {});\n"
+            )
+            file = "services/guard/orce/tests/flows/x.spec.js"
+            gap = {"reason": "r", "owner": "o"}
+
+            def errors(test):
+                parsed, _ = catalogue.parse({"cases": [case(unit=[{"file": file, "test": test}], gap=gap)]})
+                return [e for e in catalogue.check(parsed, repo) if "not found in" not in e]
+
+            self.assertEqual(errors("refused — a.json"), [], "one of the loop's tests")
+            self.assertEqual(errors("refused"), [], "the loop's tests by their common start")
+            self.assertTrue(any("none of its tests" in e for e in errors("refused two")))
+
 
 class VerdictTest(unittest.TestCase):
     def c(self, **kw):
