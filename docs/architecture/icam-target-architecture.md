@@ -135,9 +135,15 @@ Login rules:
 
 - **What is deployed:** the authorization server (Ory Hydra) with its own PostgreSQL database, and
   the login and consent provider. Both run in the IoT & AI deployment, next to the web applications.
-- **Clients:** each web application (AI Insight UI, dashboard, NiFi) is registered as an OAuth2
-  client: authorization code with PKCE, fixed redirect URIs. Consent is skipped for these
-  first-party clients; the login policy is the gate.
+- **Clients:** each web application is registered as an OAuth2 client: authorization code with
+  PKCE, fixed redirect URIs. Browser applications are public clients; server-side applications
+  (NiFi, Superset) are confidential clients (client_secret_basic, secret from a Kubernetes
+  Secret). Consent is skipped for these first-party clients; the login policy
+  is the gate. Client IDs and redirect URIs are in `services/guard/helm/facis-guard/values.yaml`:
+  `facis-ai-insight-ui` (AI Insight UI), `facis-superset` (dashboard, OIDC config in
+  `infrastructure/stackable/superset-oidc-config.yaml`), `facis-nifi` (NiFi, OIDC config in
+  `services/simulation/k8s/nifi/nifi-oidc-patch.yaml`). The roles each application accepts are
+  deployment data of `facis.login` (`clients` in `facis/login_config/data.json`).
 - **Tokens:** access tokens are signed JWTs, so APIs check them against the guard's JWKS without a
   call per request. The login provider puts the verified claims (§5) into the access and ID tokens
   when it accepts the login and the consent.
