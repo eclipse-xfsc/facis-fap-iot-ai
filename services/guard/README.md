@@ -66,7 +66,8 @@ creates a presentation request differs. `loginProvider.verifier.api` selects it:
    ```
 2. **Secrets.** Either let the chart render them from values (`hydra.systemSecret`,
    `postgres.password`, `loginProvider.adminToken`), or create them and name them in
-   `existingSecrets` (keys in `values.yaml`).
+   `existingSecrets` (keys in `values.yaml`), or take them from a secret store with
+   `externalSecrets` ([chart README](helm/facis-guard/README.md#secrets-from-an-external-store)).
 3. **Install.** Sync the flow into the chart, then install with your values:
    ```bash
    services/guard/helm/facis-guard/sync-flows.sh
@@ -85,6 +86,14 @@ cluster, and network policies restrict who reaches them.
 
 Attempts and lockouts are held in the login provider's memory: one replica, and a restart ends
 the logins in progress.
+
+**Login provider pod stuck in `CreateContainerConfigError`** with the secrets from a store: the
+`loginProvider` store key has no `admin-token` property: the pod's events say `couldn't find key
+admin-token` (`kubectl describe pod -n <ns> -l app.kubernetes.io/component=login-provider`). In
+that mode the token is required (with values or `existingSecrets` it is optional). Add the property
+to the store key, then make the operator read it now instead of at the next refresh:
+`kubectl annotate externalsecret <release>-login -n <ns> force-sync=$(date +%s) --overwrite`
+(the ExternalSecret reports `SecretSynced` either way: a missing property is not an error for it).
 
 ## Change the login provider
 

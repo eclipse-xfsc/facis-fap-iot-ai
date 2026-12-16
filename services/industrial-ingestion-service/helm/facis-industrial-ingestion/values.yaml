@@ -76,7 +76,17 @@ kafka:
 # External secrets
 # ---------------------------------------------------------------------------
 # -- ExternalSecrets (External Secrets Operator) for the Secrets this chart
-#    does not render. Off by default.
+#    does not render. Off by default. The operator owns the Secret and gives it
+#    its own labels, not Helm's.
+#    Going back to orcePodEnv.renderSecret: true: Helm refuses the upgrade while
+#    that Secret exists. Delete the ExternalSecret and wait for its Secret to go
+#    (kubectl delete externalsecret <name> --wait; kubectl wait --for=delete
+#    secret/<name>), then upgrade with externalSecrets.enabled: false. Do not
+#    use helm rollback across the switch: Helm 4 reports success and leaves no
+#    Secret until the next upgrade; Helm 3 fails and changes nothing.
+#    A release already in store mode whose Secret shows
+#    app.kubernetes.io/managed-by=Helm: delete the Secret once; the operator
+#    creates it again within seconds with its own labels.
 externalSecrets:
   enabled: false
   # -- The SecretStore or ClusterSecretStore to read from.

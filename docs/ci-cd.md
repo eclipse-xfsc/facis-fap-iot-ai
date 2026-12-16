@@ -27,6 +27,13 @@ Triggered on GitHub release publication or manual `workflow_dispatch`.
   [eclipse-xfsc/dev-ops](https://github.com/eclipse-xfsc/dev-ops) reusable workflows
 - Publishes Helm charts to the Helm repository
 
+### Helm Charts (`helm-charts.yml`)
+
+Triggered on changes under `services/*/helm/` and `ops/helm/`. Runs
+`ops/helm/check-charts.sh`: `helm lint` and `helm template` for every chart, with its
+defaults and with its secrets taken from an external store, and fails on a chart the
+script does not know.
+
 ### Dependency & License Checks
 
 | Workflow | Purpose |
