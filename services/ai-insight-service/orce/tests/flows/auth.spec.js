@@ -38,6 +38,7 @@ async function sign(claims = {}, { key = null, expiresIn = "5m", kid = KID } = {
     })
         .setProtectedHeader({ alg: "RS256", kid })
         .setIssuer(claims.iss || ISSUER)
+        .setAudience(claims.aud || "facis-ai-insight")
         .setSubject(claims.sub || "svc-account-1")
         .setIssuedAt()
         .setExpirationTime(expiresIn)
@@ -91,6 +92,14 @@ test("wrong issuer -> 401 invalid_token", async () => {
     const token = await sign({ iss: "https://evil.example/realms/facis" });
     const result = await verifyBearer({ authorization: `Bearer ${token}`, jwks, issuer: ISSUER });
     assert.equal(result.authRejected, true);
+    assert.equal(result.code, "invalid_token");
+});
+
+test("token issued for another application (foreign audience) -> 401 invalid_token (TC-ACC-001)", async () => {
+    const token = await sign({ aud: "facis-other-app" });
+    const result = await verifyBearer({ authorization: `Bearer ${token}`, jwks, issuer: ISSUER, audience: "facis-ai-insight" });
+    assert.equal(result.authRejected, true);
+    assert.equal(result.statusCode, 401);
     assert.equal(result.code, "invalid_token");
 });
 
