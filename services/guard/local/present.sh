@@ -6,17 +6,25 @@
 # Usage: services/guard/local/present.sh [ROLE...]     (default: data_analyst)
 # Env:   BASE (default http://localhost:8444), ORG, ISSUER, HOLDER (defaults:
 #        the local policy data's test organisation and issuer)
+#
+# The purpose claim follows the presented roles, mirroring the Keycloak demo
+# personas (docs/demo-scenario-d.md): data_scientist/administrator get
+# analytics+ai_insight, data_analyst gets analytics only (-> OPA 403 on the AI
+# path), operator gets operations only.
 set -euo pipefail
 BASE="${BASE:-http://localhost:8444}"
-roles="$(printf '%s\n' "${@:-data_analyst}" | jq -R . | jq -sc .)"
-# purposes follow the role, like the Keycloak personas: data_analyst gets
-# analytics only (AI path denies it), data_scientist gets ai_insight only
-first_role="$(printf '%s\n' "${@:-data_analyst}" | head -1)"
-case "${first_role}" in
-  data_analyst)   purposes='["analytics"]' ;;
-  data_scientist) purposes='["ai_insight"]' ;;
-  *)              purposes='["analytics","ai_insight"]' ;;
-esac
+roles_list=("$@")
+[ ${#roles_list[@]} -eq 0 ] && roles_list=(data_analyst)
+roles="$(printf '%s\n' "${roles_list[@]}" | jq -R . | jq -sc .)"
+purposes='[]'
+for r in "${roles_list[@]}"; do
+  case "$r" in
+    data_scientist|administrator) p='["analytics","ai_insight"]' ;;
+    operator) p='["operations"]' ;;
+    *) p='["analytics"]' ;;
+  esac
+  purposes="$(jq -cn --argjson a "$purposes" --argjson b "$p" '$a + ($b - $a)')"
+done
 state="$(curl -sf "${BASE}/stub/pending" | jq -r .state)" \
     || { echo "no login is waiting: open the application (or the guard's login page) first" >&2; exit 1; }
 jq -cn --arg s "${state}" --argjson r "${roles}" --argjson p "${purposes}" \

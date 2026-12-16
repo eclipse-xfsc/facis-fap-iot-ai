@@ -7,11 +7,9 @@ Adds the API gateway that the SRS names as the lakehouse's REST interface
 - **Flow D step 1** — "Clients call APISIX or Trino with the token": the
   `openid-connect` plugin (bearer_only) authenticates every request; no valid
   token, no route (401). **Trusted issuer is a deploy-time setting** in the
-  route manifest: a deploy-time value with **no default** — set it to the
-  guard's public endpoint (PR #27 login provider, flat `roles` claim — see
-  `docs/architecture/icam-target-architecture.md` §5) or to the Keycloak realm.
-  The egress NetworkPolicy in `apisix.yaml` has a matching rule for the guard
-  namespace (adjust namespace/port to the deployed issuer).
+  route manifest: default = the guard (PR #27 login provider, flat `roles`
+  claim — see `docs/architecture/icam-target-architecture.md` §5); point
+  `discovery` at the Keycloak realm to trust Keycloak instead.
 - **FR-IAM-009 (MUST)** — "OPA MUST evaluate VC-derived claims for … APISIX
   routes": the `opa` plugin asks the policy engine (`policy-engine:8181`) at
   `facis/apisix/result` (the plugin reads `allow` at the top of the path's
@@ -96,10 +94,8 @@ kubectl apply -f infrastructure/ingress/facis-ingress-apisix.yaml
    secret) via External Secrets Operator / OpenBao — NFR-ICAM-01. The Secret
    is deliberately NOT in `apisix.yaml`: re-applying the manifest would reset
    the real value (same external-store pattern as the helm charts, PR #30).
-2. Create the OIDC client `facis-lakehouse-api` at the trusted issuer and set
-   the route's `discovery` URL to that issuer's
-   `/.well-known/openid-configuration` (deploy-time value, no default in the
-   manifest); allow egress to it in the NetworkPolicy.
+2. Create the OIDC client `facis-lakehouse-api` at the trusted issuer (the
+   guard by default) and set the route's `discovery` URL accordingly.
 3. Pin `apache/apisix` by digest (wstack lock convention); APISIX >= 3.8 for
    the core `opa` plugin.
 4. Point `http-logger` at the real log-stack intake (`facis-log-intake` is a
