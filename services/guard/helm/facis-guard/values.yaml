@@ -94,7 +94,11 @@ hydra:
 
 # -- OAuth2 clients: the first-party web applications. Registered (created or
 #    updated) by a post-install/upgrade Job, and the only clients the login
-#    provider accepts. Public clients: authorization code with PKCE.
+#    provider accepts. Browser applications: public clients, authorization code
+#    with PKCE. Server-side applications (NiFi, Superset): confidential: true
+#    with their secret (local test values only; in production pass it with
+#    --set or a values file kept out of git, until the chart can read an
+#    existing Secret).
 clients: []
 #  - clientId: facis-ai-insight-ui
 #    name: AI Insight
@@ -104,6 +108,39 @@ clients: []
 #    # browser applications that call the token endpoint themselves (code + PKCE
 #    # in the browser) list their origin; it enables CORS for those origins only
 #    allowedCorsOrigins: [https://fap-iotai.example.org]
+#  - clientId: facis-superset
+#    name: Dashboard (Superset)
+#    # Flask-AppBuilder OIDC callback: /oauth-authorized/<provider name>
+#    # (infrastructure/stackable/superset-oidc-config.yaml)
+#    redirectUris: [https://fap-iotai-superset.facis.cloud/oauth-authorized/facis-guard]
+#    postLogoutRedirectUris: [https://fap-iotai-superset.facis.cloud/login/]
+#    audience: [facis-superset]
+#    # Stackable/FAB requests openid + email; the guard enforces PKCE, the
+#    # provider sets code_challenge_method S256
+#    scope: "openid email"
+#    confidential: true
+#    secret: <--set / values file kept out of git>
+#    # server-side client: no browser calls, no CORS origins needed
+#  - clientId: facis-nifi
+#    name: NiFi
+#    # NiFi OIDC callback (see services/simulation/k8s/nifi/nifi-oidc-patch.yaml)
+#    redirectUris: [https://<nifi-host>:8443/nifi-api/access/oidc/callback]
+#    postLogoutRedirectUris: [https://<nifi-host>:8443/nifi/]
+#    audience: [facis-nifi]
+#    # NiFi hardcodes the scopes openid + email in its OIDC client registration
+#    scope: "openid email"
+#    # server-side application: confidential client, secret via client_secret_basic
+#    confidential: true
+#    secret: <--set / values file kept out of git>
+#  - clientId: facis-keycloak-broker
+#    name: Keycloak (wallet login identity provider)
+#    # Keycloak as token issuer (docs/keycloak-broker.md): a confidential client,
+#    # whose secret is the key facis-keycloak-broker of existingSecrets.clients.
+#    # The login policy data must list it under clients, with the roles allowed
+#    # through Keycloak.
+#    confidential: true
+#    tokenEndpointAuthMethod: client_secret_basic   # or client_secret_post
+#    redirectUris: [https://keycloak.example.org/realms/facis/broker/facis-guard/endpoint]
 
 clientRegistration:
   # Image with curl and jq (the DSP connector chart uses the same one).
