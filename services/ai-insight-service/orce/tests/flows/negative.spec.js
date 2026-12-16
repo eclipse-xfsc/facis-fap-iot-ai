@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 "use strict";
 
 // Negative cases of the AI Insight API: every invalid request is refused (fails
@@ -360,9 +361,13 @@ async function freePort() {
 
 let opaProcess = null;
 let opaUrl = null;
-const OPA_MISSING = spawnSync("opa", ["version"]).error ? "opa is not installed" : false;
+const OPA_ABSENT = Boolean(spawnSync("opa", ["version"]).error);
+// locally a missing opa skips these tests; in CI it fails them, so they cannot
+// pass there untested (the CI jobs install opa with open-policy-agent/setup-opa)
+const OPA_MISSING = OPA_ABSENT && !process.env.CI ? "opa is not installed" : false;
 
 async function realOpa() {
+    if (OPA_ABSENT) throw new Error("opa is not installed: these tests need it on the PATH");
     if (opaUrl) return opaUrl;
     const port = await freePort();
     opaProcess = spawn("opa", ["run", "--server", "--addr", "127.0.0.1:" + port, "--log-level", "error", BUNDLE], { stdio: "ignore" });

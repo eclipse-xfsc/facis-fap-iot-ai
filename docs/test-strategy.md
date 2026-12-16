@@ -33,13 +33,15 @@ Python `pytest-bdd` harness where no Python exists:
 ## Negative tests across services
 
 The refusals at the identity and access boundaries (wallet login, OAuth, the DSP
-connector's presentation gate, exposure, network policies) are catalogued once in
-[`ops/negative/cases.yaml`](../ops/negative/cases.yaml), each case with its unit,
-wiring and live tests. The unit tests are the flow specs above; the wiring tier
-runs the real ORCE image with stub dependencies; the live tier runs against a
-deployed target. A known gap is a `todo` test that must keep failing: the
-`Negative test suite` workflow fails when one passes. See
-[`ops/negative/README.md`](../ops/negative/README.md).
+connector's presentation gate, the AI Insight service and UI, the policy bundle's
+gateway, lakehouse and contract decisions, exposure, network policies) are
+catalogued once in [`ops/negative/cases.yaml`](../ops/negative/cases.yaml), each
+case with its unit, wiring and live tests. The unit tests are the flow specs above
+and the policy bundle's Rego tests; the wiring tier runs the real ORCE image with
+stub dependencies; the live tier runs against a deployed target. A known gap is a
+`todo` test that must keep failing: the `Negative test suite` workflow fails when
+one passes (a Rego test asserts today's answer instead, and `opa test` fails when
+the gap closes). See [`ops/negative/README.md`](../ops/negative/README.md).
 
 ## Why dsp-connector and ai-insight-ui use `node:test` instead of `pytest-bdd`
 

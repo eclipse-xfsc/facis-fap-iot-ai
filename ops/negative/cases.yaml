@@ -1178,6 +1178,7 @@ cases:
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "token: refused — a Basic Authorization header"
     live: planned
+    note: "services/ai-insight-service/orce/local/guard-roles-check.sh checks it locally with the real flows and the local guard (check 1: no token, a forged x-user-roles header alone)"
 
   - id: NEG-AI-002
     title: AI Insight API with a malformed token
@@ -1390,6 +1391,7 @@ cases:
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "role gate: a role that is not allowed is refused"
     live: planned
+    note: "services/ai-insight-service/orce/local/guard-roles-check.sh checks it locally with real guard tokens (checks 2, 4 and 5: no required role, the roles claim path, the configured role list)"
 
   - id: NEG-AI-017
     title: AI Insight request without the ai_insight purpose, or with an unknown purpose
@@ -1953,7 +1955,11 @@ cases:
     class: exposure
     requirements: [FR-IAM-009, TC-GOV-001]
     expect: [opa]
-    unit: planned
+    unit:
+      - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
+        test: test_neg_ai_049_only_columns_outside_contract_allowed_with_none
+      - file: infrastructure/opa/bundle/lakehouse/lakehouse_negative_test.rego
+        test: test_neg_ai_049_read_only_columns_not_granted_allowed_with_none
     gap:
       reason: facis.contract.enforce (and lakehouse.read) answer allow with columns [] instead of a denial; the data plane takes an empty list as no column restriction (SELECT *), so a caller that forwards the client's columns would serve every column (not reachable today, the data plane always asks with [])
       owner: opa

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 package facis.contract
 
 # Negative cases of contract enforcement: columns outside the contract, other
@@ -63,4 +64,14 @@ test_neg_enforce_org_without_dataset_denied if {
 test_neg_enforce_org_unknown_contract_denied if {
 	d := enforce_org with input as {"contract_type": "urn:facis:contract:forged", "dataset": "dataset:facis:net-grid-hourly"}
 	d.allow == false
+}
+
+# known gap NEG-AI-049: asked only for columns outside the contract, enforce
+# allows with an empty column list, which the data plane reads as every column.
+# This test asserts today's answer, so it fails when the gap closes: then invert
+# it (allow == false), drop this comment and remove the gap from cases.yaml.
+test_neg_ai_049_only_columns_outside_contract_allowed_with_none if {
+	d := enforce with input as {"contract_type": neg_analytics, "roles": ["data_analyst"], "columns": ["consumer_id"]}
+	d.allow == true
+	d.columns == []
 }

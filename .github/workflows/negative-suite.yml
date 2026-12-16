@@ -22,6 +22,7 @@ on:
       - "services/ai-insight-service/orce/flows/**"
       - "services/ai-insight-ui/orce/tests/**"
       - "services/ai-insight-ui/orce/flows/**"
+      - "services/ai-insight-ui/flows/**"
       - ".github/workflows/negative-suite.yml"
   pull_request:
     branches: [main]
@@ -43,6 +44,7 @@ on:
       - "services/ai-insight-service/orce/flows/**"
       - "services/ai-insight-ui/orce/tests/**"
       - "services/ai-insight-ui/orce/flows/**"
+      - "services/ai-insight-ui/flows/**"
       - ".github/workflows/negative-suite.yml"
   workflow_dispatch:
 
@@ -116,6 +118,13 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: "20"
+
+      - name: Set up OPA
+        # the AI Insight tests run the real policy bundle; without opa they fail in CI.
+        # Before the first test step, so a failing test cannot skip it
+        uses: open-policy-agent/setup-opa@v2
+        with:
+          version: 1.22.0
 
       - name: Guard flow tests (TAP)
         working-directory: services/guard/orce/tests

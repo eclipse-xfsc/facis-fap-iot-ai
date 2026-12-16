@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // ui-negative.spec.js — negative cases of the AI Insight UI: every action of the

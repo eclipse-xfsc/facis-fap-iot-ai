@@ -135,6 +135,33 @@ class CatalogueTest(unittest.TestCase):
                 any("none of its tests" in e for e in errors(case(unit=ref), case(id="NEG-T-002", unit=two, gap=gap)))
             )
 
+    def test_a_rego_known_gap_is_a_marked_test(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            rego = repo / "infrastructure/opa/bundle/x/x_negative_test.rego"
+            rego.parent.mkdir(parents=True)
+            ref = [{"file": "infrastructure/opa/bundle/x/x_negative_test.rego", "test": "test_neg_open"}]
+            gap = {"reason": "r", "owner": "o"}
+
+            def errors(text, *cs):
+                rego.write_text(text)
+                parsed, _ = catalogue.parse({"cases": list(cs)})
+                return catalogue.check(parsed, repo)
+
+            marked = "package x\n\n# known gap NEG-T-001: open\n# asserts today's answer\ntest_neg_open if {\n\ttrue\n}\n"
+            self.assertEqual(errors(marked, case(unit=ref, gap=gap)), [])
+            self.assertTrue(any("not a known gap" in e for e in errors(marked, case(unit=ref))))
+            unmarked = "package x\n\ntest_neg_open if {\n\ttrue\n}\n"
+            self.assertTrue(any("none of its tests" in e for e in errors(unmarked, case(unit=ref, gap=gap))))
+            # the marker counts only right above a test rule
+            stray = "package x\n\n# known gap NEG-T-001: open\n\ntest_neg_open if {\n\ttrue\n}\n"
+            self.assertTrue(any("none of its tests" in e for e in errors(stray, case(unit=ref, gap=gap))))
+            other = "package x\n\n# known gap NEG-T-001: open\ntest_neg_other if {\n\ttrue\n}\n\ntest_neg_open if {\n\ttrue\n}\n"
+            self.assertTrue(
+                any("not on a test the case references" in e for e in errors(other, case(unit=ref, gap=gap))),
+                "a marker on another test than the case's",
+            )
+
     def test_a_todo_on_a_title_built_in_a_loop_covers_its_tests(self):
         with tempfile.TemporaryDirectory() as d:
             repo = Path(d)

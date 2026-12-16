@@ -276,13 +276,18 @@ SPEC_GLOBS = (
     "services/ai-insight-ui/orce/tests/flows/*.spec.js",
     *(f"ops/negative/wiring/{s}.spec.js" for s in WIRING_SPECS),
 )
+# Rego has no todo tests: a known gap's policy test asserts today's answer under a
+# comment "# known gap NEG-...: ..." right above it, and fails in `opa test` (policy
+# bundle workflow) when the gap closes, so it is inverted in the same change
+REGO_GAP_RE = re.compile(r"^#\s*known gap (NEG-[A-Z0-9]+-\d{3}):[^\n]*\n(?:#[^\n]*\n)*(test_[A-Za-z0-9_]+)", re.M)
+REGO_GLOBS = ("infrastructure/opa/bundle/**/*_test.rego",)
 
 
 @dataclass(frozen=True)
 class Todo:
     file: str
     id: str
-    kind: str  # test | it | describe
+    kind: str  # test | it | describe | rego
     title: str
     options: str
     prefix: bool = False  # the title goes on with " + ...": only its start is known
@@ -349,10 +354,22 @@ def _table_todos(rel: str, text: str) -> list[Todo]:
     return out
 
 
+def rego_gap_tests(repo: Path) -> list[Todo]:
+    """Every Rego test marked as a known gap: Rego has no todo, so the test asserts
+    today's answer under a ``# known gap NEG-...:`` comment and fails when the gap closes."""
+    out = []
+    for g in REGO_GLOBS:
+        for f in sorted(repo.glob(g)):
+            rel = str(f.relative_to(repo))
+            out += [Todo(rel, i, "rego", name, "") for i, name in REGO_GAP_RE.findall(f.read_text(encoding="utf-8"))]
+    return out
+
+
 def todo_ids(repo: Path) -> dict[str, set[str]]:
-    """The NEG ids of every todo test (a known gap that must still fail), by spec file."""
+    """The NEG ids of every todo test (a known gap that must still fail), and of every
+    Rego test marked as a known gap, by file."""
     out: dict[str, set[str]] = {}
-    for t in todo_tests(repo)[0]:
+    for t in todo_tests(repo)[0] + rego_gap_tests(repo):
         out.setdefault(t.file, set()).add(t.id)
     return out
 
@@ -427,11 +444,13 @@ def check(cases: list[Case], repo: Path, live_steps: set[str] | None = None, who
 
 
 def _gap_parity(cases: list[Case], repo: Path, whole: bool) -> list[str]:
-    """A known gap with unit or wiring tests has a todo, named with its id, on one of
-    the tests the case references (it fails while the gap is open); every todo is a
+    """A known gap with unit or wiring tests has a todo (in Rego: a marked test), named
+    with its id, on one of the tests the case references (it fails while the gap is
+    open); every todo is a
     known gap's, on a test (not a suite: node 20 and 22 report those differently)
     that is not skipped, and on a test its case references."""
     todos, errors = todo_tests(repo)
+    todos += rego_gap_tests(repo)
     by_id = {c.id: c for c in cases}
     for t in todos:
         c = by_id.get(t.id)
@@ -455,7 +474,7 @@ def _gap_parity(cases: list[Case], repo: Path, whole: bool) -> list[str]:
         if isinstance(c.wiring, str) and LIVE_RE.match(c.wiring):
             files.add(f"ops/negative/wiring/{c.wiring.split('.')[0]}.spec.js")
         if files and not any(t.id == c.id and t.file in files and _references(c, t) for t in todos):
-            errors.append(f"{c.id}: a known gap, but none of its tests ({', '.join(sorted(files))}) is a todo named with its id")
+            errors.append(f"{c.id}: a known gap, but none of its tests ({', '.join(sorted(files))}) is a todo (or marked Rego test) named with its id")
     return errors
 
 
@@ -466,6 +485,8 @@ def _references(c: Case, t: Todo) -> bool:
         return t.title.startswith(c.id + ":")
     if not isinstance(c.unit, tuple):
         return False
+    if t.kind == "rego":
+        return any(r.file == t.file and r.test == t.title for r in c.unit)
     return any(r.file == t.file and r.test and (r.test in t.title or (t.prefix and r.test.startswith(t.title))) for r in c.unit)
 
 

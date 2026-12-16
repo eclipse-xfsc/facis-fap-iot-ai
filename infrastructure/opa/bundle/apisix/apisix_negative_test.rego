@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 package facis.apisix
 
 # Negative cases of the gateway's decision: every request below is denied.
