@@ -294,11 +294,11 @@ cases:
     component: guard
     class: foreign_issuer
     requirements: [FR-IAM-005, FR-IAM-006, TC-IAM-005]
-    expect: [verifier:getaddrinfo, guard:status list origin not allowed]
+    expect: [guard:status list origin not allowed]
     unit:
       - file: services/guard/orce/tests/flows/guard-login.spec.js
         test: "status: refused — status list on another origin"
-    note: "the W-Stack verifier fetches the status list itself and refuses one it cannot fetch, before the guard's origin check; the unit test covers that check"
+    note: "live, the trusted issuer's real status list on another origin (STATUS_FOREIGN_URI), which the verifier fetches and finds valid, so only the guard's origin check can refuse it; a host that does not resolve would be refused by the verifier's fetch first"
     live: guard.status_other_origin
 
   - id: NEG-GUARD-022
@@ -384,7 +384,7 @@ cases:
       - file: services/guard/orce/tests/flows/guard-login.spec.js
         test: "an expired, unknown or used challenge says so"
     live: guard.challenge_reuse
-    note: "The authorization server (Hydra 26) still answers a used login challenge as valid, so the guard opens a login page for it; the authorization server refuses the login at the end (request_forbidden), so no code is issued. The guard's own used-challenge check does not fire there."
+    note: "The authorization server (Hydra 26) still answers a used login challenge as valid, so the guard opens a login page for it. The guard's own used-challenge check does not fire there. On 14 Dec the login was refused at the end (request_forbidden), but by the CSRF check: the replay ran in a new browser session. The case now replays in the session of the finished login and reports a CSRF refusal as an error, so only a refusal of the used challenge counts; that result is not known yet."
 
   - id: NEG-GUARD-029
     title: The authorization server's redirect after an accepted login followed again
@@ -453,7 +453,7 @@ cases:
     component: guard
     class: dependency_down
     requirements: [FR-IAM-006]
-    expect: [guard:error]
+    expect: [guard:error, guard:refused]
     unit:
       - file: services/guard/orce/tests/flows/guard-login.spec.js
         test: "status: an unreachable verifier record answers an error, not pending"

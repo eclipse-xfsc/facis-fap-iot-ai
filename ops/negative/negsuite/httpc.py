@@ -16,6 +16,15 @@ from dataclasses import dataclass
 from email.message import Message
 
 
+TIMED_OUT = "timed out"  # the prefix of a read timeout's error, and of nothing else
+
+
+def read_timeout(error: str | None) -> bool:
+    """The request was sent and no answer came in time (not fail closed). A connection
+    that could not be made, a connect timeout included, is not one: it says nothing."""
+    return (error or "").startswith(TIMED_OUT)
+
+
 @dataclass
 class Answer:
     status: int | None  # None: no answer within the timeout, or no connection
@@ -39,7 +48,7 @@ class Answer:
 
     @property
     def timed_out(self) -> bool:
-        return self.status is None and "timed out" in self.error
+        return self.status is None and read_timeout(self.error)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -83,9 +92,12 @@ class Client:
             with self._opener.open(req, timeout=timeout or self.timeout) as r:
                 return Answer(r.status, r.headers, r.read())
         except urllib.error.HTTPError as e:
-            return Answer(e.code, e.headers, e.read() if e.fp else b"")
+            try:
+                return Answer(e.code, e.headers, e.read() if e.fp else b"")
+            except (TimeoutError, OSError, http.client.HTTPException) as body_error:
+                return Answer(e.code, e.headers, b"", f"the error body was not read: {body_error}")
         except TimeoutError as e:
-            return Answer(None, None, b"", f"timed out: {e}")
+            return Answer(None, None, b"", f"{TIMED_OUT}: {e}")
         except (urllib.error.URLError, http.client.HTTPException, ConnectionError, OSError) as e:
             reason = getattr(e, "reason", e)
             msg = str(reason)

@@ -44,5 +44,5 @@ release the charts pin) is linux/amd64: on an arm64 machine Docker emulates it.
 Each test is named after its case (`NEG-GUARD-033: ...`); the catalogue's
 `wiring` field is `<spec>.<short name>`, the spec being `guard` or `connector`. A case with a `gap` is a `todo` test: it
 asserts the fail-closed behaviour, fails today and does not fail the run.
-When one passes, `run.sh` lists it: check the fix and remove the gap. Each
+When one passes (or is skipped), `run.sh` lists it and exits 1: check the fix and remove the gap. Each
 spec starts with a `control` test that proves a valid request gets through.

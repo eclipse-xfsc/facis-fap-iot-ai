@@ -252,15 +252,69 @@ LOCAL=http://localhost:8080
             "DATASTORES=db.private.example:5432,vault.vault.svc.cluster.local:8200\n",
             "t",
         )
-        hosts = t.hosts_to_redact()
-        for h in ("kind-secret-cluster", "my-test-box", "issuer.private.example", "db.private.example"):
+        hosts, names = t.hosts_to_redact(), t.names_to_redact()
+        for h in ("issuer.private.example", "db.private.example"):
             self.assertIn(h, hosts)
+        for n in ("kind-secret-cluster", "my-test-box"):
+            self.assertIn(n, names)
         self.assertFalse(any(h.endswith(".cluster.local") for h in hosts))
-        red = report.redactor(hosts)
+        red = report.redactor(hosts, names)
         out = red("ssh my-test-box kind-secret-cluster did:web:issuer.private.example from 2001:db8::7 at 12:30:45")
         for leaked in ("my-test-box", "kind-secret-cluster", "issuer.private.example", "2001:db8::7"):
             self.assertNotIn(leaked, out)
         self.assertIn("12:30:45", out, "a clock time is no IPv6 address")
+
+    def test_the_ssh_user_and_host_and_other_hosts_of_the_domain_are_redacted(self):
+        from unittest import mock
+
+        t = target.parse("KUBE_SSH=deploy@vps1.example.org\nGUARD_BASE=https://login.example.org\n", "t")
+        with mock.patch.object(target, "_ssh_hostname", return_value="203.0.113.50"):
+            red = report.redactor(t.hosts_to_redact(), t.names_to_redact())
+        out = red(
+            "ssh: connect to host vps1.example.org port 22 as deploy@vps1.example.org (203.0.113.50); "
+            "https://example.org/x, https://api.example.org, https://login.example.org"
+        )
+        for leaked in ("deploy", "vps1", "example.org", "203.0.113.50"):
+            self.assertNotIn(leaked, out)
+        self.assertIn("login.<target>", out)
+        self.assertIn("api.<target>", out, "another host of the domain keeps its first label")
+
+    def test_ip_hosts_go_to_the_address_rule_and_the_ssh_user_stays_with_its_host(self):
+        from unittest import mock
+
+        t = target.parse("KUBE_SSH=admin@203.0.113.9\nGUARD_BASE=https://198.51.100.4:8443\n", "t")
+        with mock.patch.object(target, "_ssh_hostname", return_value="203.0.113.9"):
+            hosts, names = t.hosts_to_redact(), t.names_to_redact()
+        self.assertEqual(hosts, [])
+        self.assertEqual(names, ["admin@203.0.113.9"])
+        out = report.redactor(hosts, names)("admin@203.0.113.9 ran the admin check on https://198.51.100.4:8443/x")
+        self.assertEqual(out, "<target> ran the admin check on https://<ip>:8443/x")
+
+    def test_a_url_host_that_is_also_the_ssh_host_keeps_no_ssh_user(self):
+        from unittest import mock
+
+        t = target.parse("KUBE_SSH=deploy@vps1.example.org\nGUARD_BASE=https://vps1.example.org\n", "t")
+        with mock.patch.object(target, "_ssh_hostname", return_value=""):
+            red = report.redactor(t.hosts_to_redact(), t.names_to_redact())
+        out = red("ssh deploy@vps1.example.org, then https://vps1.example.org/x")
+        for leaked in ("deploy", "vps1", "example.org"):
+            self.assertNotIn(leaked, out)
+
+    def test_an_ssh_alias_is_resolved_as_written(self):
+        from unittest import mock
+
+        t = target.parse("KUBE_SSH=MyBox\n", "t")
+        with mock.patch.object(target, "_ssh_hostname", return_value="real.example.net") as resolve:
+            names = t.names_to_redact()
+        resolve.assert_called_once_with("MyBox")
+        self.assertIn("real.example.net", names)
+
+    def test_an_empty_setting_is_unset(self):
+        t = target.parse("INTERNAL_PORTS=\nHTTP_TIMEOUT= \n", "t")
+        self.assertEqual(t.get("INTERNAL_PORTS", "22"), "22")
+        self.assertIsNone(t.get("HTTP_TIMEOUT"))
+        with self.assertRaises(verdict.Skip):
+            t.need("INTERNAL_PORTS")
 
 
 class StepOutcomeTest(unittest.TestCase):
@@ -670,7 +724,11 @@ class RunSelectionTest(unittest.TestCase):
 
         import run
 
-        for argv in (["--list", "--only", "nosuch"], ["--list", "--case", "NEG-NOPE-001"]):
+        for argv in (
+            ["--list", "--only", "nosuch"],
+            ["--list", "--case", "NEG-NOPE-001"],
+            ["--list", "--only", "exposure", "--case", "NEG-GUARD-001"],  # an empty selection
+        ):
             with self.assertRaises(SystemExit) as e, contextlib.redirect_stderr(io.StringIO()):
                 run.main(argv)
             self.assertEqual(e.exception.code, 2, argv)
@@ -702,7 +760,7 @@ class SweepTest(unittest.TestCase):
 
         import run
 
-        ctx = SimpleNamespace(target={"KUBE_CONTEXT": "kind-test"}, kube=object())
+        ctx = _ctx("KUBE_CONTEXT=kind-test\nTEST_TARGET=yes\n", kube=object())
         exposure = SimpleNamespace(live_step="exposure.x")
         network = SimpleNamespace(live_step="network.x")
         with mock.patch.object(run.outage, "sweep", return_value=[]) as sweep:
@@ -710,6 +768,17 @@ class SweepTest(unittest.TestCase):
             sweep.assert_not_called()
             run._sweep(ctx, [exposure, network], "before the run")
             sweep.assert_called_once()
+
+    def test_a_target_that_is_not_a_test_target_is_not_swept(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        import run
+
+        ctx = _ctx("KUBE_CONTEXT=kind-test\n", kube=object())
+        with mock.patch.object(run.outage, "sweep", return_value=[]) as sweep:
+            run._sweep(ctx, [SimpleNamespace(live_step="network.x")], "before the run")
+            sweep.assert_not_called()
 
 
 class LockoutKeyTest(unittest.TestCase):
@@ -744,6 +813,368 @@ class LockoutKeyTest(unittest.TestCase):
         }
         self.assertIsNone(self.own(two, "did:jwk:runner"))
         self.assertIsNone(self.own({}, "did:jwk:runner"))
+
+
+def _ctx(text: str = "", kube=None):
+    from negsuite.steps import Ctx
+
+    return Ctx(target=target.parse(text, "t"), work=Path(tempfile.mkdtemp()), kube=kube)
+
+
+class AnswerClassTest(unittest.TestCase):
+    """A request that got no answer says nothing, unless it was sent and not answered."""
+
+    def test_a_connect_timeout_is_an_error_a_read_timeout_no_answer(self):
+        from negsuite.httpc import Answer
+
+        conn = Answer(None, None, b"", "no connection (connect timeout): timed out")
+        read = Answer(None, None, b"", "timed out: The read operation timed out")
+        self.assertFalse(conn.timed_out)
+        self.assertTrue(read.timed_out)
+        c = catalogue.parse({"cases": [case()]})[0][0]
+        self.assertEqual(verdict.decide(c, verdict.Outcome.unanswered(conn.error)), verdict.RUN_ERROR)
+        self.assertEqual(verdict.decide(c, verdict.Outcome.unanswered(read.error)), verdict.FAIL)
+
+    def test_a_lockout_or_a_failure_is_no_acceptance(self):
+        from unittest import mock
+
+        from negsuite.areas import guard
+        from negsuite.httpc import Answer
+
+        ctx = _ctx("GUARD_BASE=https://login.example.org\nGUARD_CLIENT_ID=c\nGUARD_REDIRECT_URI=https://app/cb\n")
+        for status, answer in ((429, verdict.ERROR), (503, verdict.ERROR), (200, verdict.ACCEPTED), (403, verdict.REFUSED)):
+            fake = mock.Mock()
+            fake.get.return_value = Answer(status, None, b"")
+            with mock.patch.object(type(ctx), "client", return_value=fake):
+                self.assertEqual(guard.malformed_challenge(ctx).answer, answer, status)
+
+    def test_the_guards_error_page_is_not_any_error_status(self):
+        from contextlib import contextmanager
+        from unittest import mock
+
+        from negsuite.areas import guard
+        from negsuite.httpc import Answer
+
+        @contextmanager
+        def cut(*a, **k):
+            yield "p"
+
+        ctx = _ctx("VERIFIER_POD_LABELS={\"a\": \"b\"}\n")
+        for page, control in (
+            (Answer(502, None, b"<h1>Login unavailable</h1>"), "guard:error page"),
+            (Answer(504, None, b"Gateway Timeout"), "gateway:504"),
+        ):
+            with mock.patch.object(guard, "_ready"), mock.patch.object(guard, "_cut", cut), \
+                    mock.patch.object(guard.time, "sleep"), mock.patch.object(guard, "start", return_value=(None, "u", page, None)):
+                self.assertEqual(STEPS["guard.verifier_down_create"].fn(ctx).control, control)
+
+
+class LockoutCleanupTest(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+
+        from negsuite.areas import guard
+
+        self.guard = guard
+        self.deleted = []
+        self.listed = {"lockouts": []}
+        self.patches = [
+            mock.patch.object(guard, "_admin"),
+            mock.patch.object(guard, "_ready"),
+            mock.patch.object(guard, "ensure_credential"),
+            mock.patch.object(guard, "holder_did", return_value="did:x"),
+            mock.patch.object(guard, "admin_call", side_effect=self.admin_call),
+            mock.patch.object(guard, "_remember_addr"),
+        ]
+        for p in self.patches:
+            p.start()
+        self.addCleanup(lambda: [p.stop() for p in self.patches])
+        self.ctx = _ctx()
+
+    def admin_call(self, ctx, method, query=""):
+        if method == "DELETE":
+            self.deleted.append(query)
+            return None
+        if isinstance(self.listed, Exception):
+            raise self.listed
+        return mock_answer(self.listed)
+
+    def logins(self, states):
+        from unittest import mock
+
+        it = iter(states)
+        return mock.patch.object(self.guard, "login", side_effect=lambda *a, **k: self.guard.Login(state=next(it), http=429))
+
+    def test_a_failure_after_the_lockout_still_lifts_it(self):
+        self.listed = RuntimeError("guard lockout admin GET: None reset")
+        with self.logins(["refused"] * 5 + ["page-429", "page-429"]), self.assertRaises(RuntimeError):
+            self.guard.lockout(self.ctx)
+        self.assertIn("?key=holder%3Adid%3Ax", self.deleted)
+
+    def test_a_remembered_key_is_not_lifted_when_this_run_finds_none(self):
+        self.ctx.state["own_addr_key"] = "addr:OLD"  # loaded from .state/ by _ready
+        self.listed = {"lockouts": [{"key": "holder:did:x", "until": 1}, {"key": "addr:A", "until": 1}, {"key": "addr:B", "until": 1}]}
+        with self.logins(["refused"] * 5 + ["page-429", "page-429"]):
+            o = self.guard.lockout(self.ctx)
+        self.assertNotIn("?key=addr%3AOLD", self.deleted)
+        self.assertNotIn("own_addr_key", self.ctx.state, "later counted refusals are skipped")
+        self.assertIn("none lifted", o.detail)
+
+    def test_a_failed_cleanup_keeps_the_cases_verdict(self):
+        from unittest import mock
+
+        self.ctx.state["own_addr_key"] = "addr:A"
+        with mock.patch.object(self.guard, "login", return_value=self.guard.Login(state="done")), \
+                mock.patch.object(self.guard, "clear_own_lockouts", side_effect=RuntimeError("admin down")):
+            o = self.guard.refused_login(self.ctx, {"roles": ["x"]})
+        self.assertEqual(o.answer, verdict.ACCEPTED)
+        self.assertIn("not lifted", o.detail)
+
+
+def mock_answer(body):
+    from negsuite.httpc import Answer
+
+    return Answer(200, None, json.dumps(body).encode())
+
+
+class RevocationControlTest(unittest.TestCase):
+    def test_a_credential_read_as_revoked_before_its_revocation_is_replaced(self):
+        from unittest import mock
+
+        from negsuite.areas import guard
+
+        ctx = _ctx()
+        states = iter([guard.Login(state="pending", wallet_rc=4), guard.Login(state="done", wallet_rc=0)])
+        issued = []
+        with mock.patch.object(guard, "ensure_credential", side_effect=lambda *a, **k: issued.append(1)), \
+                mock.patch.object(guard, "stored_credential", return_value="c"), \
+                mock.patch.object(guard, "_status_of", side_effect=lambda c: {"idx": len(issued), "uri": "u/1"}), \
+                mock.patch.object(guard, "_label_newest"), mock.patch.object(guard, "clear_own_lockouts"), \
+                mock.patch.object(guard, "login", side_effect=lambda *a, **k: next(states)):
+            st = guard._fresh_accepted(ctx, "data_analyst", "revoked")
+        self.assertEqual(st["idx"], 2, "the second credential, which logged in")
+
+    def test_a_pull_after_termination_needs_a_served_pull_and_a_verdict(self):
+        from unittest import mock
+
+        from negsuite.areas import connector
+        from negsuite.httpc import Answer
+
+        def play(before, after):
+            pulls = iter([Answer(before, None, b"{}"), Answer(after, None, b"{}")])
+            with mock.patch.object(connector, "_ready"), mock.patch.object(connector, "present", return_value="vp"), \
+                    mock.patch.object(connector, "transfer", return_value={"_id": "t1", "access": {"url": "https://x/pull/1"}}), \
+                    mock.patch.object(connector, "call", return_value=Answer(200, None, b"{}")), \
+                    mock.patch.object(connector, "_pull", side_effect=lambda *a: next(pulls)):
+                return connector.pull_after_terminated(_ctx())
+
+        with self.assertRaises(RuntimeError):
+            play(410, 410)  # refused before the termination: nothing to compare with
+        self.assertEqual(play(200, 429).answer, "error")
+        self.assertEqual(play(200, 403).answer, "refused")
+        self.assertEqual(play(200, 200).answer, "accepted")
+
+    def test_the_oauth_pkce_cases_retry_with_a_new_credential(self):
+        from unittest import mock
+
+        from negsuite.areas import guard, oauth
+
+        ctx = _ctx()
+        states = iter([guard.Login(state="pending", wallet_rc=4), guard.Login(state="done", wallet_rc=0, final="https://app/cb?error=invalid_request")])
+        with mock.patch.object(oauth, "_authorize", return_value=verdict.Outcome.accepted(302)), \
+                mock.patch.object(guard, "_ready"), mock.patch.object(guard, "clear_own_lockouts"), \
+                mock.patch.object(guard, "ensure_credential"), mock.patch.object(guard, "login", side_effect=lambda *a, **k: next(states)):
+            o = oauth.pkce_missing(ctx)
+        self.assertEqual(o.control, "hydra:invalid_request")
+
+
+    def _revocation(self, fn, verdicts, state=None, revoked=None):
+        from unittest import mock
+
+        from negsuite.areas import guard
+
+        ctx = _ctx("REVOCATION_BUDGET_SECONDS=300\n")
+        ctx.state.update(state if state is not None else {"own_addr_key": "addr:x"})
+        logins = iter(verdicts)
+        revoked = [] if revoked is None else revoked
+        with mock.patch.object(guard, "_admin"), mock.patch.object(guard, "_ready"), \
+                mock.patch.object(guard, "_fresh_accepted", return_value={"idx": 11, "uri": "u/1"}), \
+                mock.patch.object(guard, "revoke", side_effect=lambda *a: revoked.append(1)), \
+                mock.patch.object(guard, "clear_own_lockouts"), mock.patch.object(guard.time, "sleep"), \
+                mock.patch.object(guard, "login", side_effect=lambda *a, **k: next(logins)):
+            return fn(ctx), revoked
+
+    def test_the_verifier_is_asked_again_until_it_refuses(self):
+        from negsuite.areas import guard
+
+        o, _ = self._revocation(guard.verifier_revocation, [guard.Login(state="refused", wallet_rc=0),
+                                                             guard.Login(state="refused", wallet_rc=4)])
+        self.assertEqual(o.answer, "refused")
+        self.assertEqual(o.control, "verifier")
+
+    def test_the_last_poll_goes_out_at_the_budget_and_a_later_refusal_is_no_pass(self):
+        from unittest import mock
+
+        from negsuite.areas import guard
+
+        clock = [1000.0]
+        sent = []
+
+        def sleep(n):
+            clock[0] += n
+
+        def answer(*a, **k):
+            sent.append(clock[0] - 1000.0)
+            clock[0] += 15  # each login takes a while: polled every 20 s after it, the 9th would go out at 315 s
+            return verdict.Outcome.accepted(None, "accepted")
+
+        ctx = _ctx("REVOCATION_BUDGET_SECONDS=300\n")
+        ctx.state["own_addr_key"] = "addr:x"
+        with mock.patch.object(guard, "_admin"), mock.patch.object(guard, "_ready"), \
+                mock.patch.object(guard, "_fresh_accepted", return_value={"idx": 11, "uri": "u/1"}), \
+                mock.patch.object(guard, "revoke"), mock.patch.object(guard.time, "time", side_effect=lambda: clock[0]), \
+                mock.patch.object(guard.time, "sleep", side_effect=sleep), \
+                mock.patch.object(guard, "refused_login", side_effect=answer):
+            o = guard.revoked(ctx)
+        self.assertEqual(o.answer, "accepted")
+        self.assertEqual(max(sent), 300, "no login after the budget; the last one goes out at it")
+        self.assertIn("300 s after the revocation", o.detail)
+
+    def test_revocation_cases_need_the_runners_address_key_before_revoking(self):
+        from negsuite.areas import guard
+
+        for fn in (guard.revoked, guard.verifier_revocation):
+            revoked = []
+            with self.assertRaises(verdict.Skip):
+                self._revocation(fn, [], state={}, revoked=revoked)
+            self.assertEqual(revoked, [], fn.__name__)
+
+
+class LiveSafetyTest(unittest.TestCase):
+    def test_kubectl_needs_an_explicit_context_or_ssh_host(self):
+        from negsuite.kube import Kube
+
+        with self.assertRaises(verdict.Skip):
+            Kube(None).run("get", "pods")
+        self.assertIn("--context", Kube("kind-test")._kubectl(["get", "pods"]))
+        self.assertEqual(Kube(None, ssh_host="h")._kubectl(["get"]), ["kubectl", "get"])
+
+    def test_cases_that_change_the_target_need_a_test_target(self):
+        import contextlib
+        import io
+
+        import run
+
+        c = catalogue.parse({"cases": [case(live="guard.nonce")]})[0][0]
+        rows, verdicts = [], []
+        with contextlib.redirect_stdout(io.StringIO()):
+            run._play([c], _ctx(kube=_NoKube()), rows, verdicts)
+        self.assertEqual(verdicts, [verdict.SKIP])
+        self.assertIn("TEST_TARGET", rows[0].detail)
+
+    def test_the_status_origin_case_needs_a_fetchable_foreign_list(self):
+        with self.assertRaises(verdict.Skip):
+            STEPS["guard.status_other_origin"].fn(_ctx())
+
+
+class _NoKube:
+    def forget_marks(self):
+        pass
+
+    def close(self):
+        pass
+
+
+class RunResultTest(unittest.TestCase):
+    """The play loop, its exit status, its summary and the report, with fake steps."""
+
+    def play(self, fns, argv_extra=(), report_dir=None):
+        import contextlib
+        import io
+        from unittest import mock
+
+        import run
+        from negsuite.steps import Step
+
+        cases = [case(id=f"NEG-T-{i:03d}", live=f"fake.s{i}", **({"gap": {"reason": "r", "owner": "o"}} if g else {}))
+                 for i, (g, _) in enumerate(fns, 1)]
+        steps = {f"fake.s{i}": Step(f"fake.s{i}", fn, 100) for i, (_, fn) in enumerate(fns, 1)}
+        with tempfile.TemporaryDirectory() as d:
+            cat = Path(d) / "cases.yaml"
+            cat.write_text(json.dumps({"cases": cases}))
+            tgt = Path(d) / "t.env"
+            tgt.write_text("KUBE_CONTEXT=kind-test\n")
+            argv = ["--catalogue", str(cat), "--target", str(tgt), *argv_extra]
+            if report_dir:
+                argv += ["--report", str(Path(d) / "r")]
+            out = io.StringIO()
+            with mock.patch.dict(run.STEPS, steps), mock.patch.object(run.catalogue, "check", return_value=[]), \
+                    mock.patch.object(run, "Kube", return_value=_NoKube()), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    rc = run.main(argv)
+                except BaseException as e:  # noqa: BLE001 - what the run let through
+                    rc = e
+            md = (Path(d) / "r" / "results.md").read_text() if report_dir and (Path(d) / "r" / "results.md").exists() else None
+        return rc, out.getvalue(), md
+
+    def test_known_gaps_are_not_called_fail_closed(self):
+        rc, out, md = self.play([(False, lambda ctx: verdict.Outcome.refused("guard:nonce")),
+                                 (True, lambda ctx: verdict.Outcome.accepted(200))], report_dir=True)
+        self.assertEqual(rc, 0)
+        self.assertIn("1 case(s) fail closed, 1 known gap(s) still open", out)
+        self.assertIn("1 known gap(s) are still open", md)
+
+    def test_nothing_played_says_so_in_the_report(self):
+        def skip(ctx):
+            raise verdict.Skip("no")
+
+        rc, out, md = self.play([(False, skip)], report_dir=True)
+        self.assertEqual(rc, 1)
+        self.assertIn("Nothing was played", md)
+
+    def test_a_step_without_an_outcome_is_an_error(self):
+        rc, out, _ = self.play([(False, lambda ctx: None)])
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR", out)
+
+    def test_an_interrupted_run_still_writes_what_it_played(self):
+        def stop(ctx):
+            raise KeyboardInterrupt
+
+        rc, _, md = self.play([(False, lambda ctx: verdict.Outcome.refused("guard:nonce")), (False, stop)], report_dir=True)
+        self.assertIsInstance(rc, KeyboardInterrupt)
+        self.assertIn("NEG-T-001", md)
+        self.assertIn("interrupted", md)
+
+    def test_a_missing_target_file_is_a_usage_error(self):
+        import contextlib
+        import io
+
+        import run
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(run.main(["--target", "/nonexistent/t.env", "--only", "exposure"]), 2)
+
+
+class CatalogueProcessTest(unittest.TestCase):
+    def test_the_check_runs_as_ci_runs_it(self):
+        import subprocess
+
+        r = subprocess.run([sys.executable, str(HERE / "check_catalogue.py")], capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("known gaps", r.stdout)
+        with tempfile.TemporaryDirectory() as d:
+            bad = Path(d) / "c.yaml"
+            bad.write_text("cases: [ {id: \n")
+            r = subprocess.run([sys.executable, str(HERE / "check_catalogue.py"), "--catalogue", str(bad)],
+                               capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_wiring_specs_are_the_ones_run_sh_plays(self):
+        text = (HERE / "wiring" / "run.sh").read_text()
+        self.assertIn("all) services=(" + " ".join(catalogue.WIRING_SPECS) + ") ;;", text)
 
 
 if __name__ == "__main__":

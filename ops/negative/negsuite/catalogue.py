@@ -71,7 +71,8 @@ class Case:
 
     @property
     def live_step(self) -> str | None:
-        return self.live if self.live and self.live != PLANNED else None
+        # a value that is no step name (a list, a number) is check()'s error, not a step
+        return self.live if isinstance(self.live, str) and self.live and self.live != PLANNED else None
 
 
 class CatalogueError(ValueError):
@@ -165,11 +166,23 @@ JS_TEST_RE = re.compile(r"""\b(?:test|it|describe)\(\s*(['"`])((?:\\.|(?!\1).)*)
 REGO_TEST_RE = re.compile(r"^(test_[A-Za-z0-9_]+)\b", re.M)
 
 
+_LINE_COMMENT_RE = re.compile(r"^[ \t]*//.*$", re.M)
+_BLOCK_COMMENT_RE = re.compile(r"^[ \t]*/\*.*?\*/", re.M | re.S)
+
+
+def code(path: str, text: str) -> str:
+    """The file without its comment lines (a commented-out test is not a test). Only
+    comments that start a line: a ``//`` or ``/*`` inside a string stays code."""
+    if not path.endswith(".js"):
+        return text
+    return _LINE_COMMENT_RE.sub("", _BLOCK_COMMENT_RE.sub("", text))
+
+
 def test_names(path: str, text: str) -> list[str]:
     """The test names a file declares: node:test/mocha titles, or Rego test rules."""
     if path.endswith(".rego"):
         return REGO_TEST_RE.findall(text)
-    return [re.sub(r"\\(.)", r"\1", m.group(2)) for m in JS_TEST_RE.finditer(text)]
+    return [re.sub(r"\\(.)", r"\1", m.group(2)) for m in JS_TEST_RE.finditer(code(path, text))]
 
 
 def _unit_found(path: str, text: str, name: str) -> bool:
@@ -182,6 +195,7 @@ def _unit_found(path: str, text: str, name: str) -> bool:
         return name in names
     if any(name in n for n in names):
         return True
+    text = code(path, text)
     for sep in (" — ", " - "):
         if sep in name:
             prefix, row = name.split(sep, 1)
@@ -246,25 +260,97 @@ def _tables(text: str, prefix: str) -> list[str]:
 # a known gap's todo test: its todo reason starts with the case id, one id per test
 # (closed-gaps.sh reads the same rule from the TAP output: "# TODO NEG-...")
 TODO_RE = re.compile(r"""todo:\s*['"`](NEG-[A-Z0-9]+-\d{3}):""")
+# a test call with its options object: test('<title>', { todo: '...', ... }, ...)
+# (a title may go on with " + ..." after its first string: that string is the title here)
+_CALL_OPTS_RE = re.compile(
+    r"""\b(test|it|describe)\(\s*(['"`])((?:\\.|(?!\2).)*)\2(?:\s*\+[^,{}]*)?\s*,\s*\{([^{}]*)\}""", re.S
+)
+# the wiring specs wiring/run.sh plays (its "all"), whose TAP output closed-gaps.sh checks
+WIRING_SPECS = ("guard", "connector")
 # the specs whose TAP output closed-gaps.sh checks (CI job unit-gaps, wiring/run.sh): a todo
 # elsewhere would satisfy the parity check without ever being checked for closing
 SPEC_GLOBS = (
     "services/guard/orce/tests/flows/*.spec.js",
     "services/dsp-connector/orce/tests/flows/*.spec.js",
-    "ops/negative/wiring/*.spec.js",
+    *(f"ops/negative/wiring/{s}.spec.js" for s in WIRING_SPECS),
 )
+
+
+@dataclass(frozen=True)
+class Todo:
+    file: str
+    id: str
+    kind: str  # test | it | describe
+    title: str
+    options: str
+
+
+def todo_tests(repo: Path) -> tuple[list[Todo], list[str]]:
+    """Every todo test of a known gap in the checked specs, and errors for a todo
+    that is not in a test's own options (it would not be reported as that test's)."""
+    out, errors = [], []
+    for g in SPEC_GLOBS:
+        for f in sorted(repo.glob(g)):
+            if "node_modules" in f.parts:
+                continue
+            rel = str(f.relative_to(repo))
+            text = code(rel, f.read_text(encoding="utf-8"))
+            found = 0
+            for m in _CALL_OPTS_RE.finditer(text):
+                for i in TODO_RE.findall(m.group(4)):
+                    out.append(Todo(rel, i, m.group(1), re.sub(r"\\(.)", r"\1", m.group(3)), m.group(4)))
+                    found += 1
+            for t in _table_todos(rel, text):
+                out.append(t)
+                found += 1
+            if found != len(TODO_RE.findall(text)):
+                errors.append(f"{rel}: a NEG todo outside a test's options object")
+    return out, errors
+
+
+def _table_todos(rel: str, text: str) -> list[Todo]:
+    """Todos in the rows of a test table: ``for (const [name, ..., opts] of rows)
+    test('<prefix>' + name, opts, ...)``, a row ``['<name>', ..., { todo: '...' }]``
+    is the test titled ``<prefix><name>`` with that todo."""
+    out = []
+    for m in _LOOP_RE.finditer(text):
+        var, rest = m.group(1), text[m.end() :]
+        if rest.startswith("["):
+            table, body = _bracketed(rest, 1), ""
+            body = rest[len(table) + 1 : len(table) + 301]
+        else:
+            name = re.match(r"\w+", rest)
+            decls = list(re.finditer(r"(?:const|let)\s+" + re.escape(name.group(0)) + r"\s*=\s*\[", text[: m.start()])) if name else []
+            if not decls:
+                continue
+            table = _bracketed(text, decls[-1].end())
+            body = rest[name.end() : name.end() + 300]
+        call = re.search(r"\b(test|it|describe)\(\s*(['\"`])((?:\\.|(?!\2).)*)\2\s*\+\s*" + var + r"\b\s*,\s*\w+", body)
+        if not call:
+            continue
+        i = 0
+        while i < len(table):
+            if table[i] in "'\"`":  # a string between rows
+                q, i = table[i], i + 1
+                while i < len(table) and table[i] != q:
+                    i += 2 if table[i] == "\\" else 1
+            elif table[i] == "[":
+                row = _bracketed(table, i + 1)
+                first = re.match(r"\s*(['\"`])((?:\\.|(?!\1).)*)\1", row)
+                for opts in re.findall(r"\{([^{}]*)\}", row):
+                    for tid in TODO_RE.findall(opts):
+                        title = re.sub(r"\\(.)", r"\1", call.group(3) + (first.group(2) if first else ""))
+                        out.append(Todo(rel, tid, call.group(1), title, opts))
+                i += len(row) + 1
+            i += 1
+    return out
 
 
 def todo_ids(repo: Path) -> dict[str, set[str]]:
     """The NEG ids of every todo test (a known gap that must still fail), by spec file."""
     out: dict[str, set[str]] = {}
-    for g in SPEC_GLOBS:
-        for f in sorted(repo.glob(g)):
-            if "node_modules" in f.parts:
-                continue
-            ids = set(TODO_RE.findall(f.read_text(encoding="utf-8")))
-            if ids:
-                out[str(f.relative_to(repo))] = ids
+    for t in todo_tests(repo)[0]:
+        out.setdefault(t.file, set()).add(t.id)
     return out
 
 
@@ -302,14 +388,17 @@ def check(cases: list[Case], repo: Path, live_steps: set[str] | None = None, who
         if c.gap is not None and (not c.gap.reason.strip() or not c.gap.owner.strip()):
             errors.append(f"{w}: a gap needs a reason and an owner")
         if c.wiring and c.wiring != PLANNED and isinstance(c.wiring, str) and LIVE_RE.match(c.wiring):
-            wf = f"ops/negative/wiring/{c.wiring.split('.')[0]}.spec.js"
+            spec = c.wiring.split(".")[0]
+            wf = f"ops/negative/wiring/{spec}.spec.js"
             if wf not in file_cache:
                 try:
-                    file_cache[wf] = (repo / wf).read_text(encoding="utf-8")
+                    file_cache[wf] = code(wf, (repo / wf).read_text(encoding="utf-8"))
                 except OSError:
                     file_cache[wf] = None
             text = file_cache[wf]
-            if text is None:
+            if spec not in WIRING_SPECS:
+                errors.append(f"{w}: wiring/run.sh plays only {', '.join(WIRING_SPECS)}, not {wf}")
+            elif text is None:
                 errors.append(f"{w}: wiring file not found: {wf}")
             elif not any(q + c.id + ":" in text for q in ("'", '"', "`")):
                 errors.append(f"{w}: no wiring test named '{c.id}: ...' in {wf}")
@@ -335,29 +424,44 @@ def check(cases: list[Case], repo: Path, live_steps: set[str] | None = None, who
 
 
 def _gap_parity(cases: list[Case], repo: Path, whole: bool) -> list[str]:
-    """A known gap with unit or wiring tests has a todo test named with its id (which
-    fails while the gap is open), and every todo id is a known gap of the catalogue."""
-    todos = todo_ids(repo)
+    """A known gap with unit or wiring tests has a todo, named with its id, on one of
+    the tests the case references (it fails while the gap is open); every todo is a
+    known gap's, on a test (not a suite: node 20 and 22 report those differently)
+    that is not skipped, and on a test its case references."""
+    todos, errors = todo_tests(repo)
     by_id = {c.id: c for c in cases}
-    errors = []
-    for f, ids in todos.items():
-        for i in sorted(ids):
-            c = by_id.get(i)
-            if c is None and not whole:
-                continue
-            if c is None:
-                errors.append(f"{f}: todo for {i}, which is not in the catalogue")
-            elif c.gap is None:
-                errors.append(f"{i}: a todo test in {f}, but the case is not a known gap")
+    for t in todos:
+        c = by_id.get(t.id)
+        if c is None and not whole:
+            continue
+        if c is None:
+            errors.append(f"{t.file}: todo for {t.id}, which is not in the catalogue")
+            continue
+        if c.gap is None:
+            errors.append(f"{t.id}: a todo test in {t.file}, but the case is not a known gap")
+        if t.kind == "describe":
+            errors.append(f"{t.id}: the todo in {t.file} is on a describe(), not on a test")
+        if re.search(r"\b(skip|only)\s*:", t.options):
+            errors.append(f"{t.id}: the todo test '{t.title}' in {t.file} is skipped or exclusive")
+        if not _references(c, t):
+            errors.append(f"{t.id}: the todo in {t.file} is on '{t.title}', not on a test the case references")
     for c in cases:
         if c.gap is None:
             continue
         files = {r.file for r in c.unit} if isinstance(c.unit, tuple) else set()
-        if c.wiring and LIVE_RE.match(c.wiring):
+        if isinstance(c.wiring, str) and LIVE_RE.match(c.wiring):
             files.add(f"ops/negative/wiring/{c.wiring.split('.')[0]}.spec.js")
-        if files and not any(c.id in todos.get(f, ()) for f in files):
+        if files and not any(t.id == c.id and t.file in files and _references(c, t) for t in todos):
             errors.append(f"{c.id}: a known gap, but none of its tests ({', '.join(sorted(files))}) is a todo named with its id")
     return errors
+
+
+def _references(c: Case, t: Todo) -> bool:
+    """The todo test is one the case references: a unit test it names, or its wiring
+    test (titled with the case id)."""
+    if t.file.startswith("ops/negative/wiring/"):
+        return t.title.startswith(c.id + ":")
+    return isinstance(c.unit, tuple) and any(r.file == t.file and r.test and r.test in t.title for r in c.unit)
 
 
 def coverage(cases: list[Case]) -> dict[str, int]:

@@ -36,12 +36,13 @@ function verifier() {
             return res.end(b64u('{"alg":"ES256"}') + '.' + b64u(JSON.stringify(ro)) + '.sig');
         }
         let b = ''; req.on('data', (c) => { b += c; });
-        req.on('end', () => { posts.push(Object.fromEntries(new URLSearchParams(b))); res.end('{}'); });
+        req.on('end', () => { posts.push(Object.fromEntries(new URLSearchParams(b))); res.statusCode = v.postStatus; res.end('{}'); });
     }).listen(0);
-    return {
-        srv, posts,
+    const v = {
+        srv, posts, postStatus: 200,
         link: () => { n += 1; return 'openid4vp://?request_uri=' + encodeURIComponent('http://127.0.0.1:' + srv.address().port + '/ro/s' + n); }
     };
+    return v;
 }
 
 let dir, file, v, sdjwt, holderJwk;
@@ -120,12 +121,38 @@ test('an unknown tamper is an error; an imported credential is selected by its l
     let r = await run(file, ['present', v.link(), JSON.stringify({ tamper: 'everything' })]);
     assert.equal(r.code, 1);
     assert.match(r.stderr, /unknown tamper/);
-    r = await run(file, ['import', 'minted', sdjwt]);
+    // another credential than the stored one, so that what is posted shows which was chosen
+    const other = await mint({ holder_jwk: holderJwk, local_key: 'new', claims: { org_did: 'did:web:o', roles: ['data_analyst'] } });
+    const posted = () => JSON.parse(v.posts[v.posts.length - 1].vp_token).role[0].split('~')[0];
+    r = await run(file, ['import', 'minted', other]);
     assert.equal(r.code, 0, r.stderr);
     r = await run(file, ['present', v.link(), JSON.stringify({ use: 'nothing-by-that-label' })]);
     assert.equal(r.code, 3);
     r = await run(file, ['present', v.link(), JSON.stringify({ use: 'minted' })]);
     assert.equal(r.code, 0, r.stderr);
+    assert.equal(posted(), other.split('~')[0], 'the labelled credential');
+    r = await run(file, ['present', v.link(), JSON.stringify({ roles: ['data_analyst'] })]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(posted(), sdjwt.split('~')[0], 'without a label, never an imported one');
     r = await run(file, ['import', '../bad label', sdjwt]);
     assert.equal(r.code, 1);
+});
+
+test('has: only unlabelled credentials count; a wrong argument is a usage error', async () => {
+    assert.equal((await run(file, ['has', '["data_analyst"]'])).code, 0);
+    assert.equal((await run(file, ['has', '["operator"]'])).code, 1);
+    for (const bad of [[], ['"data_analyst"'], ['{}'], ['not json']]) {
+        assert.equal((await run(file, ['has', ...bad])).code, 2, 'has ' + bad.join(' '));
+    }
+});
+
+test('a verifier that fails (5xx) is exit 5, one that refuses (4xx) exit 4', async () => {
+    try {
+        v.postStatus = 502;
+        assert.equal((await run(file, ['present', v.link(), JSON.stringify({ roles: ['data_analyst'] })])).code, 5);
+        v.postStatus = 400;
+        assert.equal((await run(file, ['present', v.link(), JSON.stringify({ roles: ['data_analyst'] })])).code, 4);
+    } finally {
+        v.postStatus = 200;
+    }
 });

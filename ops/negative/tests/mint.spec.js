@@ -105,3 +105,12 @@ test('a presentation: key binding over the disclosures kept, signed by the holde
     assert.equal(b64json(forged.split('~').pop().split('.')[1]).sd_hash, 'not-the-hash');
     await assert.rejects(present({ sdjwt, aud: 'a', local_key: 'new' }), /aud and nonce/);
 });
+
+test('arguments of the wrong shape are refused, not used', async () => {
+    const holder = { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' };
+    const base = { holder_jwk: holder, local_key: 'new', claims: { roles: ['a'] } };
+    await assert.rejects(mint(null), /spec must be an object/);
+    await assert.rejects(mint({ ...base, holder_jwk: { kty: 'EC' } }), /holder_jwk/);
+    await assert.rejects(mint({ ...base, disclose: 'roles' }), /disclose/);
+    await assert.rejects(mint({ ...base, status: { uri: 'https://s' } }), /status/);
+});

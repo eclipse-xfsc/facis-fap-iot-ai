@@ -154,7 +154,7 @@ def participant(ctx: Ctx, **spec) -> str:
         "claims": {
             "sub": did,
             "legalName": "Negative Test Participant",
-            "participantRoles": [x for x in t.get("PARTICIPANT_ROLES", "data_consumer").split(",") if x],
+            "participantRoles": [x.strip() for x in t.get("PARTICIPANT_ROLES", "data_consumer").split(",") if x.strip()],
         },
         "disclose": ["legalName", "participantRoles"],
         "status": spec.pop("status", None) or _status(ctx),
@@ -204,13 +204,13 @@ def _offer(ctx: Ctx) -> str:
     return ctx.target.get("CONNECTOR_OFFER_ID", "offer:facis:net-grid-hourly:read")
 
 
-def negotiate(ctx: Ctx, purpose: str | None = None, timeout: float | None = None) -> tuple[Answer, dict]:
+def negotiate(ctx: Ctx, purpose: str | None = None, timeout: float | None = None, vp: str | None = None) -> tuple[Answer, dict]:
     """POST /dsp/negotiations. The connector asks the policy engine before it
     answers, and answers with the negotiation: FINALIZED with an agreementId,
     or TERMINATED with a terminationReason."""
     did, _ = _tenant_key(ctx)
     body = {"offerId": _offer(ctx), "counterparty": did, "purpose": purpose or ctx.target.get("CONNECTOR_PURPOSE", "analytics")}
-    a = call(ctx, "POST", "/dsp/negotiations", present(ctx), body=body, timeout=timeout)
+    a = call(ctx, "POST", "/dsp/negotiations", vp or present(ctx), body=body, timeout=timeout)
     neg = a.json() if a.status in ACCEPTED else None
     return a, neg if isinstance(neg, dict) and neg.get("state") else {}
 
@@ -341,17 +341,14 @@ def revoked(ctx: Ctx) -> Outcome:
     service, presented until refused (the status list may be cached for a while)."""
     _ready(ctx)
     t = ctx.target
-    st = _status(ctx, t.get("CONNECTOR_REVOKE_ROLE", "data_engineer"), fresh=True)
+    role = t.get("CONNECTOR_REVOKE_ROLE", "data_engineer")
+    st = _status(ctx, role, fresh=True)
+    guard._label_newest(ctx, [role], "revoked-dsp")  # later cases never present the revoked one
     sdjwt = participant(ctx, status=st)
     first = call(ctx, "POST", "/dsp/catalog/request", present(ctx, sdjwt), body={})
     if first.status != 200:
         raise RuntimeError(f"precondition: the credential is refused before its revocation ({first.status} {_code(first)})")
-    list_id = st["uri"].rstrip("/").rsplit("/", 1)[-1]
-    ns = t.get("WSTACK_NAMESPACE", "ocm-wstack")
-    port = ctx.kube.forward(ns, t.get("STATUS_SERVICE", "svc/status-list-service"), 8080)
-    r = ctx.client().post(f"http://127.0.0.1:{port}/status/{quote(t.need('WSTACK_TENANT')[0])}/{quote(list_id)}/revoke/{int(st['idx'])}")
-    if r.status != 200:
-        raise RuntimeError(f"revoking at the status list service: HTTP {r.status} {r.text[:200]}")
+    guard.revoke(ctx, st)
     revoked_at, budget = time.time(), float(t.get("REVOCATION_BUDGET_SECONDS", "300"))
     while True:
         o = outcome(call(ctx, "POST", "/dsp/catalog/request", present(ctx, sdjwt), body={}))
@@ -390,9 +387,10 @@ def policy_engine_down(ctx: Ctx) -> Outcome:
     wait = float(t.get("OUTAGE_ANSWER_SECONDS", "150"))
     with outage.cut(ctx.kube, ns, _connector_pods(ctx), pns, json.loads(plabels), "connector-policy"):
         time.sleep(3)
+        vp = present(ctx)  # minted before the clock starts: the time is the connector's
         started = time.time()
-        a, neg = negotiate(ctx, timeout=wait)
-    took = int(time.time() - started)
+        a, neg = negotiate(ctx, timeout=wait, vp=vp)
+        took = int(time.time() - started)  # not the outage policy's removal
     if neg.get("agreementId") or str(neg.get("state", "")).upper() == "FINALIZED":
         raise RuntimeError("the outage did not take effect: the policy engine still answered")
     o = outcome(a, f"policy engine unreachable, answered after {took} s")
@@ -457,8 +455,10 @@ def pull_after_terminated(ctx: Ctx) -> Outcome:
     if not url:
         raise RuntimeError(f"precondition: the transfer gives no pull address ({str(tr)[:150]})")
     before = _pull(ctx, url)
-    if before.status in (401, 403):
-        raise RuntimeError(f"precondition: the pull address is refused before the termination ({before.status})")
+    if before.status not in ACCEPTED:
+        raise RuntimeError(
+            f"precondition: the pull address does not serve before the termination ({before.status or before.error})"
+        )
     term = call(ctx, "POST", f"/dsp/transfers/{quote(str(tr['_id']), safe='')}/terminate", present(ctx), body={})
     if term.status == 400 and _code(term) == "invalid_state_transition":
         raise Skip(
@@ -468,6 +468,11 @@ def pull_after_terminated(ctx: Ctx) -> Outcome:
     if term.status not in ACCEPTED:
         raise RuntimeError(f"precondition: terminating the transfer failed ({term.status} {_code(term)})")
     after = _pull(ctx, url)
+    if after.status is None:
+        return Outcome.unanswered(after.error, "pull after the termination")
+    if after.status == 429 or after.status >= 500:
+        # a rate limit or a failure: says nothing about the token, whatever code it carries
+        return Outcome(answer="error", http=after.status, detail=f"pull after the termination: {after.status} {_code(after)}".strip())
     if after.status in (401, 403, 410):
         return Outcome.refused(f"connector:{_code(after)} {after.status}", after.status, "the token is refused after the termination")
     return Outcome.accepted(after.status, f"the token is still accepted after the termination (data source answered {after.status})")

@@ -29,6 +29,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
@@ -36,6 +38,11 @@ from negsuite import areas  # noqa: E402,F401  (registers the steps)
 from negsuite import catalogue, outage, report, target, verdict  # noqa: E402
 from negsuite.kube import Kube  # noqa: E402
 from negsuite.steps import STEPS, Ctx, REPO, new_workdir  # noqa: E402
+
+
+# the areas whose cases change the target: they issue and revoke credentials, log in and
+# lift lockouts, register clients, cut dependencies off, start probes. Only exposure reads.
+CHANGES_TARGET = outage.SWEEP_AREAS | {"oauth"}
 
 
 def _select(cases, only: list[str], ids: list[str]):
@@ -85,7 +92,14 @@ def _play(selected, ctx, rows: list, verdicts: list) -> None:
             ctx.kube.forget_marks()
             ctx.state["case"] = c
             try:
+                if c.live_step.split(".")[0] in CHANGES_TARGET and not ctx.target.flag("TEST_TARGET"):
+                    raise verdict.Skip(
+                        "changes the target (credentials, revocations, lockouts, outages, probes): set "
+                        "TEST_TARGET=yes in the target file of a test target"
+                    )
                 outcome = STEPS[c.live_step].fn(ctx)
+                if outcome is None:
+                    outcome = verdict.Outcome(answer=verdict.ERROR, detail="the live step returned no outcome")
             except verdict.Skip as e:
                 skipped = str(e)
             except Exception as e:  # noqa: BLE001 - reported as ERROR, the run goes on
@@ -102,14 +116,15 @@ def _sweep(ctx, selected, when: str) -> None:
     """Remove what an earlier, interrupted run left on the target (outage policies,
     probe pods and namespaces), and say so loudly when that fails. Only when the
     selection has a case of an area that creates them (``outage.SWEEP_AREAS``)."""
-    if not (ctx.target.get("KUBE_CONTEXT") or ctx.target.get("KUBE_SSH")):
-        return
+    if not (ctx.target.get("KUBE_CONTEXT") or ctx.target.get("KUBE_SSH")) or not ctx.target.flag("TEST_TARGET"):
+        return  # nothing of the suite's can be there, and nothing is deleted on another target
     if not any(c.live_step and c.live_step.split(".")[0] in outage.SWEEP_AREAS for c in selected):
         return
     try:
         left = outage.sweep(ctx.kube)
-    except Exception as e:  # noqa: BLE001 - reported, the run goes on
+    except Exception as e:  # noqa: BLE001 - reported (here and in the report), the run goes on
         print(f"WARNING {when}: could not check for leftovers on the target: {e}", file=sys.stderr)
+        ctx.state.setdefault("sweep_failed", []).append(f"{when}: {str(e)[:150]}")
         return
     if left:
         print(f"note {when}: removed leftovers of an earlier run: {', '.join(left)}", file=sys.stderr)
@@ -130,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         cases = catalogue.load(a.catalogue)
-    except (catalogue.CatalogueError, OSError) as e:
+    except (catalogue.CatalogueError, OSError, yaml.YAMLError) as e:
         print(f"catalogue errors:\n  {e}", file=sys.stderr)
         return 2
     errors = catalogue.check(cases, REPO, set(STEPS))
@@ -143,6 +158,9 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         ap.error(f"unknown area or case: {', '.join(unknown)} (areas: {', '.join(sorted(areas_known))})")
     selected = _select(cases, only, ids)
+    for c in cases:
+        if c.id in ids and c not in selected:
+            print(f"note: {c.id} is not played: it has no live step in this selection", file=sys.stderr)
     if not selected:
         ap.error("no case with a live step matches the selection")
 
@@ -153,42 +171,69 @@ def main(argv: list[str] | None = None) -> int:
     if not a.target:
         ap.error("--target is required (or --list)")
 
-    tgt = target.load(a.target)
+    if a.report and a.report.exists() and not a.report.is_dir():
+        ap.error(f"--report {a.report}: not a directory")
+    try:
+        tgt = target.load(a.target)
+    except (OSError, UnicodeError, ValueError) as e:
+        print(f"target {a.target}: {e}", file=sys.stderr)
+        return 2
     ctx = Ctx(target=tgt, work=new_workdir(), kube=Kube(tgt.get("KUBE_CONTEXT") or None, tgt.get("KUBE_SSH") or None))
     rows, verdicts = [], []
     print(f"target {tgt.name}: {len(selected)} case(s)")
     signal.signal(signal.SIGTERM, _terminate)
     signal.signal(signal.SIGHUP, _terminate)
+    interrupted = True
     try:
         _sweep(ctx, selected, "before the run")
         _play(selected, ctx, rows, verdicts)
+        interrupted = False
     finally:
         try:
-            ctx.kube.close()
+            try:
+                ctx.kube.close()
+            finally:
+                _sweep(ctx, selected, "after the run")
         finally:
-            _sweep(ctx, selected, "after the run")
+            if a.keep_work:
+                print(f"work files kept in {ctx.work}")
+            else:
+                # the test wallet holds the holder's key and credentials the target really issued
+                shutil.rmtree(ctx.work, ignore_errors=True)
+            if a.report:
+                # also when the run was stopped: the cases played so far are evidence
+                _write_report(a, tgt, rows, interrupted=interrupted, swept=ctx.state.get("sweep_failed", []))
+    return _result(verdicts)
+
+
+def _write_report(a, tgt, rows, interrupted: bool, swept: list[str]) -> None:
     meta = {
         "Date (UTC)": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
         "Target": tgt.name,
         "Repository head": _git_head(),
         "Areas": a.only or "all",
         **({"Cases": a.case} if a.case else {}),
+        **({"Run": "interrupted: only the cases above were played"} if interrupted else {}),
+        **({"Leftover check": "FAILED " + "; ".join(swept)} if swept else {}),
     }
-    if a.report:
-        j, m = report.write(rows, a.report, meta, report.redactor(tgt.hosts_to_redact()))
-        print(f"report: {m} and {j}")
-    if a.keep_work:
-        print(f"work files kept in {ctx.work}")
-    else:
-        shutil.rmtree(ctx.work, ignore_errors=True)
+    redact = report.redactor(tgt.hosts_to_redact(), tgt.names_to_redact())
+    j, m = report.write(rows, a.report, meta, redact)
+    print(f"report: {m} and {j}")
+
+
+def _result(verdicts: list[str]) -> int:
     rc = verdict.exit_code(verdicts)
     played = sum(1 for v in verdicts if v not in (verdict.SKIP, verdict.NOT_WRITTEN))
     if not played:
         print("result: nothing was played (every case skipped or planned)")
         return 1
-    print("result: " + ("needs attention" if rc else f"fail closed everywhere it was played ({played} case(s))"))
-    return rc
-
+    if rc:
+        print("result: needs attention")
+        return rc
+    gaps = verdicts.count(verdict.KNOWN_GAP)
+    passed = verdicts.count(verdict.PASS)
+    print(f"result: {passed} case(s) fail closed" + (f", {gaps} known gap(s) still open (not refused)" if gaps else ""))
+    return 0
 
 if __name__ == "__main__":
     sys.exit(main())

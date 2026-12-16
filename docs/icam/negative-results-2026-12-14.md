@@ -9,6 +9,20 @@ integration must refuse. A case passes only when the control the catalogue names
 **Result:** of 83 live cases, 68 PASS, 10 KNOWN GAP, 4 SKIP and 1 FAIL. No case was refused by an
 unexpected control. Three cases first ended in a runner error and were played again (below).
 
+**Read with the later rules.** A review after this run tightened what counts as a refusal. Three
+PASS rows here would not be PASS with the current runner:
+
+- NEG-GUARD-033: the 504 came from the gateway's timeout, not the guard's own error page (502
+  "Login unavailable"). It is now OTHER CONTROL.
+- NEG-GUARD-021: the status list host did not resolve, so the verifier refused it before the
+  guard's origin check could run. The case now needs `STATUS_FOREIGN_URI`, a status list the
+  verifier can fetch on an origin the guard does not allow, and is skipped without it.
+- NEG-GUARD-028: the refusal was the CSRF check ("No CSRF value available in the session
+  cookie"), because the replay ran in a new browser session. The case now replays in the
+  session of the finished login, and a CSRF refusal there is an error.
+
+A new run at the current head replaces this table.
+
 - **FAIL:** TLS 1.2 is accepted on every public host (NFR-ICAM-01 asks for TLS 1.3).
 - **KNOWN GAP:** 10 cases the catalogue already records as open, each with an owner. All 10 are
   still not refused.

@@ -231,7 +231,12 @@ function importCredential(label, sdjwt) {
 }
 
 function has(rolesJson) {
-    const want = JSON.stringify([...JSON.parse(rolesJson)].sort());
+    let roles;
+    try { roles = JSON.parse(rolesJson); } catch (e) { roles = null; }
+    if (!Array.isArray(roles) || !roles.every((x) => typeof x === 'string')) {
+        console.error('has: a JSON array of role names'); process.exit(2);
+    }
+    const want = JSON.stringify([...roles].sort());
     const ok = load().credentials.some((x) => x.format === 'dc+sd-jwt' && !x.label && JSON.stringify([...(sdClaims(x.credential).roles || [])].sort()) === want);
     process.exit(ok ? 0 : 1);
 }

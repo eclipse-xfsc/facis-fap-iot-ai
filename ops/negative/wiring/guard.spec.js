@@ -235,7 +235,8 @@ describe('guard wiring', () => {
                 states.push(s.json ? s.json.state : show(s));
                 if (states[i] !== 'pending') break;
             }
-            assert.equal(states[states.length - 1], 'error', 'verifier record ' + mode + ': the attempt answered ' + states.join(', '));
+            // fixed: the attempt ends, as an error or a refusal (the unit tier checks a refusal is not counted)
+            assert.ok(['error', 'refused'].includes(states[states.length - 1]), 'verifier record ' + mode + ': the attempt answered ' + states.join(', '));
         }
     });
 

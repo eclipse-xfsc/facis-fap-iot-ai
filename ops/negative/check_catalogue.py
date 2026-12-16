@@ -14,6 +14,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import yaml  # noqa: E402
+
 from negsuite import areas  # noqa: E402,F401
 from negsuite import catalogue  # noqa: E402
 from negsuite.steps import REPO, STEPS  # noqa: E402
@@ -25,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     try:
         cases = catalogue.load(a.catalogue)
-    except (OSError, catalogue.CatalogueError) as e:
+    except (OSError, catalogue.CatalogueError, yaml.YAMLError) as e:
         print(f"catalogue: {e}", file=sys.stderr)
         return 1
     errors = catalogue.check(cases, REPO, set(STEPS))

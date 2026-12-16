@@ -62,7 +62,7 @@ def _login_without_code(ctx: Ctx, what: str, **auth) -> Outcome:
     if first.answer == "refused":
         return first
     guard._ready(ctx)
-    r = guard.login(ctx, {"roles": [ctx.target.get("ROLE_ALLOWED", "data_analyst")]}, auth=auth)
+    r = guard.valid_login(ctx, auth=auth)
     if r.code:
         return Outcome.accepted(200, f"{what}: an authorization code was issued")
     if r.state != "done":
@@ -132,14 +132,7 @@ def _token(ctx: Ctx, code: str, verifier: str):
 
 def _fresh_code(ctx: Ctx) -> guard.Login:
     guard._ready(ctx)
-    role = ctx.target.get("ROLE_ALLOWED", "data_analyst")
-    r = guard.login(ctx, {"roles": [role]})
-    if r.wallet_rc == 4:
-        # a revocation since the baseline can mark this credential's index for the W-Stack
-        # (NEG-WSTACK-001): a newly issued credential gets another one
-        guard.clear_own_lockouts(ctx)
-        guard.ensure_credential(ctx, [role], fresh=True)
-        r = guard.login(ctx, {"roles": [role]})
+    r = guard.valid_login(ctx)  # a revocation since the baseline can mark this credential (NEG-WSTACK-001)
     if r.state != "done" or not r.code:
         raise RuntimeError(f"precondition: no authorization code ({r.state}, {r.final[:100]})")
     return r

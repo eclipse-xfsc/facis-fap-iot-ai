@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .catalogue import Case
+from .httpc import read_timeout
 
 # observed answers
 REFUSED = "refused"
@@ -59,7 +60,7 @@ class Outcome:
         """A request without an HTTP answer: a timeout is no answer (not fail
         closed); a connection that could not be made says nothing (an error)."""
         pre = f"{what}: " if what else ""
-        if "timed out" in (error or "").lower():
+        if read_timeout(error):
             return cls.no_answer(pre + (error or "timed out"))
         return cls(ERROR, None, None, pre + f"not reached ({error or 'no answer'})")
 

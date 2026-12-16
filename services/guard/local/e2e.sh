@@ -21,7 +21,8 @@
 #                      called as  $PRESENT_CMD <openid4vp-link> <case-json>
 #                      (case: roles, revoked, issuer, tamper...); exit 0 when it
 #                      presented, 4 when the verifier refused the presentation
-#                      (a refusal), 3 when it cannot play that case (skipped)
+#                      (a refusal), 3 when it cannot play that case (skipped);
+#                      any other exit (5: the verifier failed) is a wallet failure
 #        E2E_KEEP_STATE=1  do not restart the login provider first (by default the
 #                      check starts from a fresh one: attempts and lockout counts
 #                      are held in its memory, and leftovers of an earlier run

@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """The results of a live run: results.json and results.md.
 
-Host names of the target are written as ``<first label>.<target>`` (other
-names of it, such as the ssh host, as ``<target>``) and IP addresses as
-``<ip>``, so the markdown can be committed as evidence; the raw output stays
-with whoever ran the suite.
+Host names of the target are written as ``<first label>.<target>``, their
+domains and the target's other names (the ssh host, its user, the kubectl
+contexts) as ``<target>``, and IP addresses as ``<ip>``, so the markdown can be
+committed as evidence; the raw output (the console too) stays with whoever ran
+the suite.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 
 from .catalogue import Case
-from .verdict import FAILING
+from .verdict import FAILING, KNOWN_GAP, NOT_WRITTEN, SKIP
 
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 # an IPv6 address: eight groups, or a "::" compression (clock times have neither)
@@ -41,13 +42,22 @@ class Row:
     gap: str
 
 
-def redactor(hosts: list[str]):
+def redactor(hosts: list[str], names: list[str] = ()):
     """Each host becomes ``<first label>.<target>`` (``login.<target>``), so the
-    hosts stay apart without their domain; IPv4 addresses become ``<ip>``."""
-    pats = [
+    hosts stay apart without their domain, and the domain itself (another host of
+    it too) ``<target>``; each of ``names`` becomes ``<target>``. IP addresses
+    become ``<ip>``."""
+    def word(n: str):
+        return re.compile(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", re.IGNORECASE)
+
+    # the names first: one may hold a host (user@host), which must go whole
+    pats = [(word(n), "<target>") for n in sorted(set(names), key=len, reverse=True) if n]
+    pats += [
         (re.compile(re.escape(h), re.IGNORECASE), (h.split(".")[0] + ".<target>") if h.count(".") >= 2 else "<target>")
         for h in hosts
     ]
+    domains = {h.split(".", 1)[1] for h in hosts if h.count(".") >= 2}
+    pats += [(word(d), "<target>") for d in sorted(domains, key=len, reverse=True)]
 
     def redact(s: str) -> str:
         for p, repl in pats:
@@ -109,7 +119,16 @@ def write(rows: list[Row], out: Path, meta: dict, redact) -> tuple[Path, Path]:
             f"{_cell(r.observed)} | {r.http} | **{r.verdict}** | {_cell(detail)} |"
         )
     failing = [r for r in clean if r.verdict in FAILING]
-    lines += ["", f"{len(failing)} case(s) need attention." if failing else "No case failed.", ""]
+    played = [r for r in clean if r.verdict not in (SKIP, NOT_WRITTEN)]
+    gaps = sum(1 for r in clean if r.verdict == KNOWN_GAP)
+    if failing:
+        end = f"{len(failing)} case(s) need attention."
+    elif not played:
+        end = "Nothing was played: every case was skipped or planned."
+    else:
+        open_gaps = f" {gaps} known gap(s) are still open (the request was not refused: accepted, or no answer)."
+        end = "No case failed." + (open_gaps if gaps else "")
+    lines += ["", end, ""]
     m = out / "results.md"
     m.write_text("\n".join(lines), encoding="utf-8")
     return j, m

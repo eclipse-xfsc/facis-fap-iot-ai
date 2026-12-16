@@ -23,6 +23,8 @@ import time
 from collections.abc import Iterator
 from datetime import datetime, timezone
 
+from .verdict import Skip
+
 
 LOG_WIDER_BY = 300
 LOG_CLOCK_MARGIN = 3
@@ -178,6 +180,9 @@ class Kube:
                 all_of_them.push(stack)
 
     def _kubectl(self, args: list[str]) -> list[str]:
+        if not (self.context or self.ssh_host):
+            # never the context that happens to be current: it may be another cluster
+            raise Skip("neither KUBE_CONTEXT nor KUBE_SSH is set: the cases that use kubectl are skipped")
         return ["kubectl"] + (["--context", self.context] if self.context else []) + args
 
     def _cmd(self, args: list[str]) -> list[str]:

@@ -26,6 +26,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
+from ..httpc import read_timeout
 from ..steps import Ctx, step
 from ..verdict import Outcome, Skip
 
@@ -107,15 +108,16 @@ def login(
     auth: dict | None = None,
     login_url: str | None = None,
     status_wait: float | None = None,
+    session=None,
 ) -> Login:
     """One wallet login. ``auth`` overrides parameters of the authorization
-    request; ``login_url`` skips it and opens that login page in a new browser
-    session. The attempt's status is polled for ``status_wait`` seconds
+    request; ``login_url`` skips it and opens that login page, in ``session`` (a
+    browser session, with its cookies) or a new one. The attempt's status is polled for ``status_wait`` seconds
     (GUARD_STATUS_POLLS by default): a poll that gets no answer is tried again,
     since the guard answers it only once its own dependency calls are done."""
     s = _settings(ctx)
     if login_url:
-        http, verifier = ctx.client(cookies=True), ""
+        http, verifier = session or ctx.client(cookies=True), ""
         page = http.get(login_url, headers=headers or {})
     else:
         http, login_url, page, verifier = start(ctx, headers=headers, **(auth or {}))
@@ -270,7 +272,7 @@ def refusal(ctx: Ctx, r: Login) -> Outcome:
     if r.state.startswith("page-"):
         # the login page itself did not open: not a refusal of this case's presentation
         if r.state == "page-None":
-            if "timed out" in r.detail:
+            if read_timeout(r.detail):
                 return Outcome.no_answer(f"the login page did not answer ({r.detail})")
             return Outcome(answer="error", detail=f"the login page could not be reached ({r.detail})")
         if r.state == "page-429":
@@ -312,8 +314,20 @@ def refusal(ctx: Ctx, r: Login) -> Outcome:
 # --- credentials ----------------------------------------------------------------
 
 
-def _wstack(ctx: Ctx) -> tuple[str, str]:
-    return ctx.target.get("WSTACK_NAMESPACE", "ocm-wstack"), ctx.target.get("WSTACK_KUBE_CONTEXT") or ""
+def _wstack(ctx: Ctx) -> str:
+    """The W-Stack's namespace, on the cluster of KUBE_CONTEXT / KUBE_SSH."""
+    return ctx.target.get("WSTACK_NAMESPACE", "ocm-wstack")
+
+
+def revoke(ctx: Ctx, st: dict) -> None:
+    """Revoke a status entry of the test issuer at the status list service. The
+    port-forward to its unauthenticated admin API is held for this call only."""
+    t = ctx.target
+    list_id = st["uri"].rstrip("/").rsplit("/", 1)[-1]
+    path = f"/status/{quote(t.need('WSTACK_TENANT')[0])}/{quote(list_id)}/revoke/{int(st['idx'])}"
+    a = _call_forwarded(ctx, _wstack(ctx), t.get("STATUS_SERVICE", "svc/status-list-service"), 8080, "POST", path)
+    if a.status != 200:
+        raise RuntimeError(f"revoking at the status list service: HTTP {a.status} {a.text[:200]}")
 
 
 def ensure_credential(ctx: Ctx, roles: list[str], fresh: bool = False) -> None:
@@ -322,7 +336,7 @@ def ensure_credential(ctx: Ctx, roles: list[str], fresh: bool = False) -> None:
     if not fresh and ctx.wallet("has", json.dumps(roles)).returncode == 0:
         return
     org = ctx.target.need("ORG_DID")[0]
-    ns, _ = _wstack(ctx)
+    ns = _wstack(ctx)
     svc = ctx.target.get("ISSUER_SERVICE", "svc/local-issuer")
     claims = {
         "org_did": org,
@@ -405,7 +419,7 @@ def mint_trusted(ctx: Ctx, label: str, **spec) -> None:
     """Mint a credential signed with the trusted issuer's key and import it."""
     t = ctx.target
     did, key = t.need("TRUSTED_ISSUER_DID", "SIGNER_KEY")
-    ns, _ = _wstack(ctx)
+    ns = _wstack(ctx)
     base = {
         "holder_jwk": holder_jwk(ctx),
         "iss": did,
@@ -521,14 +535,17 @@ def _state_file(ctx: Ctx):
 def _remembered_addr(ctx: Ctx) -> str | None:
     """The address key learnt by an earlier run, if recent: the runner's address (and
     so its key) changes with its network, and a stale key may be someone else's."""
+    hours = float(ctx.target.get("STATE_MAX_AGE_HOURS", "12"))
+    if not 0 < hours < float("inf"):
+        raise ValueError(f"STATE_MAX_AGE_HOURS must be a positive number of hours, not {hours}")
     try:
         d = json.loads(_state_file(ctx).read_text())
-    except (OSError, ValueError):
+        at, key = float(d["at"]), d["own_addr_key"]
+    except (OSError, ValueError, TypeError, KeyError):
+        return None  # none, or not one this runner wrote: no key is better than a wrong one
+    if not isinstance(key, str) or not key.startswith("addr:") or not time.time() - at <= hours * 3600:
         return None
-    hours = float(ctx.target.get("STATE_MAX_AGE_HOURS", "12"))
-    if time.time() - float(d.get("at", 0)) > hours * 3600:
-        return None
-    return d.get("own_addr_key")
+    return key
 
 
 def _remember_addr(ctx: Ctx, key: str) -> None:
@@ -561,10 +578,17 @@ def refused_login(ctx: Ctx, case: dict, status_wait: float | None = None) -> Out
     _admin(ctx)  # skip early when the runner could not clean up after itself
     if "own_addr_key" not in ctx.state:
         raise Skip("the runner's address key is not known yet: run the lockout case first (guard.lockout)")
+    o = None
     try:
-        return refusal(ctx, login(ctx, case, status_wait=status_wait))
+        o = refusal(ctx, login(ctx, case, status_wait=status_wait))
     finally:
-        clear_own_lockouts(ctx)
+        try:
+            clear_own_lockouts(ctx)
+        except Exception as e:  # noqa: BLE001 - the case's own verdict stands, with the failure next to it
+            if o is None:
+                raise
+            o.detail += f"; the runner's lockout was not lifted ({str(e)[:100]})"
+    return o
 
 
 def _ready(ctx: Ctx) -> None:
@@ -594,6 +618,21 @@ def _ready(ctx: Ctx) -> None:
     ctx.state["guard_baseline"] = r
 
 
+def valid_login(ctx: Ctx, auth: dict | None = None) -> Login:
+    """A login with a valid credential. When the verifier refuses it, a new credential
+    is issued and tried (up to twice): on a W-Stack whose status list is written and
+    read in different bit orders, an earlier revocation marks another index revoked."""
+    role = ctx.target.get("ROLE_ALLOWED", "data_analyst")
+    r = login(ctx, {"roles": [role]}, auth=auth)
+    for _ in range(2):
+        if r.wallet_rc != 4:
+            break
+        clear_own_lockouts(ctx)
+        ensure_credential(ctx, [role], fresh=True)
+        r = login(ctx, {"roles": [role]}, auth=auth)
+    return r
+
+
 # --- cases ------------------------------------------------------------------------
 
 
@@ -604,6 +643,7 @@ def lockout(ctx: Ctx) -> Outcome:
     role_bad = ctx.target.get("ROLE_NOT_ALLOWED", "operator")
     ensure_credential(ctx, [role_bad])
     n = int(ctx.target.get("GUARD_LOCKOUT_MAX_FAILURES", "5"))
+    # whatever happens, the runner (and an address it may share) is not left locked out
     try:
         for i in range(n):
             r = login(ctx, {"roles": [role_bad]})
@@ -615,26 +655,25 @@ def lockout(ctx: Ctx) -> Outcome:
         spoof = login(
             ctx, {"roles": [ctx.target.get("ROLE_ALLOWED", "data_analyst")]}, headers={"x-forwarded-for": "203.0.113.7"}
         )
-    except Exception:
-        # do not leave the runner (or a shared address) locked out
+        for x in (locked, spoof):
+            if x.state == "page-None":
+                raise RuntimeError(f"the login page did not answer during the lockout case ({x.detail})")
+        listed = admin_call(ctx, "GET").json() or {}
+        # the runner's own address key, or none (then no address lockout is lifted: they may
+        # be real users', and the counted refusals that follow are skipped)
+        own = own_addr_key(listed, holder_did(ctx))
+        if own:
+            ctx.state["own_addr_key"] = own
+            _remember_addr(ctx, own)
+        else:
+            ctx.state.pop("own_addr_key", None)  # nor a key remembered from an earlier run
+    finally:
         clear_own_lockouts(ctx)
-        raise
-    for x in (locked, spoof):
-        if x.state == "page-None":
-            raise RuntimeError(f"the login page did not answer during the lockout case ({x.detail})")
     ctx.state["xff_outcome"] = (
         Outcome.refused("guard:lockout", spoof.http, "still paused with a forged X-Forwarded-For")
         if spoof.state == "page-429"
         else Outcome.accepted(spoof.http, f"forged X-Forwarded-For escaped the lockout ({spoof.state})")
     )
-    listed = admin_call(ctx, "GET").json() or {}
-    # the runner's own address key, or none (then no address lockout is lifted: they may
-    # be real users', and the counted refusals that follow are skipped)
-    own = own_addr_key(listed, holder_did(ctx))
-    if own:
-        ctx.state["own_addr_key"] = own
-        _remember_addr(ctx, own)
-    clear_own_lockouts(ctx)
     note = "" if own else "; the runner's own address lockout was not found, none lifted"
     if locked.state == "page-429":
         return Outcome.refused("guard:lockout", 429, f"paused after {n} refused logins{note}")
@@ -678,7 +717,12 @@ for _t in (
 
 @step("guard.replay_vp_token", order=20)
 def replay_vp_token(ctx: Ctx) -> Outcome:
-    _ready(ctx)  # the baseline login's presentation is the one replayed
+    _ready(ctx)
+    # the wallet replays the last presentation the verifier took: make it one of a login
+    # the guard accepted (an earlier case's may be one the guard refused, the lockout's)
+    r = valid_login(ctx)
+    if r.state != "done":
+        raise RuntimeError(f"precondition: a valid presentation does not log in ({r.state})")
     return refused_login(ctx, {"tamper": "replay"})
 
 
@@ -730,10 +774,17 @@ def other_organisation(ctx: Ctx) -> Outcome:
 
 @step("guard.status_other_origin")
 def status_other_origin(ctx: Ctx) -> Outcome:
+    """The trusted issuer's own status list, served from an origin the guard does not
+    allow (a copy an attacker hosts, from before a revocation). The verifier fetches
+    it and finds it valid; only the guard's origin check refuses it. A host that does
+    not resolve would test the verifier's fetch instead."""
+    uri = ctx.target.need("STATUS_FOREIGN_URI")[0]
     _ready(ctx)
-    mint_trusted(
-        ctx, "status-origin", status={"idx": 1, "uri": "https://status.attacker.example/v1/tenants/x/status/1"}
-    )
+    role = ctx.target.get("ROLE_ALLOWED", "data_analyst")
+    st = _status_of(stored_credential(ctx, [role]))  # the index of the credential that just logged in
+    if not st:
+        raise RuntimeError("the issued credential has no status entry")
+    mint_trusted(ctx, "status-origin", status={"idx": int(st["idx"]), "uri": uri})
     return refused_login(ctx, {"use": "status-origin"})
 
 
@@ -744,37 +795,61 @@ def no_status(ctx: Ctx) -> Outcome:
     return refused_login(ctx, {"use": "no-status"})
 
 
+def _fresh_accepted(ctx: Ctx, role: str, label: str) -> dict:
+    """A new credential of ``role``, labelled ``label``, that logs in before it is
+    revoked; its status entry. The control matters on a W-Stack whose status list is
+    written and read in different bit orders: an earlier revocation (of this run or
+    another) can make a new index read as revoked already, and a refusal after the
+    revocation would then prove nothing."""
+    for _ in range(3):
+        ensure_credential(ctx, [role], fresh=True)
+        st = _status_of(stored_credential(ctx, [role]))
+        if not st:
+            raise RuntimeError("the issued credential has no status entry")
+        _label_newest(ctx, [role], label)
+        try:
+            r = login(ctx, {"use": label})
+        finally:
+            clear_own_lockouts(ctx)
+        if r.state == "done":
+            return st
+        if r.wallet_rc != 4:
+            raise RuntimeError(f"precondition: the new credential does not log in before its revocation ({r.state})")
+    raise RuntimeError("precondition: three new credentials in a row were refused before their revocation")
+
+
+def _poll_again(since: float, budget: float, every: float = 20) -> bool:
+    """Wait for the next poll of a revocation: every ``every`` seconds, the last one
+    at the budget. False when the budget is spent."""
+    left = budget - (time.time() - since)
+    if left <= 0:
+        return False
+    time.sleep(min(every, left))
+    return True
+
+
 @step("guard.revoked", order=900)
 def revoked(ctx: Ctx) -> Outcome:
     """Issue a fresh credential, revoke it at the status list service, and log in
     with it until the refusal (FR-IAM-005: within five minutes). Runs last: from
     then on the wallet's newest credential of that role is the revoked one."""
-    _ready(ctx)
+    _admin(ctx)  # what refused_login needs, known before anything is revoked for good
+    _ready(ctx)  # may bring back the address key an earlier run remembered
+    if "own_addr_key" not in ctx.state:
+        raise Skip("the runner's address key is not known yet: run the lockout case first (guard.lockout)")
     t = ctx.target
     role = t.get("ROLE_ALLOWED", "data_analyst")
-    ensure_credential(ctx, [role], fresh=True)
-    st = _status_of(stored_credential(ctx, [role]))
-    if not st:
-        raise RuntimeError("the issued credential has no status entry")
-    _label_newest(ctx, [role], "revoked")  # later cases keep presenting the unrevoked one
-    list_id = st["uri"].rstrip("/").rsplit("/", 1)[-1]
-    ns, _ = _wstack(ctx)
-    tenant = t.need("WSTACK_TENANT")[0]
-    with ctx.kube.port_forward(ns, t.get("STATUS_SERVICE", "svc/status-list-service"), 8080) as port:
-        a = ctx.client().post(
-            f"http://127.0.0.1:{port}/status/{quote(tenant)}/{quote(list_id)}/revoke/{int(st['idx'])}"
-        )
-    if a.status != 200:
-        raise RuntimeError(f"revoking at the status list service: HTTP {a.status} {a.text[:200]}")
+    st = _fresh_accepted(ctx, role, "revoked")  # later cases keep presenting the unrevoked one
+    revoke(ctx, st)
     revoked_at = time.time()
     budget = float(t.get("REVOCATION_BUDGET_SECONDS", "300"))
     last = None
     while True:
-        last = refused_login(ctx, {"use": "revoked"})
+        # judged by when the login was sent: the last one goes out at the budget at the latest
         took = time.time() - revoked_at
-        if last.answer != "accepted" or took > budget:
+        last = refused_login(ctx, {"use": "revoked"})
+        if last.answer != "accepted" or not _poll_again(revoked_at, budget):
             break
-        time.sleep(20)
     last.detail = f"{last.detail}; {int(took)} s after the revocation (budget {int(budget)} s)"
     if last.answer == "accepted":
         last.detail = "still accepted " + last.detail
@@ -789,23 +864,40 @@ def malformed_challenge(ctx: Ctx) -> Outcome:
         return Outcome.unanswered(a.error, "malformed challenge")
     if a.status == 400:
         return Outcome.refused("guard:malformed challenge", 400, "refused with a page")
+    if _no_verdict(a.status):
+        return Outcome(answer="error", http=a.status, detail=f"malformed challenge: HTTP {a.status}, neither a refusal nor an acceptance")
+    if a.status >= 400:
+        return Outcome.refused(f"guard:page {a.status}", a.status, f"refused with HTTP {a.status}")
     return Outcome.accepted(a.status, "a malformed challenge was not refused")
+
+
+def _no_verdict(status: int) -> bool:
+    """A lockout (429) or a failure (5xx): the request was neither refused by the
+    check under test nor accepted."""
+    return status == 429 or status >= 500
 
 
 @step("guard.challenge_reuse")
 def challenge_reuse(ctx: Ctx) -> Outcome:
-    """The login challenge of a finished login used again, from another browser
-    session: no login page, or a login that ends without an authorization code."""
+    """The login challenge of a finished login used again: no login page, or a login
+    that ends without an authorization code. In the finished login's own browser
+    session, so that only a check of the used challenge can refuse it (another
+    session is refused by the authorization server's CSRF cookie check instead)."""
     _ready(ctx)
-    used = ctx.state["guard_baseline"].challenge
+    baseline = ctx.state["guard_baseline"]
+    used = baseline.challenge
     base = _settings(ctx)["base"]
     url = base + "/guard/login?login_challenge=" + quote(used, safe="")
-    a = ctx.client().get(url)
+    http = baseline.session or ctx.client(cookies=True)
+    a = http.get(url)
     if a.status is None or a.status >= 500:
         return Outcome(answer="error", http=a.status, detail=f"the login page gave no usable answer ({a.status} {a.error or ''})")
     if a.status in (400, 401, 404, 409, 410) or (a.status == 200 and "openid4vp://" not in a.text):
         return Outcome.refused("guard:used challenge", a.status, "the used challenge opens no login")
-    r = login(ctx, {"roles": [ctx.target.get("ROLE_ALLOWED", "data_analyst")]}, login_url=url)
+    try:
+        r = login(ctx, {"roles": [ctx.target.get("ROLE_ALLOWED", "data_analyst")]}, login_url=url, session=http)
+    finally:
+        clear_own_lockouts(ctx)
     if r.code:
         return Outcome.accepted(200, "a login on the used challenge got an authorization code")
     if r.state == "done":
@@ -813,6 +905,8 @@ def challenge_reuse(ctx: Ctx) -> Outcome:
         err, desc = (q.get("error") or [""])[0], (q.get("error_description") or [""])[0]
         if not err:
             return Outcome(answer="error", detail=f"no code and no error after the login ({r.final[:100]})")
+        if "csrf" in (err + desc).lower():
+            return Outcome(answer="error", detail=f"refused for the CSRF cookie, not the used challenge: {desc[:160]}")
         return Outcome.refused(
             "hydra:" + err, None, f"the guard opened a login on the used challenge; no code issued: {err}: {desc[:120]}"
         )
@@ -871,7 +965,11 @@ def unknown_attempt(ctx: Ctx) -> Outcome:
             return Outcome.unanswered(x.error, "attempt status")
     if a.status == 404 and b.status == 400:
         return Outcome.refused("guard:unknown attempt", 404, "unknown 404, malformed 400")
-    return Outcome.accepted(a.status, f"unknown {a.status}, malformed {b.status}")
+    if a.status < 400 or b.status < 400:
+        return Outcome.accepted(a.status, f"unknown {a.status}, malformed {b.status}")
+    if _no_verdict(a.status) or _no_verdict(b.status):
+        return Outcome(answer="error", http=a.status, detail=f"unknown {a.status}, malformed {b.status}: no verdict")
+    return Outcome.refused(f"guard:attempt status {a.status}/{b.status}", a.status, f"unknown {a.status}, malformed {b.status}")
 
 
 # --- dependencies down, clients, purposes -------------------------------------------
@@ -905,13 +1003,18 @@ def verifier_down_create(ctx: Ctx) -> Outcome:
         time.sleep(3)
         started = time.time()
         _, login_url, page, _ = start(ctx, http=ctx.client(timeout=_wait(ctx), cookies=True))
-    took = int(time.time() - started)
+        took = int(time.time() - started)  # not the outage policy's removal
     if page.status is None:
         return Outcome.no_answer(f"no login page within {took} s ({page.error})")
     if page.status == 200 and "openid4vp://" in page.text:
         raise RuntimeError("the outage did not take effect: the login page has a presentation request")
-    if page.status >= 400:
+    if page.status in (502, 503) and "Login unavailable" in page.text:
         return Outcome.refused("guard:error page", page.status, f"error page {page.status} after {took} s")
+    if page.status == 429:
+        return Outcome(answer="error", http=429, detail="the runner is locked out (its own lockout was not lifted)")
+    if page.status >= 400:
+        # not the guard's page (a gateway's timeout, a lockout): another control answered
+        return Outcome.refused(f"gateway:{page.status}", page.status, f"HTTP {page.status} after {took} s, not the guard's error page")
     return Outcome(answer="error", http=page.status, detail=f"unexpected login page {page.status}")
 
 
@@ -928,26 +1031,17 @@ def verifier_down_record(ctx: Ctx) -> Outcome:
     if page.status != 200 or not (m_id and m_link):
         raise RuntimeError(f"precondition: no login page ({page.status})")
     labels = json.loads(ctx.target.get("VERIFIER_POD_LABELS", '{"app.kubernetes.io/name": "credential-verification-service"}'))
-    with _cut(ctx, ctx.target.get("WSTACK_NAMESPACE", "ocm-wstack"), labels, "guard-verifier-record"):
-        time.sleep(3)
-        w = ctx.wallet("present", m_link.group(1).replace("&amp;", "&"), json.dumps({"roles": [ctx.target.get("ROLE_ALLOWED", "data_analyst")]}))
-        if w.returncode not in (0, 4):
-            raise RuntimeError(f"test wallet failed ({w.returncode}): {w.stderr.strip()[:200]}")
-        deadline, st, answers = time.time() + _wait(ctx), {}, 0
-        while time.time() < deadline:
-            a = ctx.client(timeout=30).get(f"{s['base']}/guard/login/status?attempt={m_id.group(1)}")
-            if a.status == 200 and isinstance(a.json(), dict):
-                answers += 1
-                st = a.json()
-                if st.get("state") != "pending":
-                    break
-            time.sleep(5)
-    clear_own_lockouts(ctx)
+    try:
+        st, answers = _present_during_cut(ctx, s, labels, m_id.group(1), m_link.group(1))
+    finally:
+        clear_own_lockouts(ctx)
     if not answers:
         raise RuntimeError("the attempt's status never answered: no verdict on whether it stays pending")
     state = st.get("state")
-    if state in ("error", "refused", "expired"):
+    if state in ("error", "refused"):
         return Outcome.refused(f"guard:{state}", 200, f"the attempt ended: {state}")
+    if state == "expired":
+        return Outcome.no_answer("the attempt stayed pending until it expired")
     if state == "done":
         raise RuntimeError("the outage did not take effect: the login was accepted")
     return Outcome.no_answer(f"the attempt stayed {state or 'unanswered'} for {int(_wait(ctx))} s")
@@ -968,6 +1062,26 @@ def _outage_login(ctx: Ctx) -> Outcome:
     if o.answer == "accepted":
         raise RuntimeError("the outage did not take effect: a valid login was accepted while the dependency was cut")
     return o
+
+
+def _present_during_cut(ctx: Ctx, s: dict, labels: dict, attempt: str, link: str) -> tuple[dict, int]:
+    """The wallet presents while the guard cannot reach the verifier; the attempt's
+    last status and how many status polls answered."""
+    with _cut(ctx, ctx.target.get("WSTACK_NAMESPACE", "ocm-wstack"), labels, "guard-verifier-record"):
+        time.sleep(3)
+        w = ctx.wallet("present", link.replace("&amp;", "&"), json.dumps({"roles": [ctx.target.get("ROLE_ALLOWED", "data_analyst")]}))
+        if w.returncode not in (0, 4):
+            raise RuntimeError(f"test wallet failed ({w.returncode}): {w.stderr.strip()[:200]}")
+        deadline, st, answers = time.time() + _wait(ctx), {}, 0
+        while time.time() < deadline:
+            a = ctx.client(timeout=30).get(f"{s['base']}/guard/login/status?attempt={attempt}")
+            if a.status == 200 and isinstance(a.json(), dict):
+                answers += 1
+                st = a.json()
+                if st.get("state") != "pending":
+                    break
+            time.sleep(5)
+    return st, answers
 
 
 @step("guard.status_list_down", order=602)
@@ -992,9 +1106,23 @@ def policy_engine_down(ctx: Ctx) -> Outcome:
 
 
 def _hydra_admin(ctx: Ctx, method: str, path: str, body=None):
+    """A call to the authorization server's admin API, which has no authentication:
+    the port-forward to it is held for this call only."""
     t = ctx.target
-    port = ctx.kube.forward(t.need("GUARD_NAMESPACE")[0], t.get("HYDRA_ADMIN_SERVICE", "svc/guard-hydra-admin"), 4445)
-    return ctx.client().request(method, f"http://127.0.0.1:{port}{path}", body=body)
+    svc = t.get("HYDRA_ADMIN_SERVICE", "svc/guard-hydra-admin")
+    return _call_forwarded(ctx, t.need("GUARD_NAMESPACE")[0], svc, 4445, method, path, body)
+
+
+def _call_forwarded(ctx: Ctx, ns: str, svc: str, port: int, method: str, path: str, body=None):
+    """One call through a port-forward held for it. A new forward over ssh can drop
+    its first request: one that got no answer is sent once more, on a new forward."""
+    a = None
+    for _ in range(2):
+        with ctx.kube.port_forward(ns, svc, port) as local:
+            a = ctx.client().request(method, f"http://127.0.0.1:{local}{path}", body=body)
+        if a.status is not None:
+            break
+    return a
 
 
 @step("guard.third_party_client")
@@ -1026,21 +1154,44 @@ def third_party_client(ctx: Ctx) -> Outcome:
     )
     if a.status not in (200, 201):
         raise RuntimeError(f"registering the test client: HTTP {a.status} {a.text[:150]}")
+    o = None
     try:
-        _, login_url, page, _ = start(ctx, client_id=cid, redirect_uri=redirect, audience=None)
-        if page.status is None or page.status >= 500:
-            return Outcome(answer="error", http=page.status, detail=f"no usable answer ({page.status} {page.error or ''})")
-        if not login_url:
-            return Outcome.refused("hydra", page.status, "no login page")
-        if page.status == 403:
-            return Outcome.refused("guard:client not allowed", 403, "the login page refused the client")
-        if page.status == 200 and "openid4vp://" in page.text:
-            return Outcome.accepted(200, "the guard opened a wallet login for a client that is not first-party")
-        return Outcome.refused(f"guard:page {page.status}", page.status, f"login page {page.status}")
+        o = _third_party_login(ctx, cid, redirect)
     finally:
-        d = _hydra_admin(ctx, "DELETE", "/admin/clients/" + quote(cid, safe=""))
-        if d.status not in (204, 404):
-            raise RuntimeError(f"the test client {cid} could not be removed (HTTP {d.status}): the next run removes it")
+        try:
+            d = _hydra_admin(ctx, "DELETE", "/admin/clients/" + quote(cid, safe=""))
+            left = "" if d.status in (204, 404) else f"HTTP {d.status}"
+        except Exception as e:  # noqa: BLE001 - the case's own verdict stands, with the failure next to it
+            left = str(e)[:100]
+        if left:
+            left = f"the test client {cid} could not be removed ({left}): the next run removes it"
+            if o is None:
+                raise RuntimeError(left)
+            o.detail += "; " + left
+    return o
+
+
+def _third_party_login(ctx: Ctx, cid: str, redirect: str) -> Outcome:
+    """The authorization request of the third-party client, up to the guard's page."""
+    url, _ = auth_url(ctx, client_id=cid, redirect_uri=redirect, audience=None)
+    http = ctx.client(cookies=True)
+    a = http.get(url)
+    if a.status is None or a.status >= 500:
+        return Outcome(answer="error", http=a.status, detail=f"the authorization server gave no usable answer ({a.status} {a.error or ''})")
+    loc = a.location
+    q = parse_qs(urlsplit(loc).query)
+    if not ("/guard/login" in loc and "login_challenge" in q):
+        # the authorization server refused the client itself (to its redirect URI, or its error page)
+        err = (q.get("error") or [""])[0]
+        return Outcome.refused("hydra" + (f":{err}" if err else ""), a.status, err or f"no login page ({a.status})")
+    page = http.get(loc)
+    if page.status is None or _no_verdict(page.status):
+        return Outcome(answer="error", http=page.status, detail=f"no usable answer ({page.status} {page.error or ''})")
+    if page.status == 403 and "Application not allowed" in page.text:
+        return Outcome.refused("guard:client not allowed", 403, "the login page refused the client")
+    if page.status == 200 and "openid4vp://" in page.text:
+        return Outcome.accepted(200, "the guard opened a wallet login for a client that is not first-party")
+    return Outcome.refused(f"guard:page {page.status}", page.status, f"login page {page.status}")
 
 
 @step("guard.purpose")
@@ -1085,34 +1236,34 @@ def refusal_rejected_at_hydra(ctx: Ctx) -> Outcome:
 def verifier_revocation(ctx: Ctx) -> Outcome:
     """The W-Stack's verifier itself refuses a revoked credential (the guard checks
     the status list again; this case looks at the verifier's own answer to the
-    wallet). A new credential is revoked and presented once."""
+    wallet). A new credential is revoked and presented until the verifier refuses it
+    or REVOCATION_BUDGET_SECONDS pass (it may cache the status list)."""
+    _admin(ctx)  # each login the guard refuses counts toward the runner's lockout
     _ready(ctx)
+    if "own_addr_key" not in ctx.state:
+        raise Skip("the runner's address key is not known yet: run the lockout case first (guard.lockout)")
     t = ctx.target
     role = t.get("ROLE_ALLOWED", "data_analyst")
-    ensure_credential(ctx, [role], fresh=True)
-    st = _status_of(stored_credential(ctx, [role]))
-    if not st:
-        raise RuntimeError("the issued credential has no status entry")
-    _label_newest(ctx, [role], "revoked-at-verifier")
-    list_id = st["uri"].rstrip("/").rsplit("/", 1)[-1]
-    ns, _ = _wstack(ctx)
-    port = ctx.kube.forward(ns, t.get("STATUS_SERVICE", "svc/status-list-service"), 8080)
-    a = ctx.client().post(f"http://127.0.0.1:{port}/status/{quote(t.need('WSTACK_TENANT')[0])}/{quote(list_id)}/revoke/{int(st['idx'])}")
-    if a.status != 200:
-        raise RuntimeError(f"revoking at the status list service: HTTP {a.status} {a.text[:200]}")
-    try:
-        r = login(ctx, {"use": "revoked-at-verifier"})
-    finally:
-        clear_own_lockouts(ctx)
+    st = _fresh_accepted(ctx, role, "revoked-at-verifier")
+    revoke(ctx, st)
+    revoked_at, budget = time.time(), float(t.get("REVOCATION_BUDGET_SECONDS", "300"))
+    while True:
+        took = time.time() - revoked_at  # when the login was sent, as in guard.revoked
+        try:
+            r = login(ctx, {"use": "revoked-at-verifier"})
+        finally:
+            clear_own_lockouts(ctx)
+        if r.wallet_rc != 0 or not _poll_again(revoked_at, budget):
+            break
     idx = int(st["idx"])
     mirror = (idx // 8) * 8 + 7 - idx % 8
     if r.wallet_rc not in (0, 4):
         return Outcome(answer="error", detail=f"the verifier was not asked: {r.state} {r.detail}"[:200])
     if r.wallet_rc == 4:
-        return Outcome.refused("verifier", None, f"the verifier refused the revoked credential (index {idx})")
+        return Outcome.refused("verifier", None, f"the verifier refused the revoked credential (index {idx}, {int(took)} s after)")
     guard_note = "the guard refused it" if r.state == "refused" else f"guard: {r.state}"
     return Outcome.accepted(
         None,
-        f"the verifier accepted the revoked credential (index {idx}; {guard_note}). The status list sets the "
+        f"the verifier accepted the revoked credential for {int(took)} s (index {idx}; {guard_note}). The status list sets the "
         f"bit most significant first; read least significant first it marks index {mirror}",
     )

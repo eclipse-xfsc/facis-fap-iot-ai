@@ -48,8 +48,17 @@ function time(v, now) {
 // the issuer JWT's payload and the disclosures, before signing
 function build(spec, issuer) {
     if (!spec || typeof spec !== 'object') throw new Error('spec must be an object');
-    if (!spec.holder_jwk || spec.holder_jwk.kty !== 'EC') throw new Error('holder_jwk (EC) is required');
+    const h = spec.holder_jwk;
+    if (!h || h.kty !== 'EC' || !h.crv || typeof h.x !== 'string' || typeof h.y !== 'string') {
+        throw new Error('holder_jwk (an EC public key: kty, crv, x, y) is required');
+    }
     if (!spec.claims || typeof spec.claims !== 'object') throw new Error('claims are required');
+    if (spec.disclose !== undefined && !(Array.isArray(spec.disclose) && spec.disclose.every((x) => typeof x === 'string'))) {
+        throw new Error('disclose: an array of claim names');
+    }
+    if (spec.status && !(Number.isInteger(spec.status.idx) && spec.status.idx >= 0 && typeof spec.status.uri === 'string')) {
+        throw new Error('status: {"idx": <integer>, "uri": "<status list>"}');
+    }
     const now = Math.floor(Date.now() / 1000);
     const disclose = new Set(spec.disclose || Object.keys(spec.claims));
     const discs = [];
@@ -99,6 +108,7 @@ async function signWith(spec, input) {
 }
 
 async function mint(spec) {
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('spec must be an object');
     let issuer = {};
     if (!spec.signer) {
         if (!spec.local_key) throw new Error('signer or local_key is required');
@@ -120,7 +130,10 @@ async function present(spec) {
     if (!spec.aud || !spec.nonce) throw new Error('aud and nonce are required');
     const [ijwt, ...rest] = spec.sdjwt.split('~');
     const discs = rest.filter(Boolean);
-    const kept = Array.isArray(spec.keep) ? spec.keep.map((i) => discs[i]).filter(Boolean) : discs;
+    if (spec.keep !== undefined && !(Array.isArray(spec.keep) && spec.keep.every((i) => Number.isInteger(i) && i >= 0 && i < discs.length))) {
+        throw new Error('keep: indexes of the credential\'s ' + discs.length + ' disclosures');
+    }
+    const kept = spec.keep ? spec.keep.map((i) => discs[i]) : discs;
     const presented = ijwt + '~' + kept.map((d) => d + '~').join('');
     if (!spec.signer) {
         if (!spec.local_key) throw new Error('signer or local_key is required');

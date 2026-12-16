@@ -12,6 +12,7 @@ failed probe is an error, never a pass (as infrastructure/networkpolicy/verify-d
 from __future__ import annotations
 
 import contextlib
+import json
 import secrets
 import shlex
 import subprocess
@@ -46,8 +47,9 @@ def probe_pod(ctx: Ctx, namespace: str | None = None) -> Iterator[tuple[str, str
     pod = f"negative-probe-{suffix}"
     try:
         if own_ns:
-            k.run("create", "namespace", ns)
-            k.run("label", "namespace", ns, "negative-test=probe")
+            # created with its label in one call: a run killed in between leaves nothing the sweep misses
+            manifest = {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": ns, "labels": {"negative-test": "probe"}}}
+            k.run("create", "-f", "-", stdin=json.dumps(manifest))
         k.run(
             "-n", ns, "run", pod, "--image", PROBE_IMAGE, "--restart=Never", "--labels", "negative-test=probe",
             "--command", "--", "sleep", "900",
