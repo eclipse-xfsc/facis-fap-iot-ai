@@ -15,8 +15,7 @@ cluster needs them in addition to whatever the per-service charts deploy.
 infrastructure/
 ├── README.md                          (this file)
 ├── ingress/
-│   ├── facis-ingress.yaml             nginx Ingress: /orce, /ai, /dsp, /api/v1
-│   └── facis-ingress-iam-admin-block.yaml  blocks /iam/admin/* on the public ingress (403)
+│   └── facis-ingress.yaml             nginx Ingress: /orce, /ai, /dsp, /api/v1
 ├── monitoring/
 │   ├── values-kube-prometheus.yaml    kube-prometheus-stack values
 │   └── alerts/
