@@ -47,6 +47,10 @@ const origin = (k, v) => {
 };
 
 const attemptTtl = integer('GUARD_ATTEMPT_TTL_SECONDS', 300, 30, 900);
+// Remembered login: 0 (default) asks the wallet at every login. Otherwise how
+// long a presented login also logs the browser in to the other applications
+// (single sign-on), checked again at each of them (status list, login policy).
+const rememberFor = integer('GUARD_REMEMBER_FOR_SECONDS', 0, 0, 43200);
 
 const PROFILES = {
     // Verifier 1.3.x: the client id comes from the tenant's verifier profile.
@@ -123,6 +127,7 @@ const cfg = {
     statusListBitOrder,
     webWallets,
     attemptTtl,
+    rememberFor,
     lockout: {
         maxFailures: integer('GUARD_LOCKOUT_MAX_FAILURES', 5, 1, 100),
         windowSeconds: integer('GUARD_LOCKOUT_WINDOW_SECONDS', 900, 60, 86400),

@@ -7,6 +7,9 @@ existingSecrets:
   hydra: guard-hydra-local
   postgres: guard-postgres-local
   loginProvider: guard-login-local
+  # one key per confidential client: facis-keycloak-broker (keycloak mode),
+  # facis-nifi (TC-SSO-001)
+  clients: guard-clients-local
 clients:
   - clientId: facis-ai-insight-ui
     name: AI Insight (local)
@@ -22,11 +25,10 @@ clients:
     audience: [facis-ai-insight]
   - clientId: facis-nifi
     name: NiFi (local)
-    # server-side application: confidential client, secret from the local
-    # values only (never in production values); NiFi sends it as
-    # client_secret_basic
+    # server-side application: confidential client; its secret is the key
+    # facis-nifi of existingSecrets.clients (guard-clients-local, created by
+    # up.sh), sent as client_secret_basic
     confidential: true
-    secret: local-nifi-secret
     redirectUris: [https://localhost:8443/nifi-api/access/oidc/callback, https://127.0.0.1:8443/nifi-api/access/oidc/callback]
     postLogoutRedirectUris: [https://localhost:8443/nifi/, https://127.0.0.1:8443/nifi/]
     audience: [facis-nifi]

@@ -44,6 +44,17 @@ if ! k get secret guard-postgres-local >/dev/null 2>&1; then
     echo "   secrets created"
 fi
 
+# The secrets of the confidential clients: Keycloak when it brokers the
+# wallet login (values-keycloak.yaml, keycloak-up.sh) and NiFi (TC-SSO-001).
+if ! k get secret guard-clients-local >/dev/null 2>&1; then
+    openssl rand -hex 32 | tr -d '\n' > "${work}/broker"
+    # fixed local-test value: NiFi's OIDC patch (services/simulation/k8s/nifi)
+    # hardcodes it as nifi.security.user.oidc.client.secret
+    printf 'local-nifi-secret' > "${work}/nifi"
+    k create secret generic guard-clients-local --from-file=facis-keycloak-broker="${work}/broker" --from-file=facis-nifi="${work}/nifi"
+    echo "   client secrets created"
+fi
+
 echo "== policy bundle: infrastructure/opa/bundle + deployment data ${POLICY_DATA:-${here}/policy-data}"
 opa build "${repo}/infrastructure/opa/bundle" "${POLICY_DATA:-${here}/policy-data}" -o "${work}/bundle.tar.gz"
 k create configmap guard-policy-bundle-local --from-file=bundle.tar.gz="${work}/bundle.tar.gz" --dry-run=client -o yaml | k apply -f -
