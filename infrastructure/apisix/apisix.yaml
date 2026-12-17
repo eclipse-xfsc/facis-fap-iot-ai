@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Apache APISIX — REST data-access interface of the lakehouse (SRS §6.3.4
 # "Interface for REST protocol: API-Gateway (Apache Apisix)"; CR Flow D /
 # FR-IAM-009 "APISIX routes"). Standalone (declarative) mode: no etcd, routes

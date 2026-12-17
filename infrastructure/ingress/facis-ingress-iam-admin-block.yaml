@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Blocks the iam.admin endpoints (POST /iam/admin/role-offers, DELETE
 # /iam/admin/credentials) from the public ingress. The /iam/admin Prefix rule
 # here is longer than the /iam Prefix rule of facis-ingress.yaml, so nginx

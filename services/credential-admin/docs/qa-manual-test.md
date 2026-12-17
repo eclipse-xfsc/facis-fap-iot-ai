@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Manual test: organisation credential administration
 
 A person runs these steps on their machine and checks each expected result.

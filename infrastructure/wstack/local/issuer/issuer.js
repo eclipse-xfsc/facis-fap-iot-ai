@@ -183,7 +183,6 @@ async function offer(id, claims) {
     return { id: entry.offerId, offer: link, qr: await qrcode.toString(link, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 }) };
 }
 async function issue(req) {
-<<<<<<< HEAD
     // taken out before signing: one redemption per offer, and a failure is final
     const p = offers.take(req.Code);
     if (!p) throw new Error('no offer with this code (used, expired, or the issuer restarted)');
@@ -209,18 +208,6 @@ async function issue(req) {
         offers.failed(p, 'the signer reply was cut off: ' + e.message);
         throw e;
     }
-=======
-    const p = pending.get(req.Code);
-    if (!p) throw new Error('no offer with this code (the issuer restarted?)');
-    const r = await fetch(SIGNER, { method: 'POST', signal: AbortSignal.timeout(20000),
-        headers: { 'content-type': 'application/json', 'x-origin': ORIGIN + '/api/status', 'x-tenantid': req.tenant_id, 'x-groupid': req.group_id || GROUP },
-        body: JSON.stringify({
-            '@context': ['https://www.w3.org/2018/credentials/v1', 'https://w3id.org/security/suites/jws-2020/v1'],
-            type: ['VerifiableCredential', TYPES[p.id].vct], issuer: 'did:web:' + new URL(ORIGIN).hostname, issuanceDate: new Date().toISOString(),
-            format: 'dc+sd-jwt', credentialSubject: buildCredentialSubject(p.id, p.claims), holder: req.Holder || undefined,
-            namespace: req.Namespace, group: req.Group, key: req.SignerKey, status: true, statuslisttype: 'application/statuslist+jwt', nonce: req.Code }) });
-    const text = await r.text();
->>>>>>> 2a3cb1b (qa: address second review of PR 46)
     if (!r.ok) {
         offers.failed(p, 'the signer answered HTTP ' + r.status);
         throw new Error('signer: HTTP ' + r.status + ' ' + text.slice(0, 200));
@@ -421,18 +408,6 @@ const server = http.createServer((req, res) => {
     });
 });
 
-<<<<<<< HEAD
-=======
-// NFR-ICAM-04: a role credential carries no personal data beyond name, email,
-// organisation DID and roles (purposes are not personal data). Drop anything
-// else the caller sends, so a stray claim can never reach an issued VC.
-const ROLE_SUBJECT_CLAIMS = ['name', 'email', 'org_did', 'roles', 'purposes'];
-const filterRoleClaims = (claims) => Object.fromEntries(Object.entries(claims || {}).filter(([k]) => ROLE_SUBJECT_CLAIMS.includes(k)));
-// the credentialSubject issue() sends to the signer: filtered for role
-// credentials, copied (never the stored object) for the other types
-const buildCredentialSubject = (typeId, claims) => Object.assign({}, TYPES[typeId].vct === 'FapIotAiRoleCredential' ? filterRoleClaims(claims) : claims, { vct: vctOf(typeId) });
-
->>>>>>> b76154f (qa: address Balessan's review of PR 46)
 if (require.main === module) {
     server.listen(PORT, () => console.log('local issuer on :' + PORT + ', ' + Object.keys(TYPES).length + ' types for ' + ORIGIN + (API_TOKEN ? ', offers by API token only' : '')));
     connect();
