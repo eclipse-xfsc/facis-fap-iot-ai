@@ -1,8 +1,9 @@
 {{- if .Values.networkPolicy.enabled }}
 {{- $full := include "facis-guard.fullname" . }}
 {{- $sel := include "facis-guard.selectorLabels" . }}
-# Hydra: public port from the ingress controller (and the guard's own pods);
-# admin port from the login provider and the client registration Job only.
+# Hydra: public port from the ingress controller, the guard's own pods and
+# networkPolicy.publicFrom; admin port from the login provider and the client
+# registration Job only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -22,6 +23,9 @@ spec:
         - podSelector:
             matchLabels:
               {{- $sel | nindent 14 }}
+        {{- with .Values.networkPolicy.publicFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       ports: [{ port: 4444 }]
     - from:
         - podSelector:
