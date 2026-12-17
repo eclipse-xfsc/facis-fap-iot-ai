@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Stackable NiFi cluster: OIDC login through the FACIS guard (TC-SSO-001)
 #
 # NiFi 2.x has no login identity provider named "oidc": OIDC is configured

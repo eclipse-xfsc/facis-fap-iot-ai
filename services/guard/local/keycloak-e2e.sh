@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # End-to-end check of Keycloak as token issuer (docs/keycloak-broker.md), on the
 # local setup of up.sh (with values-keycloak.yaml) and keycloak-up.sh, the stub
 # verifier playing the wallet (level 1). Real logins: the AI Insight UI's client

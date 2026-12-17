@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Stackable Superset cluster: OIDC login through the FACIS guard (TC-SSO-001)
 #
 # The dashboard (Superset, https://fap-iotai-superset.facis.cloud, see

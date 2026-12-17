@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Extra values for the local test of Keycloak as token issuer
 # (docs/keycloak-broker.md): the local clients plus Keycloak's broker client.
 # Used with up.sh:
