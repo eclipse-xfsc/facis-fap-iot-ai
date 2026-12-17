@@ -44,11 +44,14 @@ if ! k get secret guard-postgres-local >/dev/null 2>&1; then
     echo "   secrets created"
 fi
 
-# The secret of the confidential client Keycloak uses when it brokers the
-# wallet login (values-keycloak.yaml, keycloak-up.sh). Unused otherwise.
+# The secrets of the confidential clients: Keycloak when it brokers the
+# wallet login (values-keycloak.yaml, keycloak-up.sh) and NiFi (TC-SSO-001).
 if ! k get secret guard-clients-local >/dev/null 2>&1; then
     openssl rand -hex 32 | tr -d '\n' > "${work}/broker"
-    k create secret generic guard-clients-local --from-file=facis-keycloak-broker="${work}/broker"
+    # fixed local-test value: NiFi's OIDC patch (services/simulation/k8s/nifi)
+    # hardcodes it as nifi.security.user.oidc.client.secret
+    printf 'local-nifi-secret' > "${work}/nifi"
+    k create secret generic guard-clients-local --from-file=facis-keycloak-broker="${work}/broker" --from-file=facis-nifi="${work}/nifi"
     echo "   client secrets created"
 fi
 

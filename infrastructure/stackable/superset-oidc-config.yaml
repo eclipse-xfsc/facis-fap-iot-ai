@@ -1,0 +1,95 @@
+# Stackable Superset cluster: OIDC login through the FACIS guard (TC-SSO-001)
+#
+# The dashboard (Superset, https://fap-iotai-superset.facis.cloud, see
+# superset-ingress.yaml) authenticates against the guard's authorization server
+# (services/guard): the browser is sent to the guard's login page, the user
+# presents a FapIotAiRoleCredential from a wallet (OID4VP, verified by the
+# W-Stack), and the guard issues the tokens Superset accepts.
+#
+# Stackable's built-in "keycloak" provider does not work against Hydra (callback
+# is /oauth-authorized/keycloak, scope openid email, no PKCE, userinfo path is
+# /protocol/openid-connect/userinfo which Hydra 404s), so the Superset login uses
+# Flask-AppBuilder directly, appended as code through the role-level
+# configOverrides key FILE_FOOTER (renamed from EXPERIMENTAL_FILE_FOOTER in
+# superset-operator 26.7): a custom OAUTH_PROVIDERS entry with
+# server_metadata_url, S256 PKCE and scope "openid email", plus a security
+# manager reading `sub`/`roles` from the verified ID token claims.
+#
+# The SupersetCluster also needs ENABLE_PROXY_FIX = True (TLS ends at the
+# ingress): without it FAB builds http://.../oauth-authorized/facis-guard and
+# the guard refuses the redirect.
+#
+# The OAuth2 client `facis-superset` must be registered on the guard
+# (services/guard/helm/facis-guard/values.yaml): confidential
+# (client_secret_basic), redirect URI
+# https://fap-iotai-superset.facis.cloud/oauth-authorized/facis-guard
+# (FAB builds the callback from the provider name), scope "openid email".
+# Allowed roles in the login policy deployment data:
+# administrator/data_scientist/data_analyst.
+#
+# Apply:
+#   kubectl apply -f infrastructure/stackable/guard-oidc-authenticationclass.yaml
+#   kubectl patch supersetcluster superset -n stackable --type merge -p "$(cat infrastructure/stackable/superset-oidc-config.yaml)"
+---
+# Merge patch for the Stackable SupersetCluster (fields valid in the 26.11 CRD):
+spec:
+  clusterConfig:
+    authentication:
+      # superset-operator 26.11 only supports its Keycloak provider and requires
+      # principalClaim: preferred_username; the footer replaces the provider, so
+      # the claim only satisfies the operator
+      - authenticationClass: facis-guard-oidc-superset
+        # roles are re-synced at every login (syncRolesAt: Login), and the
+        # registration role is Public so the AUTH_ROLES_MAPPING alone decides
+        userRegistrationRole: Public
+        syncRolesAt: Login
+        oidc:
+          clientCredentialsSecret: guard-oidc-client-credentials-superset
+  nodes:
+    configOverrides:
+      superset_config.py:
+        FILE_FOOTER: |
+          import hashlib
+          from superset.security import SupersetSecurityManager
+
+          # client id and secret as the operator wrote them, from the
+          # oidc.clientCredentialsSecret above (passed as environment variables)
+          _guard_client = OAUTH_PROVIDERS[0]["remote_app"]
+          OAUTH_PROVIDERS = [{
+              "name": "facis-guard",
+              "icon": "fa-sign-in",
+              "token_key": "access_token",
+              "remote_app": {
+                  "client_id": _guard_client["client_id"],
+                  "client_secret": _guard_client["client_secret"],
+                  "client_kwargs": {"scope": "openid email", "code_challenge_method": "S256"},
+                  "server_metadata_url": "https://<guard-public-host>/.well-known/openid-configuration",
+              },
+          }]
+
+          # intended mapping: only administrator gets Superset Admin;
+          # data roles get Alpha (all datasources, no admin), operator Gamma
+          AUTH_ROLES_MAPPING = {
+              "administrator": ["Admin"],
+              "data_scientist": ["Alpha"],
+              "data_analyst": ["Alpha"],
+              "operator": ["Gamma"],
+          }
+
+          class FacisGuardSecurityManager(SupersetSecurityManager):
+              def oauth_user_info(self, provider, resp=None):
+                  # ID token claims, checked by authlib against the guard's JWKS
+                  claims = (resp or {}).get("userinfo") or {}
+                  sub = claims.get("sub")
+                  if provider != "facis-guard" or not sub:
+                      return {}
+                  return {
+                      # a did:jwk is longer than ab_user.username allows
+                      "username": "wallet-" + hashlib.sha256(sub.encode()).hexdigest()[:40],
+                      "first_name": "Wallet user",
+                      "last_name": "",
+                      "email": claims.get("email", ""),
+                      "role_keys": claims.get("roles", []),
+                  }
+
+          CUSTOM_SECURITY_MANAGER = FacisGuardSecurityManager

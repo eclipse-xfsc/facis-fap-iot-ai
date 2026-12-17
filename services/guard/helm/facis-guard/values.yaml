@@ -99,7 +99,9 @@ hydra:
 #    updated) by a post-install/upgrade Job, and the only clients the login
 #    provider accepts. Public clients by default: authorization code with PKCE.
 #    `confidential: true` makes a client that authenticates with a secret (a
-#    server-side application, or Keycloak brokering the wallet login).
+#    server-side application such as NiFi or Superset, or Keycloak brokering the
+#    wallet login); its secret is the key of the same name in
+#    existingSecrets.clients, never a values entry.
 clients: []
 #  - clientId: facis-ai-insight-ui
 #    name: AI Insight
@@ -118,6 +120,29 @@ clients: []
 #    confidential: true
 #    tokenEndpointAuthMethod: client_secret_basic   # or client_secret_post
 #    redirectUris: [https://keycloak.example.org/realms/facis-wallet/broker/facis-guard/endpoint]
+#  - clientId: facis-superset
+#    name: Dashboard (Superset)
+#    # Flask-AppBuilder OIDC callback: /oauth-authorized/<provider name>
+#    # (infrastructure/stackable/superset-oidc-config.yaml)
+#    redirectUris: [https://fap-iotai-superset.facis.cloud/oauth-authorized/facis-guard]
+#    postLogoutRedirectUris: [https://fap-iotai-superset.facis.cloud/login/]
+#    audience: [facis-superset]
+#    # Stackable/FAB requests openid + email
+#    scope: "openid email"
+#    # server-side application: confidential client, its secret is the key
+#    # facis-superset of existingSecrets.clients (client_secret_basic)
+#    confidential: true
+#  - clientId: facis-nifi
+#    name: NiFi
+#    # NiFi OIDC callback (see services/simulation/k8s/nifi/nifi-oidc-patch.yaml)
+#    redirectUris: [https://<nifi-host>:8443/nifi-api/access/oidc/callback]
+#    postLogoutRedirectUris: [https://<nifi-host>:8443/nifi/]
+#    audience: [facis-nifi]
+#    # NiFi hardcodes the scopes openid + email in its OIDC client registration
+#    scope: "openid email"
+#    # server-side application: confidential client, its secret is the key
+#    # facis-nifi of existingSecrets.clients
+#    confidential: true
 
 clientRegistration:
   # Image with curl and jq (the DSP connector chart uses the same one).

@@ -30,6 +30,19 @@
         "data_scientist",
         "data_analyst"
       ]
+    },
+    "facis-nifi": {
+      "allowed_roles": [
+        "administrator",
+        "operator"
+      ]
+    },
+    "facis-superset": {
+      "allowed_roles": [
+        "administrator",
+        "data_scientist",
+        "data_analyst"
+      ]
     }
   }
 }
