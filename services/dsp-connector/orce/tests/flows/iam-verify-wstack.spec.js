@@ -323,3 +323,13 @@ test('input a check cannot handle is refused, never left without an answer', asy
     r = await step('dsp-iam-check-status-list', { _iamVp: vp, _iamDids: { issuer: null, holder: null }, _iamStatusJwt: F.statusListToken() });
     assert.deepEqual([r.port, code(r.msg), r.msg.iamRejected], [1, 'status_unavailable', true]);
 });
+
+test('crypto provider unavailable: refused as 503 unavailable, not as a bad signature', { todo: 'NEG-DSP-019: a crypto provider outage answers 401 invalid_signature, which blames the caller' }, async () => {
+    for (const [cpStatus, cpAnswer] of [['ECONNREFUSED', 'RequestError: connect ECONNREFUSED'], [502, 'bad gateway'], [503, 'unavailable'], [504, 'gateway timeout']]) {
+        const r = await chain(F.presentation(), { cpStatus, cpAnswer });
+        assert.equal(r.port, 1, cpStatus + ': refused');
+        assert.equal(r.msg.iamRejected, true, String(cpStatus));
+        assert.notEqual(code(r.msg), 'invalid_signature', cpStatus + ': blamed on the caller');
+        assert.equal(r.msg.statusCode, 503, String(cpStatus));
+    }
+});

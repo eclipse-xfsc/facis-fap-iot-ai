@@ -30,6 +30,17 @@ Python `pytest-bdd` harness where no Python exists:
 | **dsp-connector** | **ORCE-only** | **`node:test` flow specs** (220 assertions: catalogue, negotiation FSM, transfer FSM, typed-error binding, HMAC + per-agreement rate limit, IAM verify) **+ DSP TCK harness** (`tck/`) **+ e2e** (`tests/e2e`) | yes |
 | **ai-insight-ui** | **JS/Vue-only** | **`node:test` flow guards** (`orce/tests/flows/ui-flows.spec.js`: SPA fallback, admin Keycloak gate, id-uniqueness) **+ Playwright e2e** (`ui/app/test/e2e`) | flow guards: yes |
 
+## Negative tests across services
+
+The refusals at the identity and access boundaries (wallet login, OAuth, the DSP
+connector's presentation gate, exposure, network policies) are catalogued once in
+[`ops/negative/cases.yaml`](../ops/negative/cases.yaml), each case with its unit,
+wiring and live tests. The unit tests are the flow specs above; the wiring tier
+runs the real ORCE image with stub dependencies; the live tier runs against a
+deployed target. A known gap is a `todo` test that must keep failing: the
+`Negative test suite` workflow fails when one passes. See
+[`ops/negative/README.md`](../ops/negative/README.md).
+
 ## Why dsp-connector and ai-insight-ui use `node:test` instead of `pytest-bdd`
 
 Standing up a Python `pytest-bdd` harness (pyproject, dependency tree, a Python

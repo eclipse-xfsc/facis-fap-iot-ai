@@ -1,0 +1,4 @@
+# real targets carry host names: only the example is committed
+targets/*.env
+# what a live run keeps between runs (the runner's own lockout key)
+.state/

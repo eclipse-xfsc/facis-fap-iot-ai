@@ -71,3 +71,14 @@ test('iam.issue flow exposes dsp-iam-issue-in linked back from the consumer, and
     assert.equal(linkOut.type, 'link out');
     assert.equal(linkOut.mode, 'return');
 });
+
+test('admin gate: refused — ingest without the admin token when the identity check is off', { todo: 'NEG-DSP-023: with DSP_IAM_ENFORCE=off, POST /dsp/ingest no longer checks the admin token' }, async () => {
+    for (const authorization of [undefined, 'Bearer wrong-token']) {
+        const r = (await runNode(FLOW, 'dsp-consumer-admin', {
+            msg: { req: { headers: authorization ? { authorization } : {} }, payload: {} },
+            env: { DSP_ADMIN_TOKEN: 'admin-token', DSP_IAM_ENFORCE: 'off' } })).result;
+        assert.equal(r[1], null, String(authorization) + ': went on');
+        assert.equal(r[0].statusCode, 401);
+        assert.equal(r[0].payload['dspace:code'], 'unauthorized');
+    }
+});

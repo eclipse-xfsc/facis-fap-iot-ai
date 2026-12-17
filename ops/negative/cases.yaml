@@ -1,0 +1,1196 @@
+# SPDX-License-Identifier: Apache-2.0
+# Negative test catalogue: every invalid request the identity and access
+# integration must refuse (fail closed), and where it is tested.
+#
+#   id            NEG-<AREA>-<nnn>
+#   boundary      TB1 internet -> federation services, TB2 internet -> FAP,
+#                 TB3 FAP -> federation internal APIs
+#   class         expired, not_yet_valid, revoked, foreign_issuer, replay,
+#                 wrong_audience, holder_mismatch, unmet_policy, malformed,
+#                 missing_auth, dependency_down, lockout, exposure, network,
+#                 configuration
+#   requirements  the change request's requirement and test case ids
+#   expect        the controls allowed to refuse it, with the words their reason
+#                 must contain (see negsuite/verdict.py); the verifier's reason is
+#                 read from its log, as it answers the wallet without one
+#   unit          tests with stubbed dependencies: [{file, test}] or planned
+#   wiring        the real ORCE image with stub dependencies: <service>.<label> or
+#                 planned; the test is the one named '<id>: ...' in
+#                 ops/negative/wiring/<service>.spec.js (the label only names it)
+#   live          the live runner's step (<area>.<step>) or planned
+#   gap           the system does not refuse it today: reason and owner; its
+#                 tests are marked and expected to fail until the fix
+#
+# check_catalogue.py checks this file in CI; run.py plays the live steps.
+
+version: 1
+cases:
+
+  # --- guard: wallet login (TB2) -------------------------------------------------
+
+  - id: NEG-GUARD-001
+    title: Key-binding JWT with another nonce
+    boundary: TB2
+    component: guard
+    class: replay
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [verifier:nonce not valid, guard:nonce]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "SD-JWT VC: refused — wrong nonce in the key binding"
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: refused — wrong nonce"
+    live: guard.nonce
+
+  - id: NEG-GUARD-002
+    title: Key-binding JWT for another audience
+    boundary: TB2
+    component: guard
+    class: wrong_audience
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [verifier:audience not valid, guard:audience]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "SD-JWT VC: refused — wrong audience in the key binding"
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: refused — wrong audience"
+    live: guard.audience
+
+  - id: NEG-GUARD-003
+    title: Key-binding JWT signed by another key than the credential binds
+    boundary: TB2
+    component: guard
+    class: holder_mismatch
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:holder key]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "SD-JWT VC: refused — key binding signed by another key"
+    live: guard.holder
+
+  - id: NEG-GUARD-004
+    title: SD-JWT presentation without a key-binding JWT
+    boundary: TB2
+    component: guard
+    class: holder_mismatch
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [verifier:key binding missing, guard:no key binding]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "SD-JWT VC: no key-binding JWT is refused"
+    live: guard.no_kb
+
+  - id: NEG-GUARD-005
+    title: Key-binding JWT over other disclosures (sd_hash)
+    boundary: TB2
+    component: guard
+    class: holder_mismatch
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:cover the presented disclosures]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "SD-JWT VC: refused — key binding over other disclosures"
+    live: guard.sd_hash
+
+  - id: NEG-GUARD-006
+    title: A disclosure the issuer did not commit to (role administrator added)
+    boundary: TB2
+    component: guard
+    class: malformed
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:not committed]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "SD-JWT VC: refused — a disclosure the issuer did not commit to"
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: a disclosure neither replaces a claim the issuer signed nor sets a prototype"
+    live: guard.extra_disclosure
+
+  - id: NEG-GUARD-007
+    title: Role disclosures left out
+    boundary: TB2
+    component: guard
+    class: unmet_policy
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:no role credential, guard:login policy, verifier:does not satisfy dcql query]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: refused — no role credential"
+      - file: infrastructure/opa/bundle/login/login_test.rego
+        test: test_fixture_login_deny_no_roles
+    live: guard.drop_roles
+
+  - id: NEG-GUARD-008
+    title: Key-binding JWT issued an hour ago
+    boundary: TB2
+    component: guard
+    class: replay
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [verifier, guard]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "SD-JWT VC: refused — key binding issued an hour ago"
+    gap:
+      reason: "neither the guard nor the verifier checks the key binding's iat: a key binding issued an hour ago or an hour ahead logs in (found live on the test host)"
+      owner: guard
+    live: guard.stale_iat
+
+  - id: NEG-GUARD-009
+    title: Key-binding JWT issued in an hour
+    boundary: TB2
+    component: guard
+    class: malformed
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [verifier, guard]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "SD-JWT VC: refused — key binding issued in an hour"
+    gap:
+      reason: "neither the guard nor the verifier checks the key binding's iat: a key binding issued an hour ago or an hour ahead logs in (found live on the test host)"
+      owner: guard
+    live: guard.future_iat
+
+  - id: NEG-GUARD-010
+    title: Key-binding JWT with alg none
+    boundary: TB2
+    component: guard
+    class: holder_mismatch
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:key binding algorithm]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "SD-JWT VC: refused — key binding with alg none"
+    live: guard.kb_alg_none
+
+  - id: NEG-GUARD-011
+    title: Key-binding JWT signed with a shared secret (HS256)
+    boundary: TB2
+    component: guard
+    class: holder_mismatch
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:key binding algorithm]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "SD-JWT VC: refused — key binding signed with a shared secret (HS256)"
+    live: guard.kb_hs256
+
+  - id: NEG-GUARD-012
+    title: Issuer signature changed
+    boundary: TB2
+    component: guard
+    class: foreign_issuer
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [verifier:invalid jwt signature, guard:not verified]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: refused — record not verified"
+    live: guard.issuer_signature
+
+  - id: NEG-GUARD-013
+    title: Presentation under another DCQL query id
+    boundary: TB2
+    component: guard
+    class: malformed
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [verifier:unknown credential query id, guard:outside this request]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: refused — query outside the request"
+    live: guard.query_id
+
+  - id: NEG-GUARD-014
+    title: Response posted with another state
+    boundary: TB2
+    component: guard
+    class: replay
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [verifier:state does not match, guard:another request]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: refused — record of another request"
+    live: guard.state
+
+  - id: NEG-GUARD-015
+    title: The previous login's vp_token sent to a new login
+    boundary: TB2
+    component: guard
+    class: replay
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [verifier:nonce not valid, guard:nonce]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: refused — wrong nonce"
+    live: guard.replay_vp_token
+
+  - id: NEG-GUARD-016
+    title: Role not allowed for the application
+    boundary: TB2
+    component: guard
+    class: unmet_policy
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:login policy]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "policy: deny refuses; allow accepts the login"
+      - file: infrastructure/opa/bundle/login/login_test.rego
+        test: test_fixture_login_deny_role_not_allowed_for_application
+    live: guard.role_not_allowed
+
+  - id: NEG-GUARD-017
+    title: Expired credential signed by the trusted issuer
+    boundary: TB2
+    component: guard
+    class: expired
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [verifier:jwt is expired, guard:expired]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "SD-JWT VC: refused — expired credential"
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: refused — expired credential"
+    live: guard.expired
+
+  - id: NEG-GUARD-018
+    title: Credential not yet valid (nbf in an hour), signed by the trusted issuer
+    boundary: TB2
+    component: guard
+    class: not_yet_valid
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [verifier:jwt is not yet valid, guard:not yet valid]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "SD-JWT VC: refused — credential not yet valid"
+    live: guard.not_yet_valid
+
+  - id: NEG-GUARD-019
+    title: Credential of a foreign issuer (did:jwk, own key)
+    boundary: TB2
+    component: guard
+    class: foreign_issuer
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:not a did:web, guard:origin not allowed, guard:login policy]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status list: the signer is looked up at the issuer, on an allowed origin only"
+      - file: infrastructure/opa/bundle/login/login_test.rego
+        test: test_fixture_login_deny_untrusted_issuer
+    live: guard.foreign_issuer
+
+  - id: NEG-GUARD-020
+    title: Trusted issuer vouching for an organisation it is not trusted for
+    boundary: TB2
+    component: guard
+    class: foreign_issuer
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:login policy]
+    unit:
+      - file: infrastructure/opa/bundle/login/login_test.rego
+        test: test_fixture_login_deny_issuer_for_another_organisation
+    live: guard.other_organisation
+
+  - id: NEG-GUARD-021
+    title: Status list on another origin than the allowed ones
+    boundary: TB2
+    component: guard
+    class: foreign_issuer
+    requirements: [FR-IAM-005, FR-IAM-006, TC-IAM-005]
+    expect: [guard:status list origin not allowed]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: refused — status list on another origin"
+    note: "live, the trusted issuer's real status list on another origin (STATUS_FOREIGN_URI), which the verifier fetches and finds valid, so only the guard's origin check can refuse it; a host that does not resolve would be refused by the verifier's fetch first"
+    live: guard.status_other_origin
+
+  - id: NEG-GUARD-022
+    title: Credential without a status entry
+    boundary: TB2
+    component: guard
+    class: revoked
+    requirements: [FR-IAM-005, FR-IAM-006, TC-IAM-005]
+    expect: [guard:status entry]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: refused — no status entry"
+    live: guard.no_status
+
+  - id: NEG-GUARD-023
+    title: Revoked credential, refused within five minutes of the revocation
+    boundary: TB2
+    component: guard
+    class: revoked
+    requirements: [FR-IAM-005, TC-IAM-005]
+    expect: [guard:revoked]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status list: bit set (revoked) is refused, bit clear asks the login policy"
+    live: guard.revoked
+
+  - id: NEG-GUARD-024
+    title: Status list signed by another key than the credential issuer's
+    boundary: TB2
+    component: guard
+    class: foreign_issuer
+    requirements: [FR-IAM-005, TC-IAM-005]
+    expect: [guard:not signed by the credential issuer]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status list: only a list signed by the credential issuer counts"
+    note: Live needs a list served from an allowed origin under another key, which the test host cannot serve.
+
+  - id: NEG-GUARD-025
+    title: Five counted refusals lock the address and the holder out
+    boundary: TB2
+    component: guard
+    class: lockout
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:lockout]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "lockout: five counted refusals lock the address and the holder; the next start is paused"
+    live: guard.lockout
+
+  - id: NEG-GUARD-026
+    title: A forged X-Forwarded-For does not escape the lockout
+    boundary: TB2
+    component: guard
+    class: lockout
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:lockout]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "login start: client address is the right-most forwarded entry (one trusted proxy)"
+    live: guard.lockout_forwarded_for
+
+  - id: NEG-GUARD-027
+    title: Malformed login challenge
+    boundary: TB2
+    component: guard
+    class: malformed
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:malformed challenge]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "login start: malformed challenge is refused with a page, not forwarded"
+    live: guard.malformed_challenge
+
+  - id: NEG-GUARD-028
+    title: The login challenge of a finished login used again
+    boundary: TB2
+    component: guard
+    class: replay
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:used challenge, hydra]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "an expired, unknown or used challenge says so"
+    live: guard.challenge_reuse
+    note: "The authorization server (Hydra 26) still answers a used login challenge as valid, so the guard opens a login page for it. The guard's own used-challenge check does not fire there. On 14 Dec the login was refused at the end (request_forbidden), but by the CSRF check: the replay ran in a new browser session. The case now replays in the session of the finished login and reports a CSRF refusal as an error, so only a refusal of the used challenge counts; that result is not known yet."
+
+  - id: NEG-GUARD-029
+    title: The authorization server's redirect after an accepted login followed again
+    boundary: TB2
+    component: guard
+    class: replay
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra]
+    live: guard.login_verifier_reuse
+
+  - id: NEG-GUARD-030
+    title: Status of an unknown or malformed attempt id
+    boundary: TB2
+    component: guard
+    class: malformed
+    requirements: [FR-IAM-006]
+    expect: [guard:unknown attempt]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: unknown or malformed attempt ids"
+    live: guard.unknown_attempt
+
+  - id: NEG-GUARD-031
+    title: A client that is not first-party gets no login and no consent
+    boundary: TB2
+    component: guard
+    class: unmet_policy
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [guard:client not allowed]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "login request: a client that is not first-party is refused"
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "consent: another client, or no verified claims, is rejected"
+    live: guard.third_party_client
+    note: The live step registers a client that is not first-party at the authorization server for the case, and removes it.
+
+  - id: NEG-GUARD-032
+    title: Missing or invalid configuration refuses every login
+    boundary: TB2
+    component: guard
+    class: configuration
+    requirements: [FR-IAM-006]
+    expect: [guard:misconfigured]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "config: missing and invalid values fail closed, and every node refuses"
+    wiring: guard.config_missing_or_invalid
+
+  - id: NEG-GUARD-033
+    title: Verifier unavailable when the attempt is created
+    boundary: TB2
+    component: guard
+    class: dependency_down
+    requirements: [FR-IAM-006]
+    expect: [guard:error page]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "verifier: an unusable create reply or request object gives an error page"
+    wiring: guard.verifier_create_down
+    live: guard.verifier_down_create
+
+  - id: NEG-GUARD-034
+    title: Verifier record unreachable while the wallet presents
+    boundary: TB2
+    component: guard
+    class: dependency_down
+    requirements: [FR-IAM-006]
+    expect: [guard:error, guard:refused]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: an unreachable verifier record answers an error, not pending"
+    wiring: guard.verifier_record_down
+    live: guard.verifier_down_record
+    gap:
+      reason: an unreachable verifier record is answered as pending, so the attempt stays pending until it expires
+      owner: guard
+
+  - id: NEG-GUARD-035
+    title: Status list service unavailable
+    boundary: TB2
+    component: guard
+    class: dependency_down
+    requirements: [FR-IAM-005, TC-IAM-005]
+    expect: [guard:status list unavailable]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status list: unavailable or unreadable is refused without counting as a failure"
+    wiring: guard.status_list_down
+    live: guard.status_list_down
+
+  - id: NEG-GUARD-036
+    title: Policy engine unavailable
+    boundary: TB2
+    component: guard
+    class: dependency_down
+    requirements: [FR-IAM-006, FR-IAM-009]
+    expect: [guard:policy engine unavailable]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "policy engine unavailable: refused, not counted as a failure"
+    wiring: guard.policy_engine_down
+    live: guard.policy_engine_down
+
+  - id: NEG-GUARD-037
+    title: A dependency that never answers (no per-call timeout)
+    boundary: TB2
+    component: guard
+    class: dependency_down
+    requirements: [FR-IAM-006]
+    expect: [guard:error]
+    wiring: guard.dependency_hangs
+    gap:
+      reason: "the HTTP request nodes have no timeout of their own: a dependency that never answers holds the login for 120 s (Node-RED's default httpRequestTimeout) before it is refused"
+      owner: guard
+
+  - id: NEG-GUARD-038
+    title: Purpose not allowed for the application
+    boundary: TB2
+    component: guard
+    class: unmet_policy
+    requirements: [FR-IAM-006, FR-IAM-009]
+    expect: [guard:login policy]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "policy: the login policy input carries the purposes of the credential"
+    live: guard.purpose
+    gap:
+      reason: the login policy input has no purpose, so a credential's purposes are never checked at login
+      owner: guard
+
+  - id: NEG-GUARD-039
+    title: A refused login is not rejected at the authorization server
+    boundary: TB2
+    component: guard
+    class: replay
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "refusal: the login request is rejected at the authorization server"
+    live: guard.refusal_rejected_at_hydra
+    gap:
+      reason: after a refusal the guard does not reject the login request at the authorization server, which keeps it open until it expires
+      owner: guard
+
+  - id: NEG-GUARD-040
+    title: Nested or repeated SD-JWT disclosures
+    boundary: TB2
+    component: guard
+    class: malformed
+    requirements: [FR-IAM-006]
+    expect: [verifier, guard:disclosures not acceptable]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: nested or repeated SD-JWT disclosures are refused at once"
+
+  - id: NEG-GUARD-041
+    title: A status entry the guard cannot read (null, several, index outside the list)
+    boundary: TB2
+    component: guard
+    class: malformed
+    requirements: [FR-IAM-005, TC-IAM-005]
+    expect: [guard:status entry]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: refused — a status entry of null"
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status: refused — several status entries"
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "status list: refused — status index outside the list"
+    gap:
+      reason: "a status entry list holding null gets no answer instead of a refusal"
+      owner: guard
+
+  - id: NEG-WSTACK-001
+    title: The W-Stack's verifier refuses a revoked credential
+    boundary: TB1
+    component: wstack-verifier
+    class: revoked
+    requirements: [FR-IAM-005, TC-IAM-005]
+    expect: [verifier]
+    live: guard.verifier_revocation
+    gap:
+      reason: "the status list service (v1.5.0) sets a revoked entry's bit most significant first, the verifier's crypto provider (v2.3.9) reads least significant first (as the token status list format says): the verifier accepts the revoked credential and refuses another one in the same byte as revoked. The guard and the connector read most significant first (GUARD_ and DSP_STATUS_LIST_BIT_ORDER msb) and refuse it. Upstream: statuslist-service #18 writes least significant first; then both settings must become lsb"
+      owner: W-Stack (upstream)
+    note: Found live on the test host on 14 Dec 2026, from the published status list read both ways.
+
+  # --- authorization server (TB2) --------------------------------------------------
+
+  - id: NEG-OAUTH-001
+    title: Authorization request without PKCE
+    boundary: TB2
+    component: authorization server
+    class: missing_auth
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra:invalid_request]
+    live: oauth.pkce_missing
+
+  - id: NEG-OAUTH-002
+    title: PKCE with the plain method
+    boundary: TB2
+    component: authorization server
+    class: malformed
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra:invalid_request]
+    live: oauth.pkce_plain
+
+  - id: NEG-OAUTH-003
+    title: Redirect URI that is not registered
+    boundary: TB2
+    component: authorization server
+    class: malformed
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra:invalid_request]
+    live: oauth.redirect_uri_mismatch
+
+  - id: NEG-OAUTH-004
+    title: Unknown client
+    boundary: TB2
+    component: authorization server
+    class: missing_auth
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra:invalid_client]
+    live: oauth.unknown_client
+
+  - id: NEG-OAUTH-005
+    title: Audience the client may not ask for
+    boundary: TB2
+    component: authorization server
+    class: wrong_audience
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra:invalid_request]
+    live: oauth.audience_not_allowed
+
+  - id: NEG-OAUTH-006
+    title: Scope the client may not ask for (offline_access)
+    boundary: TB2
+    component: authorization server
+    class: unmet_policy
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra:invalid_scope]
+    live: oauth.scope_not_allowed
+
+  - id: NEG-OAUTH-007
+    title: Implicit flow (response_type token)
+    boundary: TB2
+    component: authorization server
+    class: malformed
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra:unsupported_response_type]
+    live: oauth.implicit_flow
+
+  - id: NEG-OAUTH-008
+    title: Authorization request without state
+    boundary: TB2
+    component: authorization server
+    class: malformed
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra:invalid_state]
+    live: oauth.state_missing
+
+  - id: NEG-OAUTH-009
+    title: Authorization code redeemed with a wrong code_verifier
+    boundary: TB2
+    component: authorization server
+    class: holder_mismatch
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra:invalid_grant]
+    live: oauth.wrong_code_verifier
+
+  - id: NEG-OAUTH-010
+    title: Authorization code redeemed twice
+    boundary: TB2
+    component: authorization server
+    class: replay
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra:invalid_grant]
+    live: oauth.code_reuse
+
+  - id: NEG-OAUTH-011
+    title: Client credentials grant for the public client
+    boundary: TB2
+    component: authorization server
+    class: missing_auth
+    requirements: [FR-IAM-006, TC-SSO-001]
+    expect: [hydra:invalid_grant, hydra:unauthorized_client]
+    live: oauth.client_credentials_public_client
+
+  # --- what the public hosts publish (TB1, TB2) ----------------------------------------
+
+  - id: NEG-EXPO-001
+    title: Authorization server admin API not routed
+    boundary: TB2
+    component: authorization server
+    class: exposure
+    requirements: [FR-IAM-006]
+    expect: [gateway]
+    live: exposure.hydra_admin
+
+  - id: NEG-EXPO-002
+    title: Token introspection (admin API) not routed
+    boundary: TB2
+    component: authorization server
+    class: exposure
+    requirements: [FR-IAM-006]
+    expect: [gateway]
+    live: exposure.hydra_admin_introspect
+
+  - id: NEG-EXPO-003
+    title: Guard lockout administration not routed
+    boundary: TB2
+    component: guard
+    class: exposure
+    requirements: [FR-IAM-006]
+    expect: [gateway]
+    unit:
+      - file: services/guard/orce/tests/flows/guard-login.spec.js
+        test: "admin lockouts: disabled without a token, bearer required, list and lift"
+    live: exposure.guard_admin_lockouts
+
+  - id: NEG-EXPO-004
+    title: Signer's raw signing API not routed
+    boundary: TB1
+    component: W-Stack
+    class: exposure
+    requirements: [FR-IAM-003, NFR-ICAM-01]
+    expect: [gateway]
+    live: exposure.signer_sign
+
+  - id: NEG-EXPO-005
+    title: Signer's credential API not routed
+    boundary: TB1
+    component: W-Stack
+    class: exposure
+    requirements: [FR-IAM-003]
+    expect: [gateway]
+    live: exposure.signer_credential
+
+  - id: NEG-EXPO-006
+    title: Status list revocation route not routed
+    boundary: TB1
+    component: W-Stack
+    class: exposure
+    requirements: [FR-IAM-005, TC-IAM-005]
+    expect: [gateway]
+    live: exposure.status_revoke
+
+  - id: NEG-EXPO-007
+    title: The public status list prefix cannot be escaped with dot segments
+    boundary: TB1
+    component: W-Stack
+    class: exposure
+    requirements: [FR-IAM-005, TC-IAM-005]
+    expect: [gateway]
+    live: exposure.status_prefix_traversal
+
+  - id: NEG-EXPO-008
+    title: Verifier's internal API not routed
+    boundary: TB1
+    component: W-Stack
+    class: exposure
+    requirements: [FR-IAM-002]
+    expect: [gateway]
+    live: exposure.verifier_internal
+
+  - id: NEG-EXPO-009
+    title: Credential offer creation refused without credentials
+    boundary: TB1
+    component: W-Stack
+    class: missing_auth
+    requirements: [FR-IAM-001, FR-IAM-007]
+    expect: [gateway, wstack]
+    live: exposure.offering_create_unauthenticated
+
+  - id: NEG-EXPO-010
+    title: The test issuer's page requires the gateway's password (test host only)
+    boundary: TB1
+    component: test host
+    class: missing_auth
+    requirements: [FR-IAM-007]
+    expect: [gateway]
+    live: exposure.issuer_page_password
+
+  - id: NEG-EXPO-011
+    title: TLS 1.2 refused on every public host
+    boundary: TB1
+    component: gateway
+    class: exposure
+    requirements: [NFR-ICAM-01]
+    expect: [gateway]
+    live: exposure.tls12_refused
+
+  - id: NEG-EXPO-012
+    title: Internal ports closed on the public address
+    boundary: TB1
+    component: gateway
+    class: exposure
+    requirements: [NFR-ICAM-01]
+    expect: [network]
+    live: exposure.internal_ports
+
+  - id: NEG-EXPO-013
+    title: Connector metrics not routed
+    boundary: TB2
+    component: dsp-connector
+    class: exposure
+    requirements: [FR-IAM-002]
+    expect: [gateway]
+    live: exposure.connector_metrics
+
+  # --- DSP connector (TB2) ------------------------------------------------------------
+
+  - id: NEG-DSP-001
+    title: DSP request without a presentation
+    boundary: TB2
+    component: dsp-connector
+    class: missing_auth
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:missing_authorization]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "no Bearer, not an SD-JWT presentation, no key binding -> 401"
+    wiring: connector.no_presentation
+    live: dsp.no_presentation
+
+  - id: NEG-DSP-002
+    title: The same presentation a second time
+    boundary: TB2
+    component: dsp-connector
+    class: replay
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:replay_detected]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "replay: the same presentation a second time -> 401 replay_detected"
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "two concurrent copies of one presentation: the second is refused"
+    live: dsp.replay
+
+  - id: NEG-DSP-003
+    title: Key binding signed by another key than the credential binds
+    boundary: TB2
+    component: dsp-connector
+    class: holder_mismatch
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:holder_binding_failed]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "key binding signed by another key than the credential binds -> 401 holder_binding_failed"
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "holder: a credential bound to a key that is not in the participant DID document"
+    live: dsp.holder_key
+
+  - id: NEG-DSP-004
+    title: Key binding for another audience, stale, or with another nonce
+    boundary: TB2
+    component: dsp-connector
+    class: wrong_audience
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:invalid_audience, connector:token_expired]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "audience, freshness and nonce of the key binding are enforced"
+    live: dsp.key_binding_claims
+
+  - id: NEG-DSP-005
+    title: Disclosures the key binding does not cover, or the issuer did not commit to
+    boundary: TB2
+    component: dsp-connector
+    class: malformed
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:invalid_presentation, connector:holder_binding_failed]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "key binding that does not cover the presented disclosures -> 401 invalid_presentation"
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "a disclosure the issuer did not commit to -> 401 invalid_presentation"
+    live: dsp.disclosures
+
+  - id: NEG-DSP-006
+    title: Expired credential, or not a participant credential
+    boundary: TB2
+    component: dsp-connector
+    class: expired
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:token_expired, connector:invalid_credential]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "the credential must be a participant credential, valid, naming a did:web participant, with a status entry"
+    live: dsp.credential_validity
+
+  - id: NEG-DSP-007
+    title: Revoked participant credential
+    boundary: TB2
+    component: dsp-connector
+    class: revoked
+    requirements: [FR-IAM-002, FR-IAM-005, TC-DCP-001, TC-IAM-005]
+    expect: [connector:credential_revoked]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "status list: revoked entry -> 401 credential_revoked"
+    live: dsp.revoked
+
+  - id: NEG-DSP-008
+    title: Issuer outside the trusted issuers
+    boundary: TB2
+    component: dsp-connector
+    class: foreign_issuer
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:untrusted_issuer]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "an issuer outside DSP_TRUSTED_ISSUERS -> 401 untrusted_issuer"
+    live: dsp.untrusted_issuer
+
+  - id: NEG-DSP-009
+    title: Issuer signature refused by the crypto provider
+    boundary: TB2
+    component: dsp-connector
+    class: foreign_issuer
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:invalid_signature]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "crypto provider verdict: an error answer, valid false or another credential -> 401 invalid_signature"
+    live: dsp.issuer_signature
+
+  - id: NEG-DSP-010
+    title: Negotiation the policy denies
+    boundary: TB2
+    component: dsp-connector
+    class: unmet_policy
+    requirements: [FR-IAM-002, FR-IAM-009, TC-DCP-001]
+    expect: [connector:TERMINATED]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/negotiation-permit.spec.js
+        test: "check-permit: allow -> FINALIZED+agreement; deny -> TERMINATED with reason"
+      - file: infrastructure/opa/bundle/negotiation/negotiation_test.rego
+        test: test_permit_deny_unknown_dataset
+    live: dsp.policy_denied
+
+  - id: NEG-DSP-011
+    title: Policy engine unavailable at negotiation
+    boundary: TB2
+    component: dsp-connector
+    class: dependency_down
+    requirements: [FR-IAM-009, TC-DCP-001]
+    expect: [connector:502]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/negotiation-permit.spec.js
+        test: "no verdict -> 502 REQUESTED"
+    wiring: connector.policy_engine_down
+    live: dsp.policy_engine_down
+
+  - id: NEG-DSP-012
+    title: Transfer actions by a caller who is not the agreement counterparty
+    boundary: TB2
+    component: dsp-connector
+    class: unmet_policy
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:403]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/dsp-transfer-authz.spec.js
+        test: "authz: a caller who is NOT the agreement counterparty gets a typed 403"
+    live: dsp.not_counterparty
+
+  - id: NEG-DSP-013
+    title: Missing settings fail closed
+    boundary: TB2
+    component: dsp-connector
+    class: configuration
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:config_missing]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "missing settings fail closed (config_missing)"
+    wiring: connector.settings_missing
+
+  - id: NEG-DSP-014
+    title: Credential offers accepted only with the admin token, from trusted issuers
+    boundary: TB2
+    component: dsp-connector
+    class: missing_auth
+    requirements: [FR-IAM-001, TC-IAM-001]
+    expect: [connector:unauthorized]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-receive-wstack.spec.js
+        test: "admin only: no token, a wrong token, or no DSP_ADMIN_TOKEN configured -> 401"
+      - file: services/dsp-connector/orce/tests/flows/iam-receive-wstack.spec.js
+        test: "an untrusted issuer, another credential type or format is refused"
+    wiring: connector.offers_admin_and_issuer
+    live: dsp.offers_admin_token
+
+  - id: NEG-DSP-015
+    title: Consumer ingest without the admin token
+    boundary: TB2
+    component: dsp-connector
+    class: missing_auth
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:unauthorized]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/dsp-consumer-iam-gate.spec.js
+        test: "admin gate: the admin token only; none configured refuses everything"
+    wiring: connector.ingest_no_admin_token
+    live: dsp.ingest_admin_token
+
+  - id: NEG-DSP-016
+    title: Transfer read by id without a presentation
+    boundary: TB2
+    component: dsp-connector
+    class: missing_auth
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:missing_authorization]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/route-gates.spec.js
+        test: "route gates: refused — transfer read by id without a presentation"
+    wiring: connector.transfer_read_ungated
+    live: dsp.transfer_read_ungated
+    gap:
+      reason: GET /dsp/transfers/:id has no iam.verify gate, and its answer carries the pull URL with its token
+      owner: dsp-connector
+
+  - id: NEG-DSP-017
+    title: Catalogue dataset read by id without a presentation (catalogue mode verified)
+    boundary: TB2
+    component: dsp-connector
+    class: missing_auth
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector:missing_authorization]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/route-gates.spec.js
+        test: "route gates: refused — catalogue dataset read by id without a presentation (catalogue mode verified)"
+    wiring: connector.dataset_read_ungated
+    live: dsp.dataset_read_ungated
+    gap:
+      reason: GET /dsp/catalog/datasets/:id has no gate even when the catalogue requires a presentation
+      owner: dsp-connector
+
+  - id: NEG-DSP-018
+    title: An unset or unknown mode value does not open the gates
+    boundary: TB2
+    component: dsp-connector
+    class: configuration
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector]
+    unit: planned
+    note: "iam-catalogue-mode.spec.js ('unrecognized value falls back to open') asserts today's behaviour on a copy of the mode parsing, so it passes while the gap is open; the gap's test is the wiring todo on the real flow"
+    wiring: connector.unknown_mode_open
+    gap:
+      reason: "an unset or unknown DSP_IAM_CATALOGUE (and the transfer list's mode) means open; the chart's default is verified"
+      owner: dsp-connector
+
+  - id: NEG-DSP-019
+    title: Crypto provider unavailable is reported as unavailable, not as a bad signature
+    boundary: TB2
+    component: dsp-connector
+    class: dependency_down
+    requirements: [FR-IAM-002, FR-IAM-010]
+    expect: [connector:503]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
+        test: "crypto provider unavailable: refused as 503 unavailable, not as a bad signature"
+    wiring: connector.crypto_provider_down
+    gap:
+      reason: a crypto provider outage answers 401 invalid_signature, which blames the caller
+      owner: dsp-connector
+
+  - id: NEG-DSP-020
+    title: A link call that times out gets an answer
+    boundary: TB2
+    component: dsp-connector
+    class: dependency_down
+    requirements: [FR-IAM-002]
+    expect: [connector]
+    wiring: connector.link_call_timeout
+    gap:
+      reason: "a link call that times out (5 s) does not end the request: it is answered only when the dependency call itself gives up (120 s, Node-RED's default), and then as 401 invalid_signature; the negotiation link calls have no explicit timeout (30 s default)"
+      owner: dsp-connector
+
+  - id: NEG-DSP-021
+    title: Data pull URL used after the agreement is terminated
+    boundary: TB2
+    component: dsp-connector
+    class: revoked
+    requirements: [FR-IAM-002, TC-DCP-001]
+    expect: [connector]
+    unit: planned
+    note: "hmac-url.spec.js shows the agreement id is bound into the signature, which ties the URL to one agreement but not to its state; a unit test of the gap needs a way to end an agreement first"
+    live: dsp.pull_after_terminated
+    gap:
+      reason: "the signed pull URL is checked against its signature and expiry only, never against the agreement or the transfer; today neither can be ended (FINALIZED and a completed pull transfer are final), so the URL stays valid until it expires"
+      owner: dsp-connector
+
+  - id: NEG-DSP-022
+    title: A refused negotiation records its decision event
+    boundary: TB2
+    component: dsp-connector
+    class: unmet_policy
+    requirements: [FR-IAM-010]
+    expect: [connector]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/negotiation-permit.spec.js
+        test: "check-permit: a refused negotiation records its decision event, with the request correlation id"
+    gap:
+      reason: the negotiation policy check logs no decision event, for a denied negotiation or an allowed one
+      owner: dsp-connector
+
+  - id: NEG-DSP-023
+    title: Ingest admin check skipped when the identity check is off
+    boundary: TB2
+    component: dsp-connector
+    class: configuration
+    requirements: [FR-IAM-002]
+    expect: [connector:unauthorized]
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/dsp-consumer-iam-gate.spec.js
+        test: "admin gate: refused — ingest without the admin token when the identity check is off"
+    note: "the existing test \"admin gate: the admin token only\" asserts the skip as intended (evidence mode); the fix changes it too"
+    gap:
+      reason: with DSP_IAM_ENFORCE=off, POST /dsp/ingest no longer checks the admin token
+      owner: dsp-connector
+
+  - id: NEG-DSP-024
+    title: Retired identity routes answer 410
+    boundary: TB2
+    component: dsp-connector
+    class: exposure
+    requirements: [FR-IAM-001]
+    expect: [connector:410]
+    wiring: connector.retired_routes
+    live: dsp.retired_routes
+
+  # --- network policies (TB3) -----------------------------------------------------------
+
+  - id: NEG-NET-001
+    title: A pod without a policy cannot reach the W-Stack internal APIs
+    boundary: TB3
+    component: network policies
+    class: network
+    requirements: [FR-IAM-003]
+    expect: [network]
+    live: network.wstack_deny
+    note: Wraps infrastructure/networkpolicy/verify-deny.sh; needs the W-Stack network policies applied on the target.
+
+  - id: NEG-NET-002
+    title: The guard cannot reach the signer (least privilege per caller)
+    boundary: TB3
+    component: network policies
+    class: network
+    requirements: [FR-IAM-003]
+    expect: [network]
+    live: network.guard_to_signer
+
+  - id: NEG-NET-003
+    title: Databases and the secret store are not reachable from a stranger pod
+    boundary: TB3
+    component: network policies
+    class: network
+    requirements: [NFR-ICAM-01]
+    expect: [network]
+    live: network.datastores
+    gap:
+      reason: no policy selects the databases or the secret store
+      owner: network policies
+
+  - id: NEG-NET-004
+    title: NATS subjects limited per client
+    boundary: TB3
+    component: W-Stack
+    class: network
+    requirements: [FR-IAM-003]
+    expect: [network]
+    live: network.nats_subjects
+    gap:
+      reason: NATS runs without subject permissions (upstream deployment)
+      owner: W-Stack deployment (upstream)
+
+  # --- AI Insight service and UI (TB2): cases written on top of the flow D work ----------
+
+  - id: NEG-AI-001
+    title: AI Insight API without a token, with a malformed, expired, forged or alg none token
+    boundary: TB2
+    component: ai-insight
+    class: missing_auth
+    requirements: [FR-IAM-006, FR-IAM-009, TC-GOV-001]
+    expect: [ai-insight]
+    unit: planned
+    live: planned
+
+  - id: NEG-AI-002
+    title: AI Insight API with a token of another issuer or audience
+    boundary: TB2
+    component: ai-insight
+    class: wrong_audience
+    requirements: [FR-IAM-006, TC-GOV-001]
+    expect: [ai-insight]
+    unit: planned
+    live: planned
+
+  - id: NEG-AI-003
+    title: AI Insight actions with a role that is not allowed
+    boundary: TB2
+    component: ai-insight
+    class: unmet_policy
+    requirements: [FR-IAM-009, TC-GOV-001, TC-AI-003]
+    expect: [ai-insight]
+    unit: planned
+    live: planned

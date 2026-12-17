@@ -1,0 +1,7 @@
+{
+    "name": "negsuite-kafka-nodes",
+    "version": "0.0.1",
+    "private": true,
+    "description": "Wiring-test stand-ins for the Kafka nodes of node-red-contrib-rdkafka: they record what they are sent",
+    "node-red": { "nodes": { "kafka": "kafka.js" } }
+}

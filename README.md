@@ -61,6 +61,7 @@ See [docs/deployment.md](docs/deployment.md) for full deployment instructions.
 | [docs/api-docs.md](docs/api-docs.md) | API documentation (REST, MQTT, Modbus) |
 | [docs/demo-scenario-contract.md](docs/demo-scenario-contract.md) | Demo scenario: DSP contract lifecycle (create / enforce / revoke) via the local panel |
 | [docs/architecture/icam-xfsc-components.md](docs/architecture/icam-xfsc-components.md) | ICAM integration: XFSC components in play, with pinned versions, digests, endpoints and NATS subjects |
+| [docs/architecture/icam-wallet-interop.md](docs/architecture/icam-wallet-interop.md) | ICAM integration: which wallets receive the role credential and log in, with results and evidence |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contributor guidelines |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community code of conduct |
 

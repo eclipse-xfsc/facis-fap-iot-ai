@@ -1,0 +1,1 @@
+{ "name": "node-rdkafka", "version": "0.0.1", "private": true, "main": "index.js", "description": "Wiring-test stub of node-rdkafka: no Kafka" }

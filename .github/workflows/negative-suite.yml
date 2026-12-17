@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Negative test suite
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "ops/negative/**"
+      - "services/guard/local/test-wallet.js"
+      - "services/guard/orce/tests/**"
+      - "services/dsp-connector/orce/tests/**"
+      - "infrastructure/opa/bundle/**"
+      - "services/guard/helm/facis-guard/**"
+      - "services/guard/local/stub-verifier.js"
+      - "services/dsp-connector/helm/facis-dsp-connector/**"
+      - "services/dsp-connector/orce/flows/**"
+      - "services/guard/orce/flows/**"
+      - "services/guard/orce/src/**"
+      - "services/dsp-connector/orce/config/**"
+      - "services/ai-insight-ui/ui/app/public/facis-logo.svg"
+      - ".github/workflows/negative-suite.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "ops/negative/**"
+      - "services/guard/local/test-wallet.js"
+      - "services/guard/orce/tests/**"
+      - "services/dsp-connector/orce/tests/**"
+      - "infrastructure/opa/bundle/**"
+      - "services/guard/helm/facis-guard/**"
+      - "services/guard/local/stub-verifier.js"
+      - "services/dsp-connector/helm/facis-dsp-connector/**"
+      - "services/dsp-connector/orce/flows/**"
+      - "services/guard/orce/flows/**"
+      - "services/guard/orce/src/**"
+      - "services/dsp-connector/orce/config/**"
+      - "services/ai-insight-ui/ui/app/public/facis-logo.svg"
+      - ".github/workflows/negative-suite.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  catalogue:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r ops/negative/requirements.txt
+
+      - name: Check the catalogue (ids, tiers, gaps, unit references, live steps)
+        run: python3 ops/negative/check_catalogue.py
+
+      - name: Unit tests of the runner
+        run: python3 -m unittest discover -s ops/negative/tests -v
+
+  helpers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+
+      - name: Minting helper and test wallet tamper options
+        run: node --test ops/negative/tests/*.spec.js
+
+  wiring:
+    # the real ORCE image runs each service's flows from its chart, with stub
+    # dependencies that are down, slow or wrong (ops/negative/wiring/README.md)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+
+      - name: Set up Helm
+        # the wiring tests take each service's environment from its chart (helm template)
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      - name: Wiring tests (guard, DSP connector)
+        run: ops/negative/wiring/run.sh all
+
+  unit-gaps:
+    # the flow unit tests also run in their own workflows; here their TAP output is
+    # checked for a known gap's todo test that passes (ops/negative/closed-gaps.sh).
+    # A failing test fails this job too; the other service's tests and the check still run.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+
+      - name: Guard flow tests (TAP)
+        working-directory: services/guard/orce/tests
+        # the spec reporter on the log, the TAP output to the file the check reads
+        run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="${RUNNER_TEMP}/guard.tap" flows/*.spec.js
+
+      - name: DSP connector flow tests (TAP)
+        if: ${{ !cancelled() }}
+        working-directory: services/dsp-connector/orce/tests
+        run: |
+          npm install --include=dev
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="${RUNNER_TEMP}/dsp-connector.tap" flows/*.spec.js
+
+      - name: No known gap passes
+        if: ${{ !cancelled() }}
+        run: ops/negative/closed-gaps.sh "${RUNNER_TEMP}/guard.tap" "${RUNNER_TEMP}/dsp-connector.tap"
