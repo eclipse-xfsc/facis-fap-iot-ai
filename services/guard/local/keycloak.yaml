@@ -1,0 +1,44 @@
+# A local Keycloak for the test of Keycloak as token issuer
+# (docs/keycloak-broker.md), applied by keycloak-up.sh in the guard's namespace.
+# Development mode (in-memory database, plain http): local tests only.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guard-keycloak
+  labels: { app.kubernetes.io/name: guard-keycloak, app.kubernetes.io/part-of: guard-local }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app.kubernetes.io/name: guard-keycloak } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: guard-keycloak, app.kubernetes.io/part-of: guard-local }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: keycloak
+          # 26.8.1 (31 Oct 2026), multi-arch index digest
+          image: quay.io/keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332
+          # Browsers reach it at http://localhost:8181 (port-forward). That is the
+          # issuer in its tokens, whichever address a caller uses.
+          args: ["start-dev", "--http-port=8080", "--hostname=http://localhost:8181", "--hostname-backchannel-dynamic=true", "--health-enabled=true"]
+          env:
+            - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin }
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: guard-keycloak-admin, key: password } }
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: management, containerPort: 9000 }
+          readinessProbe: { httpGet: { path: /health/ready, port: management }, periodSeconds: 5, failureThreshold: 60 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 200m, memory: 512Mi }, limits: { cpu: "1", memory: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: guard-keycloak
+  labels: { app.kubernetes.io/name: guard-keycloak, app.kubernetes.io/part-of: guard-local }
+spec:
+  selector: { app.kubernetes.io/name: guard-keycloak }
+  ports: [{ name: http, port: 8080, targetPort: http }]

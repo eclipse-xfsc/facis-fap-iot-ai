@@ -41,6 +41,7 @@ attempts[id] = {
     challenge: g.challenge,
     appClient: g.appClient,
     addr: g.addr,
+    sessionId: g.sessionId,
     state: g.state,
     requestId: g.requestId,
     nonce: ro.nonce,

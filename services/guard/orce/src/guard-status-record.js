@@ -236,6 +236,7 @@ msg._guard.credential = {
     name: typeof role.vc.subject.name === 'string' ? role.vc.subject.name : undefined,
     email: typeof role.vc.subject.email === 'string' ? role.vc.subject.email : undefined
 };
+msg._guard.credentialExp = typeof role.vc.exp === 'number' ? role.vc.exp : undefined;
 msg._guard.statusIndex = index;
 msg._guard.statusUri = String(ref);
 msg.method = 'GET';
