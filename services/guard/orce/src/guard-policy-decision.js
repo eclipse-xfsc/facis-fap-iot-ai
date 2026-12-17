@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Decision of the policy engine (facis.login). On allow, accepts the login at
 // the authorization server: the subject is the holder DID, the verified
 // claims travel in the login context to the consent step, which puts them

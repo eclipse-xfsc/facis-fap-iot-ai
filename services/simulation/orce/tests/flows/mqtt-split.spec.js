@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // mqtt-split.spec.js — verifies the per-feed split logic in the

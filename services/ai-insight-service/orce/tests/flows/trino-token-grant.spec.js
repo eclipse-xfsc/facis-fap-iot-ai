@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 "use strict";
 
 // Flow D / F8, machine client: GetTrinoToken can exchange a FapServiceCredential

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // QA test #18: HTTP data fetch completes < 2 s for 1000 sensor readings.
 // setup() provisions one http-pull transfer via the DSP control plane and
 // every VU then pulls the signed URL.

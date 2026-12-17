@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Eclipse DSP TCK — Run Harness & Conformance Gap Register (NF-7)
 
 QA follow-up **NF-7** requires running the Eclipse DSP TCK catalogue and

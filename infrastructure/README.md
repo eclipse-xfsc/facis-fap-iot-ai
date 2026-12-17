@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # `infrastructure/` — Cluster-Scoped Patches and Operational Resources
 
 This directory holds Kubernetes resources that don't fit cleanly inside a

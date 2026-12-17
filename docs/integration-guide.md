@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FACIS FAP IoT & AI — Cross-Service Integration Guide
 
 > **Complete end-to-end integration reference for all FACIS services.**

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 package facis.ai_insight
 
 # fixture 50 — vocabulary: AI requires the ai_insight purpose (not "analytics")

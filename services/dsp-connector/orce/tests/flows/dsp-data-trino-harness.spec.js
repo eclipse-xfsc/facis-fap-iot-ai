@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // dsp-data-trino-harness.spec.js — tests dsp-data-lookup-fn (catalogue

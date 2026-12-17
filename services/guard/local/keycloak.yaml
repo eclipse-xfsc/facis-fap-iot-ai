@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # A local Keycloak for the test of Keycloak as token issuer
 # (docs/keycloak-broker.md), applied by keycloak-up.sh in the guard's namespace.
 # Development mode (in-memory database, plain http): local tests only.

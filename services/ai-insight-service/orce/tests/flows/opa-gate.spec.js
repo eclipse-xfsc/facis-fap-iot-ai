@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 "use strict";
 
 // Flow D: the policy-engine (OPA) gate in the shared aiinsight.policy flow

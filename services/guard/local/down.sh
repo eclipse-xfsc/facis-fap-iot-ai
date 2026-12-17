@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Removes the local test setup of up.sh: the port-forward and the namespace.
 # Usage: services/guard/local/down.sh   Env: KUBE_CONTEXT, NAMESPACE (as up.sh)
 set -euo pipefail

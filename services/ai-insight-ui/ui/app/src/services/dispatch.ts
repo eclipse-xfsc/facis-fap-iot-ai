@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * FACIS dispatch surface — typed wrappers around `submit()` for every
  * UI action the platform exposes. Replaces the legacy services/api.ts.

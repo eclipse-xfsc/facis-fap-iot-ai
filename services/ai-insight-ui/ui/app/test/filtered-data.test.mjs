@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The profile-filtered preview helpers, from the TypeScript source (bundled
 // with esbuild, same pattern as oidc.test.mjs). Pure functions only: the view
 // itself calls /demo/data with the access token; the filter is always decided

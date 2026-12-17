@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # MQTT Topic & Payload Reference
 
 **Project:** FACIS FAP — IoT & AI Demonstrator

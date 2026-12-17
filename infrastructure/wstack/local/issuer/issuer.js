@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Test issuer of the local W-Stack: an issuing plugin with named credential
 // types. Local tests only.
 //
@@ -157,7 +158,6 @@ async function register() {
     }
     registering = false;
 }
-setInterval(register, 30000);
 
 const offers = createOffers();
 // the key a wallet asked the credential for (thumbprint of the proof's jwk, or its DID), for display
@@ -193,7 +193,7 @@ async function issue(req) {
             body: JSON.stringify({
                 '@context': ['https://www.w3.org/2018/credentials/v1', 'https://w3id.org/security/suites/jws-2020/v1'],
                 type: ['VerifiableCredential', TYPES[p.id].vct], issuer: 'did:web:' + new URL(ORIGIN).hostname, issuanceDate: new Date().toISOString(),
-                format: 'dc+sd-jwt', credentialSubject: Object.assign({}, p.claims, { vct: vctOf(p.id) }), holder: req.Holder || undefined,
+                format: 'dc+sd-jwt', credentialSubject: buildCredentialSubject(p.id, p.claims), holder: req.Holder || undefined,
                 namespace: req.Namespace, group: req.Group, key: req.SignerKey, status: true, statuslisttype: 'application/statuslist+jwt', nonce: req.Code }) });
     } catch (e) {
         offers.failed(p, 'the signer did not answer: ' + e.message);
@@ -352,7 +352,16 @@ function foreign(req) {
 }
 const bearerOk = (req) => bearerMatches(API_TOKEN, req.headers.authorization);
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
-http.createServer((req, res) => {
+// NFR-ICAM-04: a role credential carries no personal data beyond name, email,
+// organisation DID and roles (purposes are not personal data). Drop anything
+// else the caller sends, so a stray claim can never reach an issued VC.
+const ROLE_SUBJECT_CLAIMS = ['name', 'email', 'org_did', 'roles', 'purposes'];
+const filterRoleClaims = (claims) => Object.fromEntries(Object.entries(claims || {}).filter(([k]) => ROLE_SUBJECT_CLAIMS.includes(k)));
+// the credentialSubject issue() sends to the signer: filtered for role
+// credentials, copied (never the stored object) for the other types
+const buildCredentialSubject = (typeId, claims) => Object.assign({}, TYPES[typeId].vct === 'FapIotAiRoleCredential' ? filterRoleClaims(claims) : claims, { vct: vctOf(typeId) });
+
+const server = http.createServer((req, res) => {
     const path = new URL(req.url, 'http://issuer').pathname;
     if (req.method === 'GET' && path === '/healthz') return send(res, up ? 200 : 503, { up });
     const wallet = Object.prototype.hasOwnProperty.call(WALLET, req.method + ' ' + path) ? WALLET[req.method + ' ' + path] : null;
@@ -397,5 +406,11 @@ http.createServer((req, res) => {
             send(res, 502, { error: e.message });
         }
     });
-}).listen(PORT, () => console.log('local issuer on :' + PORT + ', ' + Object.keys(TYPES).length + ' types for ' + ORIGIN + (API_TOKEN ? ', offers by API token only' : '')));
-connect();
+});
+
+if (require.main === module) {
+    server.listen(PORT, () => console.log('local issuer on :' + PORT + ', ' + Object.keys(TYPES).length + ' types for ' + ORIGIN + (API_TOKEN ? ', offers by API token only' : '')));
+    connect();
+    setInterval(register, 30000);
+}
+module.exports = { filterRoleClaims, buildCredentialSubject, ROLE_SUBJECT_CLAIMS };

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 Smart City correlation demo: Event triggers higher dimming in zone.
 

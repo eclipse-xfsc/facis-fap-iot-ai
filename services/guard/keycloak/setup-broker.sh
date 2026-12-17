@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Sets up a Keycloak realm to issue the web applications' tokens with the guard
 # as its identity provider (the wallet login): Keycloak mode, see
 # services/guard/docs/keycloak-broker.md. Idempotent: run it again after a

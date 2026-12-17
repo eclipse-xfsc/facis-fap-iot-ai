@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
 "use strict";
 
 // Local demo mock of the ai-insight-service REST API (Flow D), for a laptop demo

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # watch-kafka-brokers.sh — main container step for the kafka-broker-watcher
 # CronJob. Detect Stackable Kafka NodePort drift and (after two stable
 # consecutive detections) re-deploy facis-simulation-kafka.json's

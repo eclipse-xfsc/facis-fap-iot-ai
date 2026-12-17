@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // parser-csv.spec.js — CSV parser parity with csv.DictReader and the

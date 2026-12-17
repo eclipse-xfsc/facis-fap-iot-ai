@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # SFTP Ingestion Service
 
 Polls an SFTP directory for new files and publishes them to Kafka as Bronze-layer envelopes.

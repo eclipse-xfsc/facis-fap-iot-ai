@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // ui-flows.spec.js — NF-13: structural guards for the AI Insight UI ORCE

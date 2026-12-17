@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Idempotently create the demo personas of Flow D (Lakehouse & AI access) in the
 # Keycloak realm: realm roles from the OPA vocabulary, demo users with purpose /
 # org_did attributes, the claim mappers that put them into access tokens, and the

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Installs the FACIS local test CA into the operating system trust store so
 # browsers trust https://localhost:8443 natively, with no per-browser setup.
 # The CA is generated per machine by ./generate-local-certs.sh; its key is

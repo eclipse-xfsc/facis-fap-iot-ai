@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Run the Eclipse DSP TCK (catalogue + transfer suites) against the deployed
 # FACIS DSP connector and capture the QA evidence log (NF-7).
 #

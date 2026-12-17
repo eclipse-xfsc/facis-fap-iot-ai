@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """List the container images referenced by rendered Kubernetes manifests.
 
 Reads the output of `helm template` (a stream of YAML documents) from a file or

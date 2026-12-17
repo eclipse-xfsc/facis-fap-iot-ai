@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # AI Insight UI — Flow Architecture
 
 ## Overview

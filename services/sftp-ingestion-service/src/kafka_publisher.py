@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Kafka producer for publishing ingested SFTP records to Bronze topics."""
 
 from __future__ import annotations

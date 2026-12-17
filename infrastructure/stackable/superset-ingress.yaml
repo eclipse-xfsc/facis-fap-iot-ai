@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Stackable-cluster Ingress that exposes Superset at
 # https://fap-iotai-superset.facis.cloud, terminating TLS with the shared
 # *.facis.cloud wildcard. Replaces the previous path-based attempt

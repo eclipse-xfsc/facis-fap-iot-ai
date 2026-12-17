@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Deviation Register — FACIS IoT & AI
 
 This register is the single authoritative record of accepted and pending

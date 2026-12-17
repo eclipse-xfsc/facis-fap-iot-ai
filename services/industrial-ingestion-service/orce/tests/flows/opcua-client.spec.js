@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // opcua-client.spec.js — verifies the OPC UA ingestion client

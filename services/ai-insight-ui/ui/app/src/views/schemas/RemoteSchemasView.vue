@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import Button from 'primevue/button'
 import PageHeader from '@/components/common/PageHeader.vue'

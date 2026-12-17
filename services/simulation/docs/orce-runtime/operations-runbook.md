@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # ORCE-native Simulation Runtime — Operations Runbook
 
 Day-to-day ops procedures. For migration steps see

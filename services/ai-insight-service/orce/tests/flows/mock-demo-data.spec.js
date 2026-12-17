@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // mock-demo-data.spec.js: the profile-filtered preview helpers of the local

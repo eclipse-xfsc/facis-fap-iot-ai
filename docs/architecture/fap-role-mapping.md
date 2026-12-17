@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FAP Role Mapping — FACIS IoT & AI
 
 This document maps every architecture role defined by the SRS/FAP reference model

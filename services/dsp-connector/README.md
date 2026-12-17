@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # DSP Connector Service
 
 Eclipse Dataspace Protocol (DSP) 2025-1 connector for the FACIS FAP IoT & AI platform (error binding per DSP 2025-1; TCK harness in tck/).

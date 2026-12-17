@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
 // Runs one of the connector's flows outside ORCE, for local checks against a
 // real W-Stack: function nodes run through the test harness
 // (orce/tests/harness/run-node.js, the same sandbox as the flow specs), http

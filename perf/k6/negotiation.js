@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // QA test #17: negotiation completes within 5 seconds.
 // The FACIS stub auto-finalizes, so create + immediate GET measures the full
 // request->FINALIZED cycle.

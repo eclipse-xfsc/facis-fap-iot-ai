@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // parser-json.spec.js — JSON parser parity with sftp_poller._parse_file()

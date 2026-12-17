@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // dlq.spec.js — DLQ envelope formatting + counter increment.

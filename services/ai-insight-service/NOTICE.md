@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Notices for FACIS FAP AI Insight Service
 
 This content is produced and maintained by ATLAS IoT Lab GmbH

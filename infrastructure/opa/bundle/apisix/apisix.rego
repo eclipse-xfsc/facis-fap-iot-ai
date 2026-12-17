@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # apisix.rego — adapter package for the APISIX `opa` plugin (CR Flow D /
 # FR-IAM-009 "APISIX routes"). The gateway authenticates the token with
 # the openid-connect plugin (bearer_only) on the same route, then asks this

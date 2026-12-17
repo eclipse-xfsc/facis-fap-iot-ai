@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Demo scenario D — Lakehouse & AI access (Flow D)
 
 End-to-end walkthrough of the CR test flow **D – Lakehouse and AI access**:

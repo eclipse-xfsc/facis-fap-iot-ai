@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Finalise the ORCE-native simulation migration.
 #
 # Run ONLY after the gates documented in services/simulation/orce/DEPRECATED.md

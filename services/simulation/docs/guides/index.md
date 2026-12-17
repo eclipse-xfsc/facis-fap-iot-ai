@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FACIS IoT & AI Simulation Service — Developer Guide
 
 **Project:** FACIS FAP — IoT & AI Demonstrator

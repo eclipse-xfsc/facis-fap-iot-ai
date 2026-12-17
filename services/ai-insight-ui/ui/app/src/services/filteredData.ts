@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Profile-filtered lakehouse data (CR Flow D / TC-GOV-001).
 //
 // The rows and columns shown in the UI are NEVER computed client-side: the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Strategic-merge patch that adds an `init-orce-settings` initContainer to the
 # ORCE Deployment. The container patches /data/settings.js (on the persistent
 # orce-data PVC) so Node-RED's own static-serving hooks handle requests for

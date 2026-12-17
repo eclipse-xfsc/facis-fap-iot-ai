@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """SFTP directory poller — downloads new files for ingestion."""
 
 from __future__ import annotations

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 WP3 Lakehouse Validation: Verify Bronze / Silver / Gold correctness.
 

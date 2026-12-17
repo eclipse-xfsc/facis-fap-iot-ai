@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // iam-admin-wstack.spec.js — iam.admin: POST /iam/admin/role-offers issues a

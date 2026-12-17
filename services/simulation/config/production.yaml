@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Production environment configuration
 # Inherits from default.yaml with overrides
 

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # ORCE Cluster Deployment — Manual Registry-Free Guide
 
 **Project:** FACIS FAP — IoT & AI Demonstrator

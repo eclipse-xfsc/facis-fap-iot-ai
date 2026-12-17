@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # render.sh — writes identity-ingress.yaml from the chart and values-local.yaml,
 # or checks that the committed file is what the chart renders.
 #

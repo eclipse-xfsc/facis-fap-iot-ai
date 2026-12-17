@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Local acceptance test (TC-SSO-001): NiFi on kind-facis, OIDC login through the
 # guard (Hydra). A socat sidecar listens on the pod's 127.0.0.1:8444 and forwards
 # to the kind gateway (the host), so NiFi's back-channel OIDC calls to

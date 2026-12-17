@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // OpenID Connect login against a Keycloak realm (the FACIS realm): authorization
 // code with PKCE, as a confidential client, and verification of the ID token
 // (issuer, audience, expiry, nonce, signature from the realm's JWKS).

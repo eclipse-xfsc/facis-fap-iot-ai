@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # NF-10 / QA test #25: rolling update without downtime.
 # Continuously probes PROBE_URL while a rollout runs, then reports the number
 # of failed probes and the longest unhealthy streak (downtime proxy).

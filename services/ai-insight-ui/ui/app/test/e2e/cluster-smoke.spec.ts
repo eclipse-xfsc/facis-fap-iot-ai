@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Live-cluster smoke test against https://fap-iotai.facis.cloud/orce/aiInsight/.
 //
 // Verifies:
