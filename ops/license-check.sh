@@ -33,7 +33,7 @@ else
 fi
 
 # 2. SPDX tag on every tracked first-party source file
-EXCLUDES='node_modules/|package-lock\.json|\.min\.(js|css)$|/dist/|/files/(ui|app)/|schemas/credentials/generated/|infrastructure/networkpolicy/identity-ingress\.yaml|.github/PULL_REQUEST_TEMPLATE\.md|services/ai-insight-ui/ui/app/index\.html|\.gitignore$'
+EXCLUDES='node_modules/|package-lock\.json|\.min\.(js|css)$|/dist/|/files/ui/|schemas/credentials/generated/|infrastructure/networkpolicy/identity-ingress\.yaml|.github/PULL_REQUEST_TEMPLATE\.md|services/ai-insight-ui/ui/app/index\.html|\.gitignore$'
 EXTENSIONS='js|ts|mjs|py|sh|yaml|yml|vue|css|md|rego|sql|html|toml|tpl|Dockerfile'
 
 # third-party code that keeps its own licence notice instead of Apache-2.0
