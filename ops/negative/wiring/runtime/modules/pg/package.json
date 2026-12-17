@@ -1,0 +1,1 @@
+{ "name": "pg", "version": "0.0.1", "private": true, "main": "index.js", "description": "Wiring-test stub of the PostgreSQL client: no database" }
