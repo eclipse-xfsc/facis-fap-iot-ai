@@ -39,13 +39,8 @@
       ],
       "columns": [
         "hour",
-<<<<<<< HEAD
         "avg_consumption_kw",
         "avg_generation_kw",
-=======
-        "zone_id",
-        "consumption_kw",
->>>>>>> fork/fix/apisix-row-column-headers
         "net_grid_kw"
       ]
     },
@@ -81,10 +76,6 @@
       ],
       "columns": [
         "hour",
-<<<<<<< HEAD
-=======
-        "zone_id",
->>>>>>> fork/fix/apisix-row-column-headers
         "net_grid_kw"
       ]
     },
