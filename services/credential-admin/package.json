@@ -1,0 +1,12 @@
+{
+  "name": "facis-credential-admin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Organisation credential administration for the FAP IoT & AI: grants roles and issues role credentials through the W-Stack.",
+  "scripts": {
+    "start": "node app/server.js",
+    "test": "node --test tests/*.spec.js"
+  },
+  "engines": { "node": ">=20" },
+  "license": "Apache-2.0"
+}

@@ -227,6 +227,26 @@ refused() {
 store=(--set externalSecrets.enabled=true --set externalSecrets.secretStoreRef.name=store)
 no_block=(--set externalSecrets=null)
 
+# --- credential-admin (no store mode: an existingSecret or its own Secret) -------
+chart credential-admin services/credential-admin/helm/facis-credential-admin
+ca=(--set publicUrl=https://admin.example.org
+    --set oidc.issuer=https://identity.example.org/realms/facis
+    --set keycloak.url=https://identity.example.org
+    --set issuer.url=http://issuer.example.org
+    --set issuer.origin=https://tenant.example.org
+    --set statusList.url=http://status.example.org
+    --set statusList.tenant=tenant)
+ca_secrets=(--set secrets.clientSecret=placeholder --set secrets.issuerToken=placeholder)
+lint   credential-admin "${ca[@]}" "${ca_secrets[@]}"
+render credential-admin "${ca[@]}" "${ca_secrets[@]}"
+render credential-admin-existing-secret "${ca[@]}" --set existingSecret=credential-admin --set ingress.enabled=true \
+  && read_by_workload credential-admin-existing-secret credential-admin
+refused credential-admin-http "publicUrl must be https" \
+  "${ca[@]}" "${ca_secrets[@]}" --set publicUrl=http://admin.example.org
+refused credential-admin-no-secret "secrets.clientSecret is required" "${ca[@]}"
+refused credential-admin-no-issuer "issuer.url is required" \
+  "${ca[@]}" "${ca_secrets[@]}" --set issuer.url=null
+
 # --- guard --------------------------------------------------------------------
 chart guard services/guard/helm/facis-guard
 guard=(--set publicUrl=https://login.example.org

@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: Apache-2.0
+# Required for any install: publicUrl, oidc.issuer, keycloak.url, issuer.url,
+# issuer.origin, statusList.url, statusList.tenant, and the two secrets
+# (secrets.clientSecret and secrets.issuerToken, or existingSecret).
+# `helm template` fails with a message naming any missing value.
+
+# -- The app's address as browsers see it; <publicUrl>/callback is the
+#    redirect URI of the Keycloak client. https unless dev=true.
+publicUrl: ""
+# -- Allow an http publicUrl (local tests only).
+dev: false
+
+image:
+  # -- A stock Node image: the app uses Node's standard library only, and the
+  #    chart mounts its code (files/app, from sync-app.sh). No image of its own.
+  #    node 22.24.0-alpine, multi-arch index digest (9 Dec 2026).
+  repository: node
+  tag: "22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498"
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+oidc:
+  # -- The Keycloak realm, e.g. https://identity.example.org/realms/facis
+  issuer: ""
+  # -- The confidential client (keycloak/setup.sh creates it).
+  clientId: facis-credential-admin
+  # -- The administrator role (a client role of clientId).
+  adminRole: credential_admin
+  # -- Where the token carries the role; empty: resource_access.<clientId>.roles
+  adminRolesClaim: ""
+  # -- Token claim and group attribute carrying the organisation's DID.
+  orgClaim: org_did
+  orgAttribute: org_did
+
+keycloak:
+  # -- Keycloak's base URL for the admin API (the service account lists the
+  #    members of the organisation's group), e.g. https://identity.example.org
+  url: ""
+  realm: facis
+
+issuer:
+  # -- The W-Stack issuing plugin's offer API (POST /offers, GET /offers/<id>).
+  url: ""
+  # -- https://<tenant host>: status list entries must be on this host.
+  origin: ""
+
+statusList:
+  # -- The W-Stack status list service (revocation).
+  url: ""
+  # -- The W-Stack tenant.
+  tenant: ""
+
+# -- Web wallets offered next to the QR code: [{name, url}], url https and
+#    containing {offer}.
+webWallets: []
+
+# -- Secrets read as files. Either set both values (the chart renders a
+#    Secret), or name an existing Secret with the keys client-secret and
+#    issuer-token (created with kubectl, or by an external secret store).
+secrets:
+  clientSecret: ""
+  issuerToken: ""
+existingSecret: ""
+
+# -- Extra CA bundle for Keycloak, the issuer and the status list service
+#    (a ConfigMap key, mounted as NODE_EXTRA_CA_CERTS).
+caBundle:
+  configMap: ""
+  key: ca.crt
+
+# -- Grants and history: one JSON file. One replica only.
+persistence:
+  size: 1Gi
+  storageClass: ""
+  # -- Use an existing claim instead.
+  existingClaim: ""
+
+service:
+  port: 8080
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  tlsSecretName: ""
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }
+
+nameOverride: ""
+fullnameOverride: ""
