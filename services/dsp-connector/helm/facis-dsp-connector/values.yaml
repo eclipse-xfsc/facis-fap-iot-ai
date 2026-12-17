@@ -144,6 +144,19 @@ dsp:
     statusListBitOrder: msb
     # -- Claims presented when the credential holds them as disclosures.
     disclose: "legalName,participantRoles"
+    # -- Base of the issuing API used by iam.admin (POST /iam/admin/role-offers)
+    #    to create OID4VCI offers for role credentials. Locally the W-Stack test
+    #    issuer's POST /offers; in production the PCM Cloud issuer / W-Stack
+    #    issuance service (ESB-side contract, to be confirmed). Empty fails closed.
+    issuerUrl: ""
+    # -- Base of the issuer's status list service, used by iam.admin (DELETE
+    #    /iam/admin/credentials, POST /iam/admin/credentials/revoke) to revoke a
+    #    status entry via POST /status/{tenantId}/{listId}/revoke/{index}. Empty fails closed.
+    statusUrl: ""
+    # -- did:web of the ROLE credential issuer (this organisation's own issuer,
+    #    NOT the federation participant-credential issuers of trustedIssuers).
+    #    The statusListUri host of the revoke call must match it. Empty fails closed.
+    roleIssuer: ""
     # -- open | verified (default). Catalogues are commonly public; "verified"
     #    gates the catalogue on a valid presentation too.
     catalogueMode: "verified"  # M-1 (audit 2026-07-23): catalogue requires a valid VP; anonymous browsing disabled

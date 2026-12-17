@@ -1,0 +1,299 @@
+[
+    {
+        "id": "tab-dsp-iam-admin",
+        "type": "tab",
+        "label": "DSP iam.admin — issue/revoke FapIotAiRoleCredential for the organisation's users (admin)",
+        "disabled": false,
+        "info": "POST /iam/admin/role-offers (admin Bearer DSP_ADMIN_TOKEN): validate the onboarding claims against the FapIotAiRoleCredential schema, check org_did against this tenant's participant credential in storage, then ask the issuer for an OID4VCI offer and return the link/QR for the user's wallet. DELETE /iam/admin/credentials {statusListUri, index}: revoke the status list entry on the issuer's status list service (POST /status/{tenantId}/{listId}/revoke/{index}), after checking the URI belongs to a trusted issuer; effective at the next login or DSP request, within 5 minutes. The issuer offer API (IAM_ISSUER_URL; locally the test issuer's POST /offers, infrastructure/wstack/local/issuer/issuer.js) and IAM_STATUS_URL are ESB-side contracts, pending confirmation; both calls fail closed when unconfigured. Issuance/revocation events are logged with a correlation id and without personal data (FR-IAM-010, NFR-ICAM-04). Identifiers VR-n / DEC-n are entries of docs/validation-register.md, explained in docs/icam/iam-admin-flow.md."
+    },
+    {
+        "id": "dsp-iam-admin-in",
+        "type": "http in",
+        "z": "tab-dsp-iam-admin",
+        "name": "POST /iam/admin/role-offers",
+        "url": "/iam/admin/role-offers",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 170,
+        "y": 100,
+        "wires": [
+            [
+                "dsp-iam-admin-auth"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-admin-auth",
+        "type": "function",
+        "z": "tab-dsp-iam-admin",
+        "name": "admin check, config, validate the onboarding claims",
+        "func": "function dspError(code, detail, statusCode) {\n    return {\n        statusCode: statusCode || 401,\n        headers: { 'Content-Type': 'application/json' },\n        payload: { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': code, 'dspace:reason': [detail] }\n    };\n}\n// POST /iam/admin/role-offers — issue a FapIotAiRoleCredential to a user's wallet.\n// Admin only: Authorization: Bearer <DSP_ADMIN_TOKEN>; no token configured refuses\n// every call. Body: the onboarding claims {name, email, org_did, roles, purposes?},\n// plus an optional \"configuration\" naming the issuer's credential configuration.\n// The claims are validated here against schemas/credentials/FapIotAiRoleCredential\n// (additionalProperties: false): unknown or malformed claims are refused before\n// anything is sent. The constants below (ALLOWED, ROLES, the did:web and purpose\n// patterns) mirror that schema and facis-common.schema.json; iam-admin-wstack.spec.js\n// compares them with the schema files so they cannot drift.\n// org_did is checked later against this tenant's participant credential, so a\n// caller can only issue role credentials for its own organisation.\n// Outputs: 1 = next (storage query), 2 = refusal to the caller.\nfunction reject(code, detail, statusCode) {\n    Object.assign(msg, dspError(code, detail, statusCode));\n    msg.iamAdminRejected = true;\n    if (msg._admin) msg._admin.code = code;\n    return [null, msg];\n}\nconst reqHeaders = (msg.req && msg.req.headers) || {};\nconst cid = reqHeaders['x-correlation-id'];\nmsg._admin = { correlationId: (typeof cid === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(cid)) ? cid : crypto.randomUUID() };\nif (msg.res && typeof msg.res.set === 'function') msg.res.set('X-Correlation-Id', msg._admin.correlationId);\n\nconst admin = env.get('DSP_ADMIN_TOKEN') || '';\nconst auth = reqHeaders.authorization || '';\nconst m = /^Bearer\\s+(\\S+)$/i.exec(auth.trim());\nconst given = m ? Buffer.from(m[1]) : Buffer.alloc(0);\nif (!admin || given.length !== Buffer.byteLength(admin) || !crypto.timingSafeEqual(given, Buffer.from(admin))) return reject('unauthorized', 'admin token required', 401);\n\nconst issuer = (env.get('IAM_ISSUER_URL') || '').replace(/\\/+$/, '');\nconst storage = (env.get('OCM_STORAGE_URL') || '').replace(/\\/+$/, '');\nconst tenant = env.get('OCM_TENANT') || '';\nconst region = env.get('OCM_REGION') || '';\nconst country = env.get('OCM_COUNTRY') || '';\nconst account = env.get('OCM_ACCOUNT') || '';\nconst vct = env.get('DSP_PARTICIPANT_VCT') || '';\nif (!issuer || !storage || !tenant || !region || !country || !account || !vct) return reject('config_missing', 'IAM_ISSUER_URL, OCM_STORAGE_URL, OCM_TENANT, OCM_REGION, OCM_COUNTRY, OCM_ACCOUNT and DSP_PARTICIPANT_VCT are required — fail closed', 500);\n\nconst b = msg.payload && typeof msg.payload === 'object' && !Array.isArray(msg.payload) ? msg.payload : null;\nif (!b) return reject('invalid_request', 'a JSON object with the onboarding claims is required', 422);\nconst configuration = typeof b.configuration === 'string' && b.configuration ? b.configuration : null;\nconst claims = {};\nfor (const k of Object.keys(b)) { if (k === 'configuration') continue; claims[k] = b[k]; }\nconst ALLOWED = ['name', 'email', 'org_did', 'roles', 'purposes'];\nfor (const k of Object.keys(claims)) if (!ALLOWED.includes(k)) return reject('invalid_request', 'claim not allowed by the role credential schema: ' + k, 422);\nif (typeof claims.name !== 'string' || claims.name.length < 1 || claims.name.length > 200) return reject('invalid_request', 'name is required (1-200 chars)', 422);\nif (typeof claims.email !== 'string' || claims.email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(claims.email)) return reject('invalid_request', 'email is required and must be an email address', 422);\nif (typeof claims.org_did !== 'string' || !/^did:web:[A-Za-z0-9.%-]+(:[A-Za-z0-9._%-]+)*$/.test(claims.org_did)) return reject('invalid_request', 'org_did is required (a did:web DID)', 422);\nconst ROLES = ['data_engineer', 'data_analyst', 'data_scientist', 'operator', 'administrator'];\nif (!Array.isArray(claims.roles) || claims.roles.length < 1 || new Set(claims.roles).size !== claims.roles.length || !claims.roles.every((r) => ROLES.includes(r))) return reject('invalid_request', 'roles is required: one or more of ' + ROLES.join(', '), 422);\nif (claims.purposes !== undefined && (!Array.isArray(claims.purposes) || claims.purposes.length < 1 || new Set(claims.purposes).size !== claims.purposes.length || !claims.purposes.every((p) => typeof p === 'string' && /^[a-z][a-z0-9_]{1,48}$/.test(p)))) return reject('invalid_request', 'purposes, when present, are lowercase codes (1-49 chars)', 422);\n\n// The credential configuration is derived from the CHECKED roles, never taken\n// from the request: a caller-provided configuration is accepted only if it\n// matches the derivation (one role -> <Pascal(role)>RoleCredential, several\n// roles -> FapIotAiRoleCredential), so this endpoint cannot be made to issue a\n// different credential type than the roles that were validated.\nconst pascal = (s) => s.split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('');\nconst derived = claims.roles.length === 1 ? pascal(claims.roles[0]) + 'RoleCredential' : 'FapIotAiRoleCredential';\nif (configuration && configuration !== derived) return reject('invalid_request', 'configuration must be ' + derived + ' for the requested roles', 422);\nmsg._admin.claims = claims;\nmsg._admin.configuration = derived;\nmsg._admin.issuer = issuer; msg._admin.storage = storage; msg._admin.tenant = tenant;\nmsg._admin.region = region; msg._admin.country = country; msg._admin.account = account; msg._admin.vct = vct;\nreturn [msg, null];",
+        "outputs": 2,
+        "x": 420,
+        "y": 100,
+        "wires": [
+            [
+                "dsp-iam-admin-storage"
+            ],
+            [
+                "dsp-iam-admin-event"
+            ]
+        ],
+        "libs": [
+            {
+                "var": "crypto",
+                "module": "crypto"
+            }
+        ]
+    },
+    {
+        "id": "dsp-iam-admin-storage",
+        "type": "function",
+        "z": "tab-dsp-iam-admin",
+        "name": "build DCQL query — tenant storage (participant credential)",
+        "func": "// The DCQL query for this tenant's participant credential in its storage (the\n// same query iam.issue uses): the org_did check needs the credential's sub.\nmsg.url = msg._admin.storage + '/v1/tenants/' + [msg._admin.tenant, 'storage', msg._admin.region, msg._admin.country, msg._admin.account].map(encodeURIComponent).join('/') + '/credentials';\nmsg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.payload = { credentials: [{ id: 'participant', format: 'dc+sd-jwt', meta: { vct_values: [msg._admin.vct] } }] };\nreturn [msg, null];",
+        "outputs": 2,
+        "x": 660,
+        "y": 100,
+        "wires": [
+            [
+                "dsp-iam-admin-storage-http"
+            ],
+            [
+                "dsp-iam-admin-event"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-admin-storage-http",
+        "type": "http request",
+        "z": "tab-dsp-iam-admin",
+        "name": "POST tenant storage /v1/tenants/{t}/storage/{region}/{country}/{account}/credentials (DCQL)",
+        "method": "use",
+        "url": "",
+        "headers": [],
+        "ret": "obj",
+        "x": 900,
+        "y": 100,
+        "wires": [
+            [
+                "dsp-iam-admin-orgcheck"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-admin-orgcheck",
+        "type": "function",
+        "z": "tab-dsp-iam-admin",
+        "name": "participant credential present and its sub == claims.org_did?",
+        "func": "function dspError(code, detail, statusCode) {\n    return {\n        statusCode: statusCode || 401,\n        headers: { 'Content-Type': 'application/json' },\n        payload: { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': code, 'dspace:reason': [detail] }\n    };\n}\n// The storage answer: {groups: [{credentials: {<id>: {data}}}]}. Find this\n// tenant's participant credential and compare its sub with the claims' org_did:\n// role credentials can only be issued for the organisation whose participant\n// credential this tenant holds (the delegation of DEC-1). No credential, or\n// another organisation's -> refuse.\n// Outputs: 1 = issuer offer request, 2 = refusal.\nfunction reject(code, detail, statusCode) {\n    Object.assign(msg, dspError(code, detail, statusCode));\n    msg.iamAdminRejected = true;\n    if (msg._admin) msg._admin.code = code;\n    return [null, msg];\n}\nconst resp = msg.payload;\nconst code = msg.statusCode;\ndelete msg.statusCode;\nif (code !== 200 || !resp || typeof resp !== 'object') return reject('storage_unavailable', 'tenant storage did not answer the query', 502);\nconst nowS = Math.floor(Date.now() / 1000);\nconst payloadOf = (sdjwt) => { try { return JSON.parse(Buffer.from(sdjwt.split('~')[0].split('.')[1], 'base64url').toString('utf8')); } catch (e) { return null; } };\nlet sub = null;\nfor (const g of Array.isArray(resp.groups) ? resp.groups : []) {\n    for (const c of Object.values((g && g.credentials) || {})) {\n        const sdjwt = c && typeof c.data === 'string' ? c.data : null;\n        const p = sdjwt && sdjwt.includes('~') ? payloadOf(sdjwt) : null;\n        if (!p || (typeof p.exp === 'number' && p.exp <= nowS)) continue;\n        if (typeof p.sub === 'string') { sub = p.sub; break; }\n    }\n    if (sub) break;\n}\nif (!sub) return reject('no_credential', 'no valid participant credential in the tenant storage — fail closed', 500);\nif (sub !== msg._admin.claims.org_did) return reject('org_mismatch', 'role credentials can only be issued for the organisation of this tenant\\'s participant credential (' + sub + ')', 403);\nreturn [msg, null];",
+        "outputs": 2,
+        "x": 660,
+        "y": 200,
+        "wires": [
+            [
+                "dsp-iam-admin-issuer"
+            ],
+            [
+                "dsp-iam-admin-event"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-admin-issuer",
+        "type": "function",
+        "z": "tab-dsp-iam-admin",
+        "name": "build request — issuer offer (role credential)",
+        "func": "// Ask the issuer for an OID4VCI offer for the role credential. IAM_ISSUER_URL is\n// the issuing API base; locally the W-Stack test issuer's POST /offers\n// (infrastructure/wstack/local/issuer/issuer.js) answers {id, offer, qr,\n// configuration, title}. The production offer API (PCM Cloud issuer / W-Stack\n// issuance service) is ESB-side and to be confirmed; the call fails closed when\n// IAM_ISSUER_URL is unset (checked in the auth node).\nconst p = { roles: msg._admin.claims.roles, claims: msg._admin.claims, configuration: msg._admin.configuration };\nmsg.url = msg._admin.issuer + '/offers';\nmsg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.payload = p;\nreturn [msg, null];",
+        "outputs": 2,
+        "x": 900,
+        "y": 200,
+        "wires": [
+            [
+                "dsp-iam-admin-issuer-http"
+            ],
+            [
+                "dsp-iam-admin-event"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-admin-issuer-http",
+        "type": "http request",
+        "z": "tab-dsp-iam-admin",
+        "name": "POST issuer /offers",
+        "method": "use",
+        "url": "",
+        "headers": [],
+        "ret": "obj",
+        "x": 1120,
+        "y": 200,
+        "wires": [
+            [
+                "dsp-iam-admin-done"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-admin-done",
+        "type": "function",
+        "z": "tab-dsp-iam-admin",
+        "name": "offer created? answer with the link/QR; record the issuance",
+        "func": "// The issuer's answer: {id, offer, qr, configuration, title}. The offer link is\n// what the administrator hands to the user's wallet (QR code or link). The claims\n// are never echoed back. The offer id is returned and recorded in the ORCE\n// context (iamAdminIssuances) so a later revocation can be tied to this issuance.\nconst resp = msg.payload;\nconst code = msg.statusCode;\ndelete msg.statusCode;\nconst a = msg._admin || {};\nmsg.headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };\nif (code === 200 && resp && typeof resp === 'object' && typeof resp.offer === 'string' && resp.offer) {\n    a.result = 'offered';\n    msg.statusCode = 201;\n    msg.payload = { status: 'offered', id: resp.id || null, offer: resp.offer, qr: resp.qr || null, configuration: resp.configuration || null, title: resp.title || null, correlationId: a.correlationId || null };\n    // The status list entry only exists once the credential is signed at\n    // redemption; when the issuer's answer already carries it, record it so a\n    // later revocation can be tied to this issuance.\n    const st = (resp && typeof resp.status === 'object' && resp.status) || {};\n    const entry = {};\n    const eUri = typeof resp.statusListUri === 'string' ? resp.statusListUri : (typeof st.uri === 'string' ? st.uri : null);\n    if (eUri) entry.statusListUri = eUri;\n    const eList = Number.isInteger(resp.listId) ? resp.listId : (Number.isInteger(st.listId) ? st.listId : null);\n    if (eList !== null) entry.listId = eList;\n    const eIdx = Number.isInteger(resp.index) ? resp.index : (Number.isInteger(st.index) ? st.index : null);\n    if (eIdx !== null) entry.index = eIdx;\n    const issued = global.get('iamAdminIssuances') || [];\n    issued.unshift(Object.assign({ id: resp.id || null, org_did: a.claims && a.claims.org_did, roles: a.claims && a.claims.roles, configuration: a.configuration || null, correlationId: a.correlationId || null, at: new Date().toISOString() }, entry));\n    global.set('iamAdminIssuances', issued.slice(0, 100));\n} else {\n    a.result = 'issuance_failed'; a.code = 'issuance_failed';\n    msg.statusCode = 502;\n    msg.payload = { error: 'issuance_failed', reason: (resp && typeof resp === 'object' && (resp.error || resp.message)) ? String(resp.error || resp.message).slice(0, 200) : 'the issuer returned no offer', correlationId: a.correlationId || null };\n}\nreturn msg;",
+        "outputs": 1,
+        "x": 1330,
+        "y": 200,
+        "wires": [
+            [
+                "dsp-iam-admin-event"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-admin-event",
+        "type": "function",
+        "z": "tab-dsp-iam-admin",
+        "name": "log iam.admin.issue event with correlation id",
+        "func": "// Structured issuance event with the correlation id (FR-IAM-010). Personal data\n// (name, email) is never logged (NFR-ICAM-04): only org_did and roles.\nconst a = msg._admin || {};\nconst event = {\n    event: 'iam.admin.issue',\n    correlationId: a.correlationId || null,\n    at: new Date().toISOString(),\n    result: a.result || (msg.iamAdminRejected ? 'refused' : 'offered'),\n    org_did: a.claims && a.claims.org_did || null,\n    roles: a.claims && a.claims.roles || null,\n    configuration: a.configuration || null,\n    code: (msg.iamAdminRejected && msg.payload && msg.payload['dspace:code']) || a.code || null\n};\nnode.warn(JSON.stringify(event));\ndelete msg._admin;\nreturn msg;",
+        "outputs": 1,
+        "x": 1540,
+        "y": 160,
+        "wires": [
+            [
+                "dsp-iam-admin-resp"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-admin-resp",
+        "type": "http response",
+        "z": "tab-dsp-iam-admin",
+        "name": "",
+        "statusCode": "",
+        "headers": {},
+        "x": 1740,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "dsp-iam-revoke-in",
+        "type": "http in",
+        "z": "tab-dsp-iam-admin",
+        "name": "DELETE /iam/admin/credentials",
+        "url": "/iam/admin/credentials",
+        "method": "delete",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 170,
+        "y": 320,
+        "wires": [
+            [
+                "dsp-iam-revoke-auth"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-revoke-in-post",
+        "type": "http in",
+        "z": "tab-dsp-iam-admin",
+        "name": "POST /iam/admin/credentials/revoke (alias: some clients drop DELETE bodies)",
+        "url": "/iam/admin/credentials/revoke",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 170,
+        "y": 380,
+        "wires": [
+            [
+                "dsp-iam-revoke-auth"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-revoke-auth",
+        "type": "function",
+        "z": "tab-dsp-iam-admin",
+        "name": "admin check, config, validate {statusListUri, index}; build the revoke POST",
+        "func": "function dspError(code, detail, statusCode) {\n    return {\n        statusCode: statusCode || 401,\n        headers: { 'Content-Type': 'application/json' },\n        payload: { '@context': 'https://w3id.org/dspace/2025/1/context.jsonld', '@type': 'dspace:Error', 'dspace:code': code, 'dspace:reason': [detail] }\n    };\n}\n// DELETE /iam/admin/credentials — revoke a role credential's status list entry.\n// Admin only (Bearer DSP_ADMIN_TOKEN). Body: {statusListUri: \"https://<issuer\n// host>/api/status/<listId>\", index: <int>} — the status entry the credential\n// points to. The URI must belong to a trusted issuer: its host is the did:web\n// host of one of DSP_TRUSTED_ISSUERS. The revocation is sent to the issuer's\n// status list service with its real route (eclipse-xfsc/statuslist-service,\n// design/design.go): POST {IAM_STATUS_URL}/status/{tenantId}/{listId}/revoke/{index}\n// — the list id is an integer. The service fails closed when IAM_STATUS_URL is\n// unset. Effect within 5 minutes: the status list is checked at the next login\n// and at every DSP request, and tokens live 5 minutes with no offline refresh\n// (DEC-6). Outputs: 1 = status request, 2 = refusal.\nfunction reject(code, detail, statusCode) {\n    Object.assign(msg, dspError(code, detail, statusCode));\n    msg.iamAdminRejected = true;\n    if (msg._revoke) msg._revoke.code = code;\n    return [null, msg];\n}\nconst reqHeaders = (msg.req && msg.req.headers) || {};\nconst cid = reqHeaders['x-correlation-id'];\nmsg._revoke = { correlationId: (typeof cid === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(cid)) ? cid : crypto.randomUUID() };\nif (msg.res && typeof msg.res.set === 'function') msg.res.set('X-Correlation-Id', msg._revoke.correlationId);\n\nconst admin = env.get('DSP_ADMIN_TOKEN') || '';\nconst auth = reqHeaders.authorization || '';\nconst m = /^Bearer\\s+(\\S+)$/i.exec(auth.trim());\nconst given = m ? Buffer.from(m[1]) : Buffer.alloc(0);\nif (!admin || given.length !== Buffer.byteLength(admin) || !crypto.timingSafeEqual(given, Buffer.from(admin))) return reject('unauthorized', 'admin token required', 401);\n\nconst statusBase = (env.get('IAM_STATUS_URL') || '').replace(/\\/+$/, '');\nconst tenant = env.get('OCM_TENANT') || '';\nconst roleIssuer = env.get('DSP_ROLE_ISSUER') || '';\nif (!statusBase || !tenant || !roleIssuer) return reject('config_missing', 'IAM_STATUS_URL, OCM_TENANT and DSP_ROLE_ISSUER are required — fail closed', 500);\n\nconst b = msg.payload && typeof msg.payload === 'object' && !Array.isArray(msg.payload) ? msg.payload : null;\nif (!b) return reject('invalid_request', 'a JSON object {statusListUri, index} is required', 422);\nlet u = null;\ntry { u = new url.URL(typeof b.statusListUri === 'string' ? b.statusListUri : ''); } catch (e) { u = null; }\nif (!u || u.protocol !== 'https:') return reject('invalid_request', 'statusListUri must be an https URL', 422);\nconst didToUrl = (did) => {\n    if (typeof did !== 'string' || !did.startsWith('did:web:')) return null;\n    const segs = did.slice('did:web:'.length).split(':').map(decodeURIComponent);\n    return 'https://' + segs.join('/');\n};\n// The host must be the ROLE issuer's (DSP_ROLE_ISSUER, this organisation's own\n// issuer) — not DSP_TRUSTED_ISSUERS, which lists the federation's\n// participant-credential issuers and would refuse legitimate revocations.\nconst roleHosts = roleIssuer.split(/[\\s,]+/).filter(Boolean).map(didToUrl).filter(Boolean)\n    .map((x) => { try { return new url.URL(x).host; } catch (e) { return null; } }).filter(Boolean);\nif (roleHosts.length === 0 || !roleHosts.includes(u.host)) return reject('untrusted_issuer', 'statusListUri host is not the role issuer (DSP_ROLE_ISSUER): ' + u.host, 422);\n// The status list address is <role issuer>/api/status/<listId>: any other path\n// (another tenant or list path) is refused — the flow always revokes in this\n// organisation's own tenant (OCM_TENANT) at the given list and index.\nconst segs = u.pathname.split('/').filter(Boolean);\nconst id = segs.length === 3 && segs[0] === 'api' && segs[1] === 'status' ? segs[2] : '';\nif (!/^\\d+$/.test(id)) return reject('invalid_request', 'statusListUri must be <role issuer>/api/status/<listId> with an integer list id', 422);\nconst index = b.index;\nif (!Number.isSafeInteger(index) || index < 0) return reject('invalid_request', 'index must be a non-negative safe integer', 422);\n\nmsg._revoke.statusListUri = u.href;\nmsg._revoke.id = id;\nmsg._revoke.index = index;\nmsg.url = statusBase + '/status/' + encodeURIComponent(tenant) + '/' + encodeURIComponent(id) + '/revoke/' + index;\nmsg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.payload = '';\n// Tie the revocation to an issuance of this tenant when the status entry is\n// known: iamAdminIssuances is in-memory, capped at 100 and lost at restart (a\n// known limit, see docs/icam/iam-admin-flow.md). A status list holds many\n// credentials, so several records can share the same list: each recorded\n// index stays revocable on its own. Refuse only when the list is known to\n// this tenant (records on it carry indexes) and none of them is the requested\n// index — then the entry was not issued here. When no record on the list\n// carries an index (status entry unknown at offer time), only the\n// trusted-host check above applies.\nconst records = global.get('iamAdminIssuances') || [];\nlet matched = null;\nlet knownIndexes = false;\nfor (const rec of records) {\n    if (!rec || typeof rec.statusListUri !== 'string') continue;\n    let ru = null;\n    try { ru = new url.URL(rec.statusListUri); } catch (e) { continue; }\n    if (ru.host !== u.host || ru.pathname !== u.pathname) continue;\n    if (Number.isInteger(rec.index)) {\n        knownIndexes = true;\n        if (rec.index === index) matched = rec;\n    }\n}\nif (knownIndexes && !matched) return reject('index_mismatch', 'no issuance of this tenant on status list ' + id + ' has index ' + index, 422);\nmsg._revoke.statusEntryKnown = !!matched;\nif (matched) msg._revoke.issuanceId = matched.id || null;\nreturn [msg, null];",
+        "outputs": 2,
+        "x": 460,
+        "y": 320,
+        "wires": [
+            [
+                "dsp-iam-revoke-http"
+            ],
+            [
+                "dsp-iam-revoke-event"
+            ]
+        ],
+        "libs": [
+            {
+                "var": "crypto",
+                "module": "crypto"
+            },
+            {
+                "var": "url",
+                "module": "url"
+            }
+        ]
+    },
+    {
+        "id": "dsp-iam-revoke-http",
+        "type": "http request",
+        "z": "tab-dsp-iam-admin",
+        "name": "POST status list service /status/{tenantId}/{listId}/revoke/{index}",
+        "method": "use",
+        "url": "",
+        "headers": [],
+        "ret": "obj",
+        "x": 780,
+        "y": 320,
+        "wires": [
+            [
+                "dsp-iam-revoke-done"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-revoke-done",
+        "type": "function",
+        "z": "tab-dsp-iam-admin",
+        "name": "revocation confirmed?",
+        "func": "// The statuslist-service answers 200 with {tenantId, listId, index, status}.\nconst resp = msg.payload;\nconst code = msg.statusCode;\ndelete msg.statusCode;\nconst r = msg._revoke || {};\nmsg.headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };\nif (code === 200) {\n    r.result = 'revoked';\n    msg.statusCode = 200;\n    msg.payload = { status: 'revoked', id: r.id, index: r.index, correlationId: r.correlationId || null };\n    if (r.issuanceId) {\n        const recs = global.get('iamAdminIssuances') || [];\n        for (const rec of recs) {\n            if (rec && rec.id === r.issuanceId) { rec.revoked = true; rec.revokedAt = new Date().toISOString(); }\n        }\n        global.set('iamAdminIssuances', recs);\n    }\n} else {\n    r.result = 'revocation_failed'; r.code = 'revocation_failed';\n    msg.statusCode = 502;\n    msg.payload = { error: 'revocation_failed', reason: 'the status list service did not confirm the revocation', correlationId: r.correlationId || null };\n}\nreturn msg;",
+        "outputs": 1,
+        "x": 1010,
+        "y": 320,
+        "wires": [
+            [
+                "dsp-iam-revoke-event"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-revoke-event",
+        "type": "function",
+        "z": "tab-dsp-iam-admin",
+        "name": "log iam.admin.revoke event with correlation id",
+        "func": "const r = msg._revoke || {};\nconst event = {\n    event: 'iam.admin.revoke',\n    correlationId: r.correlationId || null,\n    at: new Date().toISOString(),\n    result: r.result || (msg.iamAdminRejected ? 'refused' : 'revoked'),\n    id: r.id || null,\n    issuance: r.issuanceId || null,\n    statusEntryKnown: r.statusEntryKnown === true,\n    index: r.index !== undefined ? r.index : null,\n    code: (msg.iamAdminRejected && msg.payload && msg.payload['dspace:code']) || r.code || null\n};\nnode.warn(JSON.stringify(event));\ndelete msg._revoke;\nreturn msg;",
+        "outputs": 1,
+        "x": 1210,
+        "y": 320,
+        "wires": [
+            [
+                "dsp-iam-revoke-resp"
+            ]
+        ]
+    },
+    {
+        "id": "dsp-iam-revoke-resp",
+        "type": "http response",
+        "z": "tab-dsp-iam-admin",
+        "name": "",
+        "statusCode": "",
+        "headers": {},
+        "x": 1400,
+        "y": 320,
+        "wires": []
+    }
+]

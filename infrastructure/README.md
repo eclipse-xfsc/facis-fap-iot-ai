@@ -93,6 +93,9 @@ kubectl apply -f infrastructure/orce/kafka-cert-expiry-cronjob.yaml
 
 # 6. Ingress (after nginx-ingress controller is installed)
 kubectl apply -f infrastructure/ingress/facis-ingress.yaml
+# Blocks /iam/admin/* on the public ingress (longer-prefix rule + denylist 403);
+# apply after facis-ingress.yaml so both rules are in place
+kubectl apply -f infrastructure/ingress/facis-ingress-iam-admin-block.yaml
 
 # 7. Monitoring (PrometheusRule — assumes kube-prometheus-stack is up)
 kubectl apply -f infrastructure/monitoring/alerts/facis-alerts.yaml
@@ -179,6 +182,15 @@ Single nginx Ingress on host `fap-iotai.facis.cloud` exposing `/orce`,
 `/ai`, `/dsp`, and `/api/v1` (the simulation REST snapshot API). TLS via
 `facis-wild` Secret (managed by the FACIS team — see
 `services/simulation/docs/orce-runtime/operations-runbook.md`).
+
+### `ingress/facis-ingress-iam-admin-block.yaml`
+
+Second Ingress on the same host whose longer `/iam/admin` Prefix rule wins
+over the `/iam` rule of `facis-ingress.yaml`; its
+`denylist-source-range: "0.0.0.0/0, ::/0"` annotation makes ingress-nginx
+answer 403 for every source on that path. No snippet annotation is used
+(snippets are off by default in current ingress-nginx). In-cluster callers
+use the connector Service directly and are unaffected.
 
 ### `monitoring/`
 
