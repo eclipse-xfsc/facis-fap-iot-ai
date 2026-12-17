@@ -146,42 +146,81 @@ test("correlation id propagated + decision event is credential-free", () => {
     assert.ok(!evBlock.includes("credentialSubject"), "decision event must not carry VC content");
 });
 
-test("every insight POST flow calls the shared verifier before policy", () => {
+test("every insight POST flow calls the shared verifier, then the shared policy gate", () => {
     for (const name of INSIGHT_FLOWS) {
         const flow = readFlow(name);
-        const call = flow.find((n) => n.type === "link call");
-        assert.ok(call, `${name}: link call missing`);
-        assert.deepEqual(call.links, ["aiinsight_auth_verify_in"]);
+        const calls = flow.filter((n) => n.type === "link call");
+        const auth = calls.find((n) => n.links.includes("aiinsight_auth_verify_in"));
+        const policy = calls.find((n) => n.links.includes("aiinsight_policy_gate_in"));
+        assert.ok(auth, `${name}: verifier link call missing`);
+        assert.ok(policy, `${name}: policy link call missing`);
+        // the verifier runs before the policy gate: auth -> switch -> declare
+        // reads -> policy. The auth link call returns on ONE wire (link call
+        // nodes have a single output at run time) into a switch on
+        // msg.statusCode: refusals (>=400) go to the error response, the rest
+        // continues.
+        assert.ok(flow.indexOf(auth) < flow.indexOf(policy), `${name}: auth must come before policy`);
+        const swAuth = flow.find((n) => n.id === auth.wires[0][0]);
+        assert.ok(swAuth && swAuth.type === "switch" && swAuth.property === "statusCode",
+            `${name}: auth return routed by a statusCode switch`);
+        const declare = flow.find((n) => n.id === swAuth.wires[1][0]);
+        assert.ok(declare && declare.type === "function" && declare.func.includes("_lakehouseReads"),
+            `${name}: a node must declare msg._lakehouseReads between auth and policy`);
+        assert.deepEqual(declare.wires, [[policy.id]], `${name}: declare -> policy`);
+        assert.equal(policy.wires.length, 1, "policy link call returns on one wire only");
+        const swPolicy = flow.find((n) => n.id === policy.wires[0][0]);
+        assert.ok(swPolicy && swPolicy.type === "switch" && swPolicy.property === "statusCode",
+            `${name}: policy return routed by a statusCode switch (denied never continues)`);
+        assert.deepEqual(swPolicy.rules, [{ t: "gte", v: "400", vt: "num" }, { t: "else" }]);
+        assert.equal(swPolicy.checkall, "false");
     }
 });
 
-test("policy nodes never read roles from headers (the header-trust mode is removed)", () => {
+test("policy gate never reads roles from headers (the header-trust mode is removed)", () => {
+    // the single shared copy of PolicyAndRateLimit lives in ai-insight-policy.json
+    const policyFlow = readFlow("ai-insight-policy.json");
+    const policy = policyFlow.find((n) => n.type === "function" && (n.name || "") === "PolicyAndRateLimit");
+    assert.ok(policy, "shared policy node missing in ai-insight-policy.json");
+    assert.match(policy.func, /if \(msg\.authRejected\)/);
+    assert.match(policy.func, /msg\.identity && Array\.isArray\(msg\.identity\.roles\)/);
+    assert.ok(!policy.func.includes("authMode") && !policy.func.includes("ROLE_HEADER"),
+        "header-trust path removed — identity comes from msg.identity only");
+    assert.match(policy.func, /subject \+ '\|' \+ \(agreementId/);
+    // the endpoint flows must not keep a local copy of the gate anymore
     for (const name of INSIGHT_FLOWS) {
         const flow = readFlow(name);
-        const policy = flow.find((n) => n.type === "function" && (n.name || "") === "PolicyAndRateLimit");
-        assert.ok(policy, `${name}: policy node missing`);
-        assert.match(policy.func, /if \(msg\.authRejected\)/);
-        assert.match(policy.func, /msg\.identity && Array\.isArray\(msg\.identity\.roles\)/);
-        assert.ok(!policy.func.includes("authMode") && !policy.func.includes("ROLE_HEADER"),
-            `${name}: header-trust path removed — identity comes from msg.identity only`);
-        assert.match(policy.func, /subject \+ '\|' \+ \(agreementId/);
+        assert.ok(!flow.find((n) => n.type === "function" && (n.name || "") === "PolicyAndRateLimit"),
+            `${name}: local PolicyAndRateLimit copy must be gone`);
     }
 });
 
-test("GET /latest and /outputs are gated behind the verifier", () => {
+test("GET /latest and /outputs are gated behind the verifier and the shared role gate", () => {
     for (const [name, httpInId] of [
         ["ai-insight-latest.json", "http_in_insights_latest_v1"],
         ["ai-insight-outputs.json", "http_in_output_by_id_v1"],
     ]) {
         const flow = readFlow(name);
         const httpIn = flow.find((n) => n.id === httpInId);
-        const call = flow.find((n) => n.type === "link call");
-        assert.ok(call, `${name}: link call missing`);
-        assert.deepEqual(httpIn.wires, [[call.id]], `${name}: http in must feed the verifier`);
-        const gate = flow.find((n) => (n.name || "") === "RequireVerifiedRole");
-        assert.ok(gate, `${name}: gate node missing`);
-        assert.match(gate.func, /msg\.authRejected/);
+        const calls = flow.filter((n) => n.type === "link call");
+        const auth = calls.find((n) => n.links.includes("aiinsight_auth_verify_in"));
+        const rolegate = calls.find((n) => n.links.includes("aiinsight_role_gate_in"));
+        assert.ok(auth, `${name}: verifier link call missing`);
+        assert.ok(rolegate, `${name}: role-gate link call missing`);
+        assert.deepEqual(httpIn.wires, [[auth.id]], `${name}: http in must feed the verifier`);
+        // verifier returns on one wire into a statusCode switch; the allow
+        // branch continues to the role gate
+        const swAuth = flow.find((n) => n.id === auth.wires[0][0]);
+        assert.ok(swAuth && swAuth.type === "switch", `${name}: verifier -> statusCode switch`);
+        assert.deepEqual(swAuth.wires[1], [rolegate.id], `${name}: verifier allow -> role gate`);
+        assert.equal(rolegate.wires.length, 1, "role-gate link call returns on one wire only");
+        const swGate = flow.find((n) => n.id === rolegate.wires[0][0]);
+        assert.ok(swGate && swGate.type === "switch" && swGate.property === "statusCode",
+            `${name}: role-gate return routed by a statusCode switch (denied never continues)`);
     }
+    const roleFlow = readFlow("ai-insight-role-gate.json");
+    const gate = roleFlow.find((n) => n.type === "function" && (n.name || "") === "RequireVerifiedRole");
+    assert.ok(gate, "shared RequireVerifiedRole node missing in ai-insight-role-gate.json");
+    assert.match(gate.func, /msg\.authRejected/);
 });
 
 test("openapi spec declares bearerAuth and no x-user-roles parameter", () => {

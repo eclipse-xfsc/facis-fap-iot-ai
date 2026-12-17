@@ -1,0 +1,6 @@
+{
+  "name": "82-lakehouse-rowfilter-unlisted-role-deny",
+  "query": "facis/lakehouse/row_filter",
+  "input": {"roles": ["data_scientist"], "layer": "gold", "table": "net_grid_hourly"},
+  "expect": "deny"
+}

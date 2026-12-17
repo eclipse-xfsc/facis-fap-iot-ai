@@ -53,5 +53,58 @@ for fixture in "${here}"/fixtures/*.json; do
     fi
 done
 
+# --- drift check: the ODRL contract templates (services/dsp-connector), the
+# policy vocabulary (bundle/facis/vocabulary/data.json) and the lakehouse row
+# filters are three hand-maintained views of the same contracts. They must
+# agree on dataset, roles and the date window, otherwise the negotiated
+# agreement and the enforced predicate diverge.
+root="$(cd "${here}/../.." && pwd)"
+odrl="${root}/services/dsp-connector/orce/config/contracts.json"
+vocab="${here}/bundle/facis/vocabulary/data.json"
+
+drift_check() { # name, condition
+    total=$((total + 1))
+    if [ "$2" = "0" ]; then
+        echo "ok    drift: $1"
+    else
+        echo "FAIL  drift: $1"
+        failed=$((failed + 1))
+    fi
+}
+
+# every vocabulary contract has a matching ODRL template with the same
+# dataset, roles and date window (odrl:gteq date_from, odrl:lt date_to)
+for ct in $(jq -r '.contracts | keys[]' "${vocab}"); do
+    v_dataset="$(jq -r --arg ct "$ct" '.contracts[$ct].dataset' "${vocab}")"
+    v_roles="$(jq -r --arg ct "$ct" '.contracts[$ct].roles | sort | join(",")' "${vocab}")"
+    v_from="$(jq -r --arg ct "$ct" '.contracts[$ct].date_from' "${vocab}")"
+    v_to="$(jq -r --arg ct "$ct" '.contracts[$ct].date_to' "${vocab}")"
+    o_dataset="$(jq -r --arg ct "$ct" '.contracts[] | select(.contractType == $ct) | .dataset' "${odrl}")"
+    o_roles="$(jq -r --arg ct "$ct" '[.contracts[] | select(.contractType == $ct) | ."odrl:permission"[]."odrl:constraint"[] | select(."odrl:leftOperand" == "https://facis.example/odrl/role") | ."odrl:rightOperand"] | sort | join(",")' "${odrl}")"
+    o_from="$(jq -r --arg ct "$ct" '[.contracts[] | select(.contractType == $ct) | ."odrl:permission"[]."odrl:constraint"[] | select(."odrl:leftOperand" == "odrl:dateTime" and ."odrl:operator" == "odrl:gteq") | ."odrl:rightOperand"] | first // ""' "${odrl}")"
+    o_to="$(jq -r --arg ct "$ct" '[.contracts[] | select(.contractType == $ct) | ."odrl:permission"[]."odrl:constraint"[] | select(."odrl:leftOperand" == "odrl:dateTime" and (."odrl:operator" == "odrl:lt" or ."odrl:operator" == "odrl:lteq")) | ."odrl:rightOperand"] | first // ""' "${odrl}")"
+    [ "$v_dataset" = "$o_dataset" ]; drift_check "$ct dataset matches ODRL template" $?
+    [ "$v_roles" = "$o_roles" ]; drift_check "$ct roles match ODRL template" $?
+    [ "$v_from" = "$o_from" ]; drift_check "$ct date_from matches ODRL gteq" $?
+    [ "$v_to" = "$o_to" ]; drift_check "$ct date_to matches ODRL lt" $?
+    # the ODRL date_to must be a strict bound (odrl:lt), matching the SQL
+    # predicate's "<": a lteq here would drift from the enforced predicate
+    lteq="$(jq --arg ct "$ct" '[.contracts[] | select(.contractType == $ct) | ."odrl:permission"[]."odrl:constraint"[] | select(."odrl:leftOperand" == "odrl:dateTime" and ."odrl:operator" == "odrl:lteq")] | length' "${odrl}")"
+    [ "$lteq" = "0" ]; drift_check "$ct ODRL date bound is strict (odrl:lt, not lteq)" $?
+done
+
+# every row_filters entry for a contracted table reuses the contract's date
+# literals (no hand-written divergence of the window)
+table="gold.net_grid_hourly"
+for ct in $(jq -r --arg t "$table" '.contracts | to_entries[] | select(.value.layer + "." + .value.table == $t) | .key' "${vocab}"); do
+    v_from="$(jq -r --arg ct "$ct" '.contracts[$ct].date_from' "${vocab}")"
+    role="$(jq -r --arg ct "$ct" '.contracts[$ct].roles[0]' "${vocab}")"
+    [ -n "$v_from" ] || continue # admin contract: no date bound, nothing to check
+    lit="${v_from/T/ }"; lit="${lit/Z/}"
+    pred="$(jq -r --arg t "$table" --arg r "$role" '.lakehouse.row_filters[$t][] | select(.roles | index($r)) | .predicate' "${vocab}")"
+    case "$pred" in *"$lit"*) rc=0;; *) rc=1;; esac
+    drift_check "row filter for role '$role' carries the contract date literal '$lit'" $rc
+done
+
 echo "${total} fixtures, ${failed} failed"
 [ "${failed}" -eq 0 ]

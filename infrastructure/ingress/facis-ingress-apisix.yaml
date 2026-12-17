@@ -1,0 +1,31 @@
+# REST data-access interface via APISIX (SRS §6.3.4, CR Flow D / FR-IAM-009).
+# nginx-ingress picks the longest matching prefix, so /lakehouse is served by
+# APISIX even though other paths go to the ORCE pods. TLS 1.3 at the edge
+# (NFR-ICAM-01), same wildcard cert as the main ingress.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: facis-ingress-apisix
+  namespace: orce
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-protocols: "TLSv1.3"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - fap-iotai.facis.cloud
+      secretName: facis-wild
+  rules:
+    - host: fap-iotai.facis.cloud
+      http:
+        paths:
+          - path: /lakehouse
+            pathType: Prefix
+            backend:
+              service:
+                name: facis-apisix
+                port:
+                  number: 9080

@@ -77,7 +77,9 @@ spec:
 {{- end }}
 {{- if .Values.policyEngine.enabled }}
 ---
-# Policy engine: from the login provider only.
+# Policy engine: from the login provider (guard) and from the orce
+# namespace, where the APISIX gateway, the DSP connector ORCE and the
+# ai-insight ORCE/UI call facis.* policies on 8181.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -96,6 +98,11 @@ spec:
             matchLabels:
               {{- $sel | nindent 14 }}
               app.kubernetes.io/component: login-provider
+      ports: [{ port: 8181 }]
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: orce
       ports: [{ port: 8181 }]
 {{- end }}
 {{- end }}

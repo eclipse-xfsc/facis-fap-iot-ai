@@ -1,0 +1,6 @@
+{
+  "name": "88-lakehouse-enforce-scientist-deny",
+  "query": "facis/lakehouse/enforce",
+  "input": {"roles": ["data_scientist"], "layer": "gold", "table": "net_grid_hourly", "columns": []},
+  "expect": "deny"
+}

@@ -152,8 +152,13 @@ dsp:
     #    Empty refuses every call. Generate with: openssl rand -hex 32
     adminToken: ""
     # -- Policy engine (OPA) serving infrastructure/opa/bundle, asked
-    #    facis/negotiation/permit before a negotiation is agreed.
-    policyUrl: ""
+    #    facis/negotiation/permit before a negotiation is agreed and
+    #    facis/lakehouse.enforce by the data-serving flow before querying
+    #    Trino (the connector refuses to serve without it). Default: the
+    #    guard chart's policy-engine Service (<guard-release>-policy in the
+    #    guard's namespace; release "guard", namespace "guard-local" in the
+    #    local wstack). Deploy-time value otherwise.
+    policyUrl: "http://guard-policy.guard-local.svc.cluster.local:8181"
     # -- The connector's wallet: its W-Stack tenant. The connector holds no
     #    private key; the tenant's crypto provider signs with the tenant key.
     wallet:
