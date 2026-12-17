@@ -66,11 +66,7 @@ raw JSON collapsed under "raw JSON" (`DEMO_TERMS` in `demo-contract-panel.js`):
 | Consumer (Energy Coop, Org2, assignee) | `did:web:facis.energy-coop.example` |
 | Role admitted | `data_analyst` |
 | Date window | `2026-01-01T00:00:00Z` to `2026-07-01T00:00:00Z` |
-<<<<<<< HEAD
 | Visible columns | `hour`, `avg_consumption_kw`, `avg_generation_kw`, `net_grid_kw` (not `avg_price_eur_per_kwh`, not `estimated_hourly_cost_eur`) |
-=======
-| Visible columns | `hour`, `zone_id`, `consumption_kw`, `net_grid_kw` (not `generation_kw`, not `cost_eur`) |
->>>>>>> fork/fix/apisix-row-column-headers
 
 Click **Create contract**: the description line now names the created agreement
 (a `urn:facis:contract:net-grid-hourly:demo-...` type) and the contract is written

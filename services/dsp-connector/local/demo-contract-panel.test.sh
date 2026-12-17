@@ -49,11 +49,7 @@ COOP="did:web:facis.energy-coop.example"
 LAB="did:web:facis.mobility-lab.example"
 
 echo "[test] create the contract (City -> Energy Coop, data_analyst, H1 2026, 4 columns)"
-<<<<<<< HEAD
 CT="$(api POST /demo/contract "{\"orgDid\":\"$COOP\",\"role\":\"data_analyst\",\"dateFrom\":\"2026-01-01T00:00:00Z\",\"dateTo\":\"2026-07-01T00:00:00Z\",\"columns\":[\"hour\",\"avg_consumption_kw\",\"avg_generation_kw\",\"net_grid_kw\"]}" \
-=======
-CT="$(api POST /demo/contract "{\"orgDid\":\"$COOP\",\"role\":\"data_analyst\",\"dateFrom\":\"2026-01-01T00:00:00Z\",\"dateTo\":\"2026-07-01T00:00:00Z\",\"columns\":[\"hour\",\"zone_id\",\"consumption_kw\",\"net_grid_kw\"]}" \
->>>>>>> fork/fix/apisix-row-column-headers
     | python3 -c "import sys,json; print(json.load(sys.stdin)['contractType'])")"
 echo "[test] contractType=$CT"
 
@@ -61,15 +57,9 @@ check "Energy Coop data_analyst allowed" true "$(allow_of "$CT" data_analyst "$C
 check "Energy Coop operator denied (role)" false "$(allow_of "$CT" operator "$COOP")"
 check "Mobility Lab data_analyst denied (no contract)" false "$(allow_of "$CT" data_analyst "$LAB")"
 
-<<<<<<< HEAD
 cols="$(api POST /demo/check "{\"contractType\":\"$CT\",\"role\":\"data_analyst\",\"org_did\":\"$COOP\",\"columns\":[\"hour\",\"avg_consumption_kw\",\"avg_generation_kw\",\"net_grid_kw\",\"avg_price_eur_per_kwh\",\"estimated_hourly_cost_eur\"]}" \
     | python3 -c "import sys,json; print(','.join(json.load(sys.stdin)['decision']['columns']))")"
 check "columns projected to the contract term" "hour,avg_consumption_kw,avg_generation_kw,net_grid_kw" "$cols"
-=======
-cols="$(api POST /demo/check "{\"contractType\":\"$CT\",\"role\":\"data_analyst\",\"org_did\":\"$COOP\",\"columns\":[\"hour\",\"zone_id\",\"consumption_kw\",\"generation_kw\",\"net_grid_kw\",\"cost_eur\"]}" \
-    | python3 -c "import sys,json; print(','.join(json.load(sys.stdin)['decision']['columns']))")"
-check "columns projected to the contract term" "hour,zone_id,consumption_kw,net_grid_kw" "$cols"
->>>>>>> fork/fix/apisix-row-column-headers
 
 rows="$(api POST /demo/data "{\"contractType\":\"$CT\",\"role\":\"data_analyst\",\"org_did\":\"$COOP\"}" \
     | python3 -c "import sys,json; d=json.load(sys.stdin); print(len(d['rows']))")"

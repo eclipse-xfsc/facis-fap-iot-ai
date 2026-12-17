@@ -62,11 +62,7 @@ const PROVIDER_DID = "did:web:facis.city.example";
 const LAYER = "gold";
 const TABLE = "net_grid_hourly";
 const TIME_COLUMN = "hour";
-<<<<<<< HEAD
 const ALL_COLUMNS = ["hour", "avg_consumption_kw", "avg_generation_kw", "net_grid_kw", "avg_price_eur_per_kwh", "estimated_hourly_cost_eur"];
-=======
-const ALL_COLUMNS = ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw", "cost_eur"];
->>>>>>> fork/fix/apisix-row-column-headers
 
 // the demo contract's terms, fixed so the panel only reads them; they are
 // enforced by OPA exactly as displayed
@@ -75,17 +71,12 @@ const DEMO_TERMS = {
     role: "data_analyst",
     dateFrom: "2026-01-01T00:00:00Z",
     dateTo: "2026-07-01T00:00:00Z",
-<<<<<<< HEAD
     columns: ["hour", "avg_consumption_kw", "avg_generation_kw", "net_grid_kw"],
-=======
-    columns: ["hour", "zone_id", "consumption_kw", "net_grid_kw"],
->>>>>>> fork/fix/apisix-row-column-headers
 };
 
 // canned gold.net_grid_hourly rows: one per month of 2026, deterministic
 const CANNED_ROWS = Array.from({ length: 12 }, (_, i) => {
     const mm = String(i + 1).padStart(2, "0");
-<<<<<<< HEAD
     const avg_consumption_kw = 40 + i * 3;
     const avg_generation_kw = 10 + i * 2;
     const net_grid_kw = avg_consumption_kw - avg_generation_kw;
@@ -97,17 +88,6 @@ const CANNED_ROWS = Array.from({ length: 12 }, (_, i) => {
         net_grid_kw,
         avg_price_eur_per_kwh,
         estimated_hourly_cost_eur: Math.round(net_grid_kw * avg_price_eur_per_kwh * 100) / 100,
-=======
-    const consumption = 40 + i * 3;
-    const generation = 10 + i * 2;
-    return {
-        hour: `2026-${mm}-01T00:00:00Z`,
-        zone_id: "zone-" + ((i % 3) + 1),
-        consumption_kw: consumption,
-        generation_kw: generation,
-        net_grid_kw: consumption - generation,
-        cost_eur: Math.round((consumption * 0.21 + i) * 100) / 100,
->>>>>>> fork/fix/apisix-row-column-headers
     };
 });
 
