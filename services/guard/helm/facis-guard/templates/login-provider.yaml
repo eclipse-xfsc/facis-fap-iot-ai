@@ -41,6 +41,7 @@ data:
   GUARD_STATUS_LIST_ORIGINS: {{ join "," $lp.statusListOrigins | quote }}
   GUARD_WEB_WALLETS: {{ toJson $lp.webWallets | quote }}
   GUARD_ATTEMPT_TTL_SECONDS: {{ $lp.attemptTtlSeconds | quote }}
+  GUARD_REMEMBER_FOR_SECONDS: {{ $lp.rememberForSeconds | default 0 | quote }}
   GUARD_ISSUER_DID_ORIGINS: {{ join "," $lp.issuerDidOrigins | quote }}
   GUARD_STATUS_LIST_BIT_ORDER: {{ $lp.statusListBitOrder | quote }}
   GUARD_DEV: {{ .Values.dev | quote }}
