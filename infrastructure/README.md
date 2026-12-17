@@ -16,7 +16,8 @@ infrastructure/
 ├── README.md                          (this file)
 ├── ingress/
 │   ├── facis-ingress.yaml             nginx Ingress: /orce, /ai, /dsp, /api/v1
-│   └── facis-ingress-apisix.yaml      nginx Ingress /lakehouse -> APISIX (CR Flow D)
+│   ├── facis-ingress-apisix.yaml      nginx Ingress /lakehouse -> APISIX (CR Flow D)
+│   └── facis-ingress-iam-admin-block.yaml  blocks /iam/admin/* on the public ingress (403)
 ├── apisix/                            Apache APISIX REST data gateway (standalone mode)
 ├── monitoring/
 │   ├── values-kube-prometheus.yaml    kube-prometheus-stack values
