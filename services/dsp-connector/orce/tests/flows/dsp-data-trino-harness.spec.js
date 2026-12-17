@@ -44,12 +44,18 @@ function baseWindow(overrides) {
 // them (X-Facis-Gateway / X-Facis-Row-Predicate / X-Facis-Columns, lowercased
 // by Node-RED's http-in). Tests on the enforced path must carry them: without
 // the marker the connector fails closed with gateway_decision_missing.
+const GW_SECRET = 'test-decision-secret';
 function gwHeaders(overrides) {
-    return Object.assign({
+    const h = Object.assign({
         'x-facis-gateway': 'facis-apisix',
         'x-facis-row-predicate': '',
         'x-facis-columns': ''
     }, overrides);
+    // same signing as the gateway's serverless-post-function: HMAC-SHA256 over
+    // "predicate\ncolumns", hex-encoded, in X-Facis-Decision-Sig
+    h['x-facis-decision-sig'] = require('node:crypto').createHmac('sha256', GW_SECRET)
+        .update(h['x-facis-row-predicate'] + '\n' + h['x-facis-columns'], 'utf8').digest('hex');
+    return h;
 }
 
 test('lookup: known assetId resolves schema/table/timeColumn from the real datasets.json', async () => {
@@ -195,7 +201,7 @@ test('policy: OPA allow -> predicate applied and columns projected in the SQL', 
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
             msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst', from: '2026-04-01T00:00:00Z', to: '2026-04-02T00:00:00Z' }) }
         });
         assert.equal(r.sent[0].statusCode, 200);
@@ -227,7 +233,7 @@ test('policy: OPA deny -> 403 policy_denied and Trino is never called', async ()
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
             msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_scientist' }) }
         });
         assert.equal(r.sent[0].statusCode, 403);
@@ -299,7 +305,7 @@ test('policy: OPA unreachable (connection refused) -> 503 policy_engine_unavaila
     await new Promise((resolve) => trino.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + trino.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + deadPort },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + trino.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + deadPort, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
             msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' }) }
         });
         assert.equal(r.sent[0].statusCode, 503);
@@ -324,7 +330,7 @@ test('policy: OPA answers non-JSON -> 503 policy_engine_unavailable, Trino is ne
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
             msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' }) }
         });
         assert.equal(r.sent[0].statusCode, 503);
@@ -360,7 +366,7 @@ test('agreement: known agreement -> facis.contract.enforce_org called, window cl
     try {
         const globalCtx = new Map([['negotiations', NEGOTIATIONS], ['dspCatalogue', CATALOGUE]]);
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, DSP_CONTRACTS_PATH: CONTRACTS_PATH },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET, DSP_CONTRACTS_PATH: CONTRACTS_PATH },
             globalCtx,
             // the consumer asks for a full-year window; the contract clamps it to H1 2026
             msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-1', from: '2026-01-01T00:00:00Z', to: '2027-01-01T00:00:00Z' }) }
@@ -392,7 +398,7 @@ test('agreement: unknown agreementId -> 403 agreement_not_found, OPA and Trino n
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
             globalCtx: new Map([['negotiations', NEGOTIATIONS], ['dspCatalogue', CATALOGUE]]),
             msg: { req: { headers: gwHeaders() }, _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-unknown' }) }
         });
@@ -419,7 +425,7 @@ test('agreement without contract template -> finalized agreement alone authorize
         const negs = { 'neg-2': { id: 'neg-2', state: 'FINALIZED', agreementId: 'agr-2', offerId: 'offer:facis:energy-balance-hourly:read', counterparty: 'did:web:consumer.example.org' } };
         const cat = [{ id: 'dataset:facis:energy-balance-hourly', offers: [{ id: 'offer:facis:energy-balance-hourly:read' }] }];
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, DSP_CONTRACTS_PATH: CONTRACTS_PATH },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET, DSP_CONTRACTS_PATH: CONTRACTS_PATH },
             globalCtx: new Map([['negotiations', negs], ['dspCatalogue', cat]]),
             // no X-Facis-* headers: the direct DSP pull path (/api/data via the ingress)
             msg: { _dspDataWindow: baseWindow({ assetId: 'dataset:facis:energy-balance-hourly', schema: 'gold', table: 'energy_balance_hourly', timeColumn: 'hour', roles: 'data_consumer', agreementId: 'agr-2', from: '2026-04-01T00:00:00Z', to: '2026-04-02T00:00:00Z' }) }
@@ -450,7 +456,7 @@ test('gateway: missing X-Facis-* headers (direct DSP pull path) -> served per th
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
             msg: { _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' }) }
         });
         assert.equal(r.sent[0].statusCode, 200);
@@ -470,7 +476,7 @@ test('gateway: predicate + columns are re-applied and combined with the data pla
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
             msg: {
                 req: { headers: gwHeaders({
                     'x-facis-row-predicate': "hour < TIMESTAMP '2026-07-01 00:00:00'",
@@ -505,7 +511,7 @@ test('gateway: columns that do not overlap the OPA decision -> 403 policy_denied
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
             msg: {
                 req: { headers: gwHeaders({ 'x-facis-columns': '["cost_eur"]' }) },
                 _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' })
@@ -539,7 +545,7 @@ test('gateway: malformed row predicate header -> 502 invalid_gateway_predicate, 
             "hour >= '2026-01-01" // unterminated string literal
         ]) {
             const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-                env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+                env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
                 msg: {
                     req: { headers: gwHeaders({ 'x-facis-row-predicate': bad }) },
                     _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' })
@@ -567,7 +573,7 @@ test('gateway: forged predicate cannot cancel the OPA row filter (additive-only 
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
             msg: {
                 req: { headers: gwHeaders({ 'x-facis-row-predicate': 'hour >= TIMESTAMP \'2026-08-01 00:00:00\'' }) },
                 _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' })
@@ -591,7 +597,7 @@ test('gateway: predicate with parentheses inside a string literal is accepted (q
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
             msg: {
                 req: { headers: gwHeaders({ 'x-facis-row-predicate': "zone_id = 'a(b)c' AND note <> 'x)y'" }) },
                 _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' })
@@ -599,6 +605,67 @@ test('gateway: predicate with parentheses inside a string literal is accepted (q
         });
         assert.equal(r.sent[0].statusCode, 200);
         assert.ok(captured.sql.includes("(zone_id = 'a(b)c' AND note <> 'x)y')"), captured.sql);
+    } finally {
+        server.close();
+    }
+});
+
+test('gateway: marker present but signature invalid/missing -> 502 invalid_gateway_decision, Trino never called', async () => {
+    let trinoHits = 0;
+    const server = http.createServer((req, res) => {
+        trinoHits++;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ columns: [], data: [] }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const env = { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET };
+        const win = baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' });
+        // blind-probe attempt with a WRONG signature
+        const badSig = gwHeaders({ 'x-facis-row-predicate': "EXISTS (SELECT 1 FROM gold.net_grid_hourly WHERE cost_eur > 100)" });
+        badSig['x-facis-decision-sig'] = 'deadbeef';
+        let r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', { env, msg: { req: { headers: badSig }, _dspDataWindow: win } });
+        assert.equal(r.sent[0].statusCode, 502);
+        assert.equal(r.sent[0].payload['dspace:code'], 'invalid_gateway_decision');
+        // signature computed over a DIFFERENT predicate (tampered after signing)
+        const tampered = gwHeaders({ 'x-facis-row-predicate': '' });
+        tampered['x-facis-row-predicate'] = "EXISTS (SELECT 1 FROM gold.net_grid_hourly WHERE cost_eur > 100)";
+        r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', { env, msg: { req: { headers: tampered }, _dspDataWindow: win } });
+        assert.equal(r.sent[0].statusCode, 502);
+        assert.equal(r.sent[0].payload['dspace:code'], 'invalid_gateway_decision');
+        // marker present, signature header missing entirely
+        const noSig = gwHeaders();
+        delete noSig['x-facis-decision-sig'];
+        r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', { env, msg: { req: { headers: noSig }, _dspDataWindow: win } });
+        assert.equal(r.sent[0].statusCode, 502);
+        assert.equal(r.sent[0].payload['dspace:code'], 'invalid_gateway_decision');
+        assert.equal(trinoHits, 0);
+    } finally {
+        server.close();
+    }
+});
+
+test('gateway: unsigned X-Facis-Row-Predicate WITHOUT the marker is ignored (direct DSP path), never applied', async () => {
+    const captured = {};
+    const server = stubOpaAndTrino(
+        { allow: true, reason: 'ok', predicate: "hour >= TIMESTAMP '2026-01-01 00:00:00'", columns: ['hour'] },
+        { columns: [{ name: 'hour' }], data: [] },
+        captured
+    );
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        // a client on the public /api/data path sets only a predicate header,
+        // no X-Facis-Gateway marker and no valid signature
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
+            msg: {
+                req: { headers: { 'x-facis-row-predicate': "EXISTS (SELECT 1 FROM gold.net_grid_hourly WHERE cost_eur > 100)" } },
+                _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' })
+            }
+        });
+        assert.equal(r.sent[0].statusCode, 200);
+        assert.ok(!captured.sql.includes('EXISTS'), captured.sql);
+        assert.ok(captured.sql.includes("(hour >= TIMESTAMP '2026-01-01 00:00:00')"), captured.sql);
     } finally {
         server.close();
     }
@@ -614,7 +681,7 @@ test('gateway: malformed columns header -> 502 invalid_gateway_columns, Trino ne
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
         const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
-            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port },
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
             msg: {
                 req: { headers: gwHeaders({ 'x-facis-columns': 'not-json' }) },
                 _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' })

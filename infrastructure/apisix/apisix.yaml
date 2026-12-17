@@ -11,8 +11,11 @@
 # The full OPA decision (allow + predicate + columns) is forwarded to the DSP
 # pod as X-Facis-Gateway / X-Facis-Row-Predicate / X-Facis-Columns headers by
 # the route's serverless-post-function (the core opa plugin only reads
-# `allow`); the DSP connector re-applies them additively on top of its own OPA
-# decision (requests on the direct /api/data pull path arrive without them).
+# `allow`), signed with X-Facis-Decision-Sig (HMAC of "predicate\ncolumns" with
+# FACIS_DECISION_HMAC_SECRET, shared with the connector): the DSP connector
+# verifies the signature before applying them and fails closed on a bad one
+# (requests on the direct /api/data pull path arrive without them and get the
+# connector's own org-level OPA enforcement).
 #
 # Deploy: kubectl apply -f infrastructure/apisix/apisix.yaml
 #   - Secret/facis-apisix-oidc (client_secret of the OIDC client
@@ -51,11 +54,12 @@ data:
       enable_admin: false
       enable_control: false
     nginx_config:
-      # expose FACIS_POLICY_URL to the nginx workers: without this entry
-      # os.getenv("FACIS_POLICY_URL") returns nil inside the Lua plugins
+      # expose these to the nginx workers: without an entry here
+      # os.getenv(...) returns nil inside the Lua plugins
       # (verified on apache/apisix:3.13.0-debian)
       envs:
         - FACIS_POLICY_URL
+        - FACIS_DECISION_HMAC_SECRET
     plugins:
       - openid-connect
       - opa
@@ -127,7 +131,10 @@ data:
           # connector treats the headers as purely additive (it can only
           # narrow its own OPA decision with them, never widen it), because
           # the direct /api/data pull path bypasses this gateway and must keep
-          # working without the headers.
+          # working without the headers. Since /api/data is also public through
+          # the ingress, the headers are signed (X-Facis-Decision-Sig, HMAC with
+          # FACIS_DECISION_HMAC_SECRET shared with the connector) and the
+          # connector rejects a missing/invalid signature with 502.
           serverless-post-function:
             phase: access
             functions:
@@ -179,9 +186,21 @@ data:
                     if type(result.columns) == "table" then
                         cols_hdr = string.gsub(cjson.encode(result.columns), "[\r\n]+", "")
                     end
+                    -- /api/data is ALSO public through the ingress (bypassing this
+                    -- gateway), so the decision headers must be unforgeable:
+                    -- sign "predicate\ncolumns" with the shared secret; the DSP
+                    -- connector verifies X-Facis-Decision-Sig before applying them
+                    -- (and fails closed on a bad signature)
+                    local sig_secret = os.getenv("FACIS_DECISION_HMAC_SECRET")
+                    if not sig_secret or sig_secret == "" then
+                        return 503, "FACIS_DECISION_HMAC_SECRET is not configured"
+                    end
+                    local str = require("resty.string")
+                    local sig = str.to_hex(ngx.hmac_sha256(sig_secret, predicate .. "\n" .. cols_hdr))
                     ngx.req.set_header("X-Facis-Gateway", "facis-apisix")
                     ngx.req.set_header("X-Facis-Row-Predicate", predicate)
                     ngx.req.set_header("X-Facis-Columns", cols_hdr)
+                    ngx.req.set_header("X-Facis-Decision-Sig", sig)
                 end
           # Externalized rate limiter (NF-12 follow-up / deviation D-2):
           # 10 req/min per client. Keyed on the forwarded client address —
@@ -261,12 +280,23 @@ spec:
                   name: facis-apisix-oidc
                   key: client-secret
             # Base URL of the policy engine used by the route's
-            # serverless-pre-function to forward the facis.apisix decision
+            # serverless-post-function to forward the facis.apisix decision
             # (predicate/columns) as upstream headers. Deploy-time value, NO
             # local default: same engine as the opa plugin's host above
             # (release "guard", namespace "guard-local" in the local wstack).
             - name: FACIS_POLICY_URL
               value: "REPLACE-AT-DEPLOY: http://<guard-release>-policy.<guard-namespace>.svc.cluster.local:8181"
+            # Shared secret for signing the X-Facis-* decision headers
+            # (X-Facis-Decision-Sig). The DSP connector pod must carry the
+            # SAME value as FACIS_DECISION_HMAC_SECRET (chart value
+            # dsp.decisionHmacSecret). NOT in this manifest: create it via
+            # External Secrets Operator / OpenBao like facis-apisix-oidc
+            # (NFR-ICAM-01).
+            - name: FACIS_DECISION_HMAC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: facis-apisix-decision-hmac
+                  key: hmac-secret
           readinessProbe:
             tcpSocket: { port: http }
             periodSeconds: 5

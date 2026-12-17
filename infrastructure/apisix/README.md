@@ -27,8 +27,12 @@ Adds the API gateway that the SRS names as the lakehouse's REST interface
   preserved) re-queries the same `facis/apisix/result` policy and forwards the
   full decision to the DSP pod as `X-Facis-Gateway` / `X-Facis-Row-Predicate` /
   `X-Facis-Columns` request headers (`ngx.req.set_header` overwrites any
-  client-supplied value). The data plane re-applies them in
-  `dsp-data-trino-fn` PURELY ADDITIVELY on top of its own OPA decision
+  client-supplied value), signed with `X-Facis-Decision-Sig` (HMAC-SHA256 over
+  `predicate\ncolumns` with `FACIS_DECISION_HMAC_SECRET`, shared with the
+  connector via the chart value `dsp.decisionHmacSecret`): because `/api/data`
+  is also public through the ingress, the connector only applies the headers
+  when the signature verifies and answers 502 otherwise. The data plane
+  re-applies them in `dsp-data-trino-fn` PURELY ADDITIVELY on top of its own OPA decision
   (conjunction of row predicates, intersection of column projections), so a
   forged header on the public `/api/data` path (which bypasses this gateway,
   see `infrastructure/ingress/facis-ingress.yaml`) can only narrow the result,
