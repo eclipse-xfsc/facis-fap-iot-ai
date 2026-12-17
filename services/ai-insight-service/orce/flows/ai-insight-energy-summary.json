@@ -477,10 +477,11 @@
     "name": "CatchEnergyErrors",
     "scope": [
       "fn_validate_energy_request",
-      "fn_policy_rate_limit_energy",
       "node_get_trino_token_energy",
       "node_run_trino_query_energy",
-      "node_run_energy_exec"
+      "node_run_energy_exec",
+      "link_call_auth_energy",
+      "link_call_policy_energy"
     ],
     "uncaught": false,
     "x": 220,

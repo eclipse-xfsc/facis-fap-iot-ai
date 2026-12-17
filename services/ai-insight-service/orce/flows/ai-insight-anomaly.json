@@ -587,10 +587,11 @@
     "name": "CatchAnomalyErrors",
     "scope": [
       "fn_validate_anomaly_request",
-      "fn_policy_rate_limit",
       "node_get_trino_token",
       "node_run_trino_query",
-      "node_run_anomaly_exec"
+      "node_run_anomaly_exec",
+      "link_call_auth_anomaly",
+      "link_call_policy_anomaly"
     ],
     "uncaught": false,
     "x": 180,
