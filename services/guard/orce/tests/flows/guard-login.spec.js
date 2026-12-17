@@ -263,7 +263,10 @@ const refusals = [
     ['no role credential', () => record(vpJwt({ vp: { verifiableCredential: [jwt({ iss: ISSUER, sub: HOLDER, vc: { credentialSubject: { id: HOLDER } } })] } })), 'no role credential'],
     ['unsupported format', () => record('not-a-presentation'), 'format'],
     ['status list on another origin', () => record(vpJwt({ vp: { verifiableCredential: [roleVcJwt({ vc: { issuer: ISSUER, credentialSubject: { id: HOLDER, org_did: ORG, roles: ['data_analyst'] }, credentialStatus: { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '1', statusListCredential: 'https://attacker.example.net/list' } } })] } })), 'origin not allowed'],
-    ['no status entry', () => record(vpJwt({ vp: { verifiableCredential: [roleVcJwt({ vc: { issuer: ISSUER, credentialSubject: { id: HOLDER, org_did: ORG, roles: ['data_analyst'] } } })] } })), 'status entry']
+    ['no status entry', () => record(vpJwt({ vp: { verifiableCredential: [roleVcJwt({ vc: { issuer: ISSUER, credentialSubject: { id: HOLDER, org_did: ORG, roles: ['data_analyst'] } } })] } })), 'status entry'],
+    ['several status entries', () => record(vpJwt({ vp: { verifiableCredential: [roleVcJwt({ vc: { issuer: ISSUER, credentialSubject: { id: HOLDER, org_did: ORG, roles: ['data_analyst'] }, credentialStatus: [
+        { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '5', statusListCredential: LIST_URI },
+        { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '6', statusListCredential: LIST_URI }] } })] } })), 'status entry']
 ];
 for (const [name, rec, reason] of refusals) {
     test('status: refused — ' + name, async () => {
@@ -289,6 +292,26 @@ test('status: unknown or malformed attempt ids', async () => {
     assert.equal(p.answer.statusCode, 404);
     p = await poll(c, '../x', {});
     assert.equal(p.answer.statusCode, 400);
+});
+
+test('status: refused — a status entry of null', { todo: 'NEG-GUARD-041: a status entry of null gets no answer instead of a refusal' }, async () => {
+    const c = await configured();
+    const s = await startLogin(c);
+    const p = await poll(c, s.id, record(vpJwt({ vp: { verifiableCredential: [roleVcJwt({ vc: { issuer: ISSUER, credentialSubject: { id: HOLDER, org_did: ORG, roles: ['data_analyst'] }, credentialStatus: [null] } })] } })));
+    assert.ok(p.refused, 'expected a refusal');
+    assert.ok(p.refused._guard.refusal.reason.includes('status entry'), p.refused._guard.refusal.reason);
+});
+
+test('status: an unreachable verifier record answers an error, not pending', { todo: 'NEG-GUARD-034: an unreachable verifier record is answered as pending, so the attempt stays pending until it expires' }, async () => {
+    for (const [code, body] of [['ECONNREFUSED', 'RequestError: connect ECONNREFUSED'], [502, 'bad gateway'], [503, 'unavailable'], [500, { error: 'internal' }]]) {
+        const c = await configured();
+        const s = await startLogin(c);
+        const p = await poll(c, s.id, body, code);
+        const state = p.answer ? p.answer.payload.state : (p.refused ? 'refused' : null);
+        assert.notEqual(state, 'pending', code + ': answered pending');
+        if (p.refused) assert.equal(p.refused._guard.refusal.countsAsFailure, false, code + ': a platform failure is not counted');
+        else assert.equal(state, 'error', String(code));
+    }
 });
 
 // --- status list, policy, accept --------------------------------------------------
@@ -385,6 +408,18 @@ test('status list: unavailable or unreadable is refused without counting as a fa
     assert.equal(r.result[1]._guard.refusal.countsAsFailure, false);
 });
 
+test('status list: refused — status index outside the list', async () => {
+    const c = await configured();
+    const s = await startLogin(c);
+    const vc = roleVcJwt({ vc: { issuer: ISSUER, credentialSubject: { id: HOLDER, org_did: ORG, roles: ['data_analyst'] },
+        credentialStatus: { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '500', statusListCredential: LIST_URI } } });
+    const p = await poll(c, s.id, record(vpJwt({ vp: { verifiableCredential: [vc] } })));
+    assert.ok(p.next, JSON.stringify(p.refused && p.refused._guard.refusal));
+    const r = await checkList(c, p.next, statusList());   // 16 bytes: indexes 0 to 127
+    assert.ok(r.result[1], 'expected a refusal');
+    assert.ok(r.result[1]._guard.refusal.reason.includes('outside the list'), r.result[1]._guard.refusal.reason);
+});
+
 test('config: https is required for status lists and web wallets, http only in development mode', async () => {
     const http = { GUARD_STATUS_LIST_ORIGINS: 'http://status.example.org', GUARD_WEB_WALLETS: JSON.stringify([{ name: 'w', url: 'http://localhost:7101/?r={openid4vp}' }]) };
     let c = await configured(http);
@@ -461,6 +496,26 @@ test('policy engine unavailable: refused, not counted as a failure', async () =>
     pm.statusCode = 502; pm.payload = 'bad gateway';
     const r = await run(c, 'guard-policy-decision', pm);
     assert.equal(r.result[1]._guard.refusal.countsAsFailure, false);
+});
+
+test('policy: the login policy input carries the purposes of the credential', { todo: 'NEG-GUARD-038: the login policy input has no purpose, so a credential\'s purposes are never checked at login' }, async () => {
+    const c = await configured();
+    const { m } = await toStatusList(c);
+    const pm = (await checkList(c, m, statusList())).result[0];
+    assert.ok(pm, 'goes on to the login policy');
+    deq(JSON.parse(pm.payload).input.purpose, ['analytics']);
+});
+
+test('refusal: the login request is rejected at the authorization server', { todo: 'NEG-GUARD-039: after a refusal the guard does not reject the login request at the authorization server, which keeps it open until it expires' }, async () => {
+    const c = await configured();
+    const s = await startLogin(c);
+    const p = await poll(c, s.id, record(vpJwt({ nonce: 'wrong' })));
+    const r = await run(c, 'guard-refuse', p.refused);
+    const out = [].concat(r.result, ...r.sent).flat(Infinity).filter(Boolean);
+    const reject = out.find((x) => typeof x.url === 'string' && x.url.includes('/admin/oauth2/auth/requests/login/reject'));
+    assert.ok(reject, 'no reject request to the authorization server');
+    assert.equal(reject.method, 'PUT');
+    assert.equal(reject.url, ENV.GUARD_HYDRA_ADMIN_URL + '/admin/oauth2/auth/requests/login/reject?login_challenge=chal-1');
 });
 
 // --- refusals and lockout --------------------------------------------------------
@@ -637,8 +692,8 @@ function sdJwtPresentation(opts) {
     const discs = Object.values(claimDiscs).concat(roleDiscs).concat(opts.extraDisclosures || []);
     const presented = ijwt + '~' + discs.map((d) => d + '~').join('');
     const kbPayload = Object.assign({ nonce: 'nonce-1', aud: VERIFIER_CLIENT, iat: Math.floor(Date.now() / 1000), sd_hash: dig(presented) }, opts.kb || {});
-    const head = b64u({ alg: 'ES256', typ: 'kb+jwt' }) + '.' + b64u(kbPayload);
-    const sig = nodeCrypto.sign('sha256', Buffer.from(head), { key: signKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+    const head = b64u(Object.assign({ alg: 'ES256', typ: 'kb+jwt' }, opts.kbHeader || {})) + '.' + b64u(kbPayload);
+    const sig = opts.kbSign ? opts.kbSign(head) : nodeCrypto.sign('sha256', Buffer.from(head), { key: signKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
     const holder = 'did:jwk:' + Buffer.from(JSON.stringify({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y })).toString('base64url');
     return { compact: presented + head + '.' + sig, holder };
 }
@@ -666,10 +721,16 @@ const sdRefusals = [
     ['a disclosure the issuer did not commit to', { extraDisclosures: [Buffer.from(JSON.stringify(['x', 'roles', ['administrator']])).toString('base64url')] }, 'not committed'],
     ['no bound holder key', { issuer: { cnf: undefined } }, 'binds no holder key'],
     ['expired credential', { issuer: { exp: 1000 } }, 'expired'],
-    ['subject that is not the bound key', { issuer: { sub: 'did:key:z6MkSomeoneElse' } }, 'not the bound key']
+    ['subject that is not the bound key', { issuer: { sub: 'did:key:z6MkSomeoneElse' } }, 'not the bound key'],
+    ['key binding with alg none', { kbHeader: { alg: 'none' }, kbSign: () => '' }, 'key binding algorithm'],
+    ['key binding signed with a shared secret (HS256)', { kbHeader: { alg: 'HS256' }, kbSign: (h) => nodeCrypto.createHmac('sha256', 'shared-secret').update(h).digest('base64url') }, 'key binding algorithm'],
+    ['credential not yet valid', { issuer: { nbf: Math.floor(Date.now() / 1000) + 3600 } }, 'not yet valid'],
+    // neither the guard nor the verifier checks when the key binding was issued (found live)
+    ['key binding issued an hour ago', { kb: { iat: Math.floor(Date.now() / 1000) - 3600 } }, 'key binding', { todo: 'NEG-GUARD-008: neither the guard nor the verifier checks the key-binding iat' }],
+    ['key binding issued in an hour', { kb: { iat: Math.floor(Date.now() / 1000) + 3600 } }, 'key binding', { todo: 'NEG-GUARD-009: neither the guard nor the verifier checks the key-binding iat' }]
 ];
-for (const [name, opts, reason] of sdRefusals) {
-    test('SD-JWT VC: refused — ' + name, async () => {
+for (const [name, opts, reason, known = {}] of sdRefusals) {
+    test('SD-JWT VC: refused — ' + name, known, async () => {
         const c = await configured();
         const s = await startLogin(c);
         const p = await poll(c, s.id, record(sdJwtPresentation(opts).compact));

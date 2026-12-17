@@ -185,6 +185,8 @@ the remembered login on (`EXTRA_VALUES=services/guard/local/values-remember.yaml
 checks the single sign-on: a second application without a presentation, a refused role or a
 credential revoked since asking the wallet again, and logout.
 `e2e.sh --token <role>` prints one access token, for testing an application locally.
+The refusals against a deployed guard and its real verifier (each forged credential, replays,
+dependency outages, lockout) are cases of the negative test suite, [`ops/negative`](../../ops/negative/README.md).
 
 To log in to an application from a browser against the local guard (for example the AI Insight
 UI on its Vite dev server, `http://localhost:3000/orce/aiInsight/`, which `values-local.yaml`

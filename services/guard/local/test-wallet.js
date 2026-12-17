@@ -9,14 +9,31 @@
 //        direct_post: fetches the request object, selects a stored credential
 //        matching the query, presents it (SD-JWT VC with a key-binding JWT),
 //        posts it to the verifier. Exits 0 once the verifier took it, 4 when the
-//        verifier refused it, 3 for a case it cannot play (see below), 1 on an error.
+//        verifier refused it (4xx), 5 when the verifier failed (5xx), 3 for a case
+//        it cannot play (see below), 1 on an error.
 //   holder                               prints the holder DID (did:jwk).
 //   has <roles-json>                     exit 0 if an SD-JWT credential with exactly
 //        those roles is stored, 1 otherwise.
+//   import <label> <sd-jwt>              stores an SD-JWT VC made elsewhere (the
+//        negative suite's minted credentials) under a label.
+//   key                                  prints the holder's public JWK.
 //
 // case-json (the e2e check's cases): {"roles": [...]} selects a credential with
-// exactly those roles; {"tamper": "nonce"|"audience"|"holder"} makes that one
-// part wrong on purpose; "revoked" and "issuer" are not played (exit 3).
+// exactly those roles; {"use": "<label>"} selects an imported one instead;
+// {"tamper": "<what>"} makes one part wrong on purpose:
+//   nonce, audience        the key-binding JWT's nonce / audience
+//   holder                 the key-binding JWT signed by another key
+//   no-kb                  no key-binding JWT at all
+//   sd-hash                a key-binding JWT over other disclosures
+//   extra-disclosure       a disclosure the issuer did not commit to (role administrator)
+//   drop-roles             the roles disclosures left out
+//   stale-iat, future-iat  the key-binding JWT issued an hour ago / in an hour
+//   kb-alg-none, kb-hs256  the key-binding JWT unsigned / signed with a shared secret
+//   issuer-signature       one byte of the issuer's signature changed
+//   query-id               the presentation under another DCQL query id
+//   state                  the response posted with another state
+//   replay                 the vp_token of the previous presentation, sent again
+// "revoked" and "issuer" are not played (exit 3).
 //
 // Env: WALLET_FILE   wallet file (default ./.test-wallet.json)
 //      WALLET_ORIGIN_MAP  "https://a=https://b,..." rewrites URLs before each
@@ -124,6 +141,7 @@ function sdClaims(compact) {
 
 async function present(link, caseJson) {
     const c = caseJson ? JSON.parse(caseJson) : {};
+    if (c.roles !== undefined && !Array.isArray(c.roles)) throw new Error('case roles must be an array');
     if (c.revoked || c.issuer) { console.error('case not played by this wallet: ' + (c.revoked ? 'revoked' : 'issuer')); process.exit(3); }
     const w = load();
     const q = new URL(link.replace(/^openid4vp:\/\//, 'https://x/')).searchParams;
@@ -131,33 +149,103 @@ async function present(link, caseJson) {
     const req = b64json(ro.text.trim().split('.')[1]);
     const query = (req.dcql_query && req.dcql_query.credentials || [])[0];
     if (!query) throw new Error('request has no DCQL credential query');
-    const want = c.roles ? JSON.stringify([...c.roles].sort()) : null;
-    const cred = [...w.credentials].reverse().find((x) => x.format === 'dc+sd-jwt' && x.format === query.format &&
-        (!query.meta || !query.meta.vct_values || query.meta.vct_values.includes(x.vct)) &&
-        (!want || JSON.stringify([...(sdClaims(x.credential).roles || [])].sort()) === want));
-    if (!cred) { console.error('no stored credential matches the query' + (want ? ' with roles ' + want : '')); process.exit(3); }
-    const presented = cred.credential.endsWith('~') ? cred.credential : cred.credential + '~';
-    const kbKey = c.tamper === 'holder' ? crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }) : w.key;
-    const kb = sign(kbKey, { typ: 'kb+jwt', alg: 'ES256' }, {
-        nonce: c.tamper === 'nonce' ? 'another-nonce' : req.nonce,
-        aud: c.tamper === 'audience' ? 'did:web:another-verifier.example' : req.client_id,
-        iat: Math.floor(Date.now() / 1000), sd_hash: sha256(presented) });
-    const vpToken = { [query.id]: [presented + kb] };
+    const t = c.tamper || '';
+    if (t && !TAMPER.includes(t)) throw new Error('unknown tamper: ' + t);
+    let vpToken;
+    if (t === 'replay') {
+        if (!w.lastVpToken) { console.error('no earlier presentation to replay'); process.exit(3); }
+        vpToken = w.lastVpToken;
+    } else {
+        const want = c.roles ? JSON.stringify([...c.roles].sort()) : null;
+        const cred = [...w.credentials].reverse().find((x) => x.format === 'dc+sd-jwt' && x.format === query.format &&
+            (c.use ? x.label === c.use : !x.label) &&
+            (c.use || !query.meta || !query.meta.vct_values || query.meta.vct_values.includes(x.vct)) &&
+            (!want || JSON.stringify([...(sdClaims(x.credential).roles || [])].sort()) === want));
+        if (!cred) { console.error('no stored credential matches the query' + (want ? ' with roles ' + want : '') + (c.use ? ' labelled ' + c.use : '')); process.exit(3); }
+        const presented = tamperCredential(cred.credential.endsWith('~') ? cred.credential : cred.credential + '~', t);
+        vpToken = { [t === 'query-id' ? query.id + '-other' : query.id]: [t === 'no-kb' ? presented : presented + keyBinding(w, req, presented, t)] };
+    }
     const r = await http('POST', req.response_uri, { allowError: true, headers: FORM,
-        body: form({ vp_token: JSON.stringify(vpToken), state: req.state || '' }) });
-    console.log(JSON.stringify({ posted: query.id, http: r.status, holder: did(w.key) }));
-    // a verifier that refuses the presentation answers an error: the login then fails, which is the point
+        body: form({ vp_token: JSON.stringify(vpToken), state: t === 'state' ? 'another-state' : (req.state || '') }) });
+    // the replay case sends the last presentation the verifier took: an accepted, ordinary one
+    if (!t && !c.use && r.status < 400) { w.lastVpToken = vpToken; save(w); }
+    console.log(JSON.stringify({ posted: query.id, http: r.status, holder: did(w.key), tamper: t || undefined,
+        refused: r.status >= 400 ? (r.text || '').slice(0, 300) : undefined }));
+    // a verifier that refuses the presentation answers 4xx: the login then fails, which is the point.
+    // A 5xx is the verifier (or the gateway in front of it) failing, not a refusal
+    if (r.status >= 500) process.exit(5);
     if (r.status >= 400) process.exit(4);
 }
 
+const TAMPER = ['nonce', 'audience', 'holder', 'no-kb', 'sd-hash', 'extra-disclosure', 'drop-roles', 'stale-iat', 'future-iat',
+    'kb-alg-none', 'kb-hs256', 'issuer-signature', 'query-id', 'state', 'replay'];
+
+// the issued SD-JWT (issuer JWT~disclosures~) as the case wants it presented
+function tamperCredential(presented, t) {
+    const [ijwt, ...rest] = presented.split('~');
+    let discs = rest.filter(Boolean);
+    let issuerJwt = ijwt;
+    if (t === 'extra-disclosure') discs = discs.concat(b64u(JSON.stringify([crypto.randomBytes(16).toString('base64url'), 'roles', ['administrator']])));
+    if (t === 'drop-roles') {
+        const roleDigests = new Set();
+        for (const d of discs) {
+            const a = b64json(d);
+            if (a.length === 3 && a[1] === 'roles' && Array.isArray(a[2])) a[2].forEach((x) => x && x['...'] && roleDigests.add(x['...']));
+        }
+        discs = discs.filter((d) => { const a = b64json(d); return !(a.length === 3 && a[1] === 'roles') && !roleDigests.has(sha256(d)); });
+    }
+    if (t === 'issuer-signature') {
+        const [h, p, s] = ijwt.split('.');
+        const sig = Buffer.from(s, 'base64url');
+        sig[sig.length - 1] ^= 0x01;
+        issuerJwt = [h, p, b64u(sig)].join('.');
+    }
+    return issuerJwt + '~' + discs.map((d) => d + '~').join('');
+}
+
+function keyBinding(w, req, presented, t) {
+    const now = Math.floor(Date.now() / 1000);
+    const payload = {
+        nonce: t === 'nonce' ? 'another-nonce' : req.nonce,
+        aud: t === 'audience' ? 'did:web:another-verifier.example' : req.client_id,
+        iat: t === 'stale-iat' ? now - 3600 : t === 'future-iat' ? now + 3600 : now,
+        sd_hash: t === 'sd-hash' ? sha256(presented + 'other~') : sha256(presented) };
+    if (t === 'kb-alg-none') return b64u(JSON.stringify({ typ: 'kb+jwt', alg: 'none' })) + '.' + b64u(JSON.stringify(payload)) + '.';
+    if (t === 'kb-hs256') {
+        const input = b64u(JSON.stringify({ typ: 'kb+jwt', alg: 'HS256' })) + '.' + b64u(JSON.stringify(payload));
+        return input + '.' + crypto.createHmac('sha256', 'shared-secret').update(input).digest('base64url');
+    }
+    const key = t === 'holder' ? crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }) : w.key;
+    return sign(key, { typ: 'kb+jwt', alg: 'ES256' }, payload);
+}
+
+function importCredential(label, sdjwt) {
+    if (!label || !/^[A-Za-z0-9_.-]{1,64}$/.test(label)) throw new Error('label: letters, digits, _ . - only');
+    if (!sdjwt || sdjwt.split('~')[0].split('.').length !== 3) throw new Error('not an SD-JWT');
+    const w = load();
+    const p = b64json(sdjwt.split('~')[0].split('.')[1]);
+    w.credentials = w.credentials.filter((x) => x.label !== label);
+    w.credentials.push({ label, format: 'dc+sd-jwt', vct: p.vct, credential: sdjwt, received: new Date().toISOString() });
+    save(w);
+    console.log(JSON.stringify({ imported: label, vct: p.vct, iss: p.iss }));
+}
+
 function has(rolesJson) {
-    const want = JSON.stringify([...JSON.parse(rolesJson)].sort());
-    const ok = load().credentials.some((x) => x.format === 'dc+sd-jwt' && JSON.stringify([...(sdClaims(x.credential).roles || [])].sort()) === want);
+    let roles;
+    try { roles = JSON.parse(rolesJson); } catch (e) { roles = null; }
+    if (!Array.isArray(roles) || !roles.every((x) => typeof x === 'string')) {
+        console.error('has: a JSON array of role names'); process.exit(2);
+    }
+    const want = JSON.stringify([...roles].sort());
+    const ok = load().credentials.some((x) => x.format === 'dc+sd-jwt' && !x.label && JSON.stringify([...(sdClaims(x.credential).roles || [])].sort()) === want);
     process.exit(ok ? 0 : 1);
 }
 
 const [cmd, a1, a2] = process.argv.slice(2);
 if (cmd === 'has') has(a1);
-const run = cmd === 'receive' ? receive(a1) : cmd === 'present' ? present(a1, a2) : cmd === 'holder' ? Promise.resolve(console.log(did(load().key))) : null;
-if (!run) { console.error('usage: test-wallet.js receive <offer-uri> | present <openid4vp-link> [case-json] | holder | has <roles-json>'); process.exit(2); }
+const run = cmd === 'receive' ? receive(a1) : cmd === 'present' ? present(a1, a2)
+    : cmd === 'holder' ? Promise.resolve(console.log(did(load().key)))
+        : cmd === 'key' ? Promise.resolve(console.log(JSON.stringify(pub(load().key))))
+            : cmd === 'import' ? Promise.resolve().then(() => importCredential(a1, a2)) : null;
+if (!run) { console.error('usage: test-wallet.js receive <offer-uri> | present <openid4vp-link> [case-json] | holder | key | has <roles-json> | import <label> <sd-jwt>'); process.exit(2); }
 run.catch((e) => { console.error(e.message); process.exit(1); });
