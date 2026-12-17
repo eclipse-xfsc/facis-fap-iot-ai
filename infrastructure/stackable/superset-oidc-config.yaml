@@ -67,6 +67,7 @@ spec:
               },
           }]
 
+<<<<<<< HEAD
           # intended mapping: only administrator gets Superset Admin.
           # data_scientist gets Alpha (datasource exploration, no admin).
           # data_analyst gets Gamma (read-only: published dashboards only):
@@ -80,6 +81,14 @@ spec:
               "administrator": ["Admin"],
               "data_scientist": ["Alpha"],
               "data_analyst": ["Gamma"],
+=======
+          # intended mapping: only administrator gets Superset Admin;
+          # data roles get Alpha (all datasources, no admin), operator Gamma
+          AUTH_ROLES_MAPPING = {
+              "administrator": ["Admin"],
+              "data_scientist": ["Alpha"],
+              "data_analyst": ["Alpha"],
+>>>>>>> fork/fix/apisix-row-column-headers
               "operator": ["Gamma"],
           }
 
