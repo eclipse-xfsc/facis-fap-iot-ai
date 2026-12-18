@@ -40,12 +40,14 @@ test_profile_bad_did_denies if {
 # --- enforcement -------------------------------------------------------------
 
 # data_analyst under the analytics contract: date window H1 2026 AND the
-# role's row filter, columns restricted to the analyst allow-list
+# role's row filter; the contract's own columns term restricts the analyst
+# allow-list further (avg_generation_kw is granted to the role but NOT named in
+# the contract, so it is not served)
 test_enforce_analyst_date_window_and_columns if {
 	d := enforce with input as analyst_input
 	d.allow == true
 	d.predicate == "(hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00') AND (hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00')"
-	d.columns == ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw"]
+	d.columns == ["hour", "avg_consumption_kw", "avg_generation_kw", "net_grid_kw"]
 }
 
 # operator under the operations contract: open-ended date window from
@@ -55,7 +57,7 @@ test_enforce_operator_different_rows_and_columns if {
 	d := enforce with input as operator_input
 	d.allow == true
 	d.predicate == "(hour >= TIMESTAMP '2026-10-01 00:00:00') AND (hour >= TIMESTAMP '2026-10-01 00:00:00')"
-	d.columns == ["hour", "zone_id", "net_grid_kw"]
+	d.columns == ["hour", "net_grid_kw"]
 }
 
 # the analyst is NOT admitted by the operations contract (profile verification)
@@ -70,11 +72,29 @@ test_enforce_unknown_contract_denies if {
 	startswith(d.reason, "unknown contract type")
 }
 
-# requested columns are intersected with the contract/role allow-list
+# requested columns are intersected with the role allow-list AND the
+# contract's columns term: the price/cost columns are outside the analyst
+# allow-list, avg_generation_kw is allowed for the role but not named in the contract
 test_enforce_requested_columns_intersected if {
-	d := enforce with input as object.union(analyst_input, {"columns": ["hour", "cost_eur", "zone_id"]})
+	d := enforce with input as object.union(analyst_input, {"columns": ["hour", "avg_price_eur_per_kwh", "avg_generation_kw", "avg_consumption_kw"]})
 	d.allow == true
-	d.columns == ["hour", "zone_id"]
+	d.columns == ["hour", "avg_generation_kw", "avg_consumption_kw"]
+}
+
+# a column named in the contract but outside the caller's role allow-list is
+# still refused: the contract never widens the role's column policy
+test_enforce_contract_columns_never_widen_role_policy if {
+	d := enforce with input as object.union(operator_input, {"columns": ["hour", "avg_price_eur_per_kwh"]})
+	d.allow == true
+	d.columns == ["hour"]
+}
+
+# org-level enforcement: the table default columns intersected with the
+# contract's columns term
+test_enforce_org_columns_restricted_by_contract if {
+	d := enforce_org with input as {"contract_type": "urn:facis:contract:net-grid-hourly:analytics-h1-2026", "org_did": "did:web:org-a.local.test", "dataset": "dataset:facis:net-grid-hourly"}
+	d.allow == true
+	d.columns == ["hour", "avg_consumption_kw", "avg_generation_kw", "net_grid_kw"]
 }
 
 # the admin full-access contract admits administrator with no date bound and
@@ -83,7 +103,7 @@ test_enforce_admin_full_access if {
 	d := enforce with input as {"contract_type": "urn:facis:contract:net-grid-hourly:admin-full-access", "roles": ["administrator"], "org_did": "did:web:facis.city.example"}
 	d.allow == true
 	d.predicate == ""
-	d.columns == ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw", "cost_eur"]
+	d.columns == ["hour", "avg_consumption_kw", "avg_generation_kw", "net_grid_kw", "avg_price_eur_per_kwh", "estimated_hourly_cost_eur"]
 }
 
 # ... and still refuses data_analyst (profile verification)
@@ -114,4 +134,33 @@ test_enforce_org_admin_contract_has_no_date_predicate if {
 	d := enforce_org with input as {"contract_type": "urn:facis:contract:net-grid-hourly:admin-full-access", "dataset": "dataset:facis:net-grid-hourly"}
 	d.allow == true
 	d.predicate == ""
+}
+
+# --- review fixes: empty column intersection is a deny, upper date bound alone ---
+
+# a contract column that overlaps nothing the role may see must deny, not
+# "allow with zero columns" (the data plane would build SELECT * for [])
+test_enforce_denies_empty_column_intersection if {
+	d := enforce with input as object.union(analyst_input, {"columns": ["net_grid"]})
+	d.allow == false
+	contains(d.reason, "do not overlap")
+}
+
+test_enforce_org_denies_empty_column_intersection if {
+	base := data.facis.vocabulary.contracts["urn:facis:contract:net-grid-hourly:analytics-h1-2026"]
+	contracts := object.union(data.facis.vocabulary.contracts, {"urn:facis:contract:net-grid-hourly:typo": object.union(base, {"columns": ["net_grid"]})})
+	d := enforce_org with input as {"contract_type": "urn:facis:contract:net-grid-hourly:typo", "dataset": "dataset:facis:net-grid-hourly"} with data.facis.vocabulary.contracts as contracts
+	d.allow == false
+	contains(d.reason, "do not overlap")
+}
+
+# a contract with only an end date still gets the upper bound
+test_date_predicate_upper_bound_only if {
+	c := {"time_column": "hour", "date_from": "", "date_to": "2026-07-01T00:00:00Z"}
+	date_predicate(c) == "hour < TIMESTAMP '2026-07-01 00:00:00'"
+}
+
+test_date_predicate_no_bounds if {
+	c := {"time_column": "hour", "date_from": "", "date_to": ""}
+	date_predicate(c) == ""
 }

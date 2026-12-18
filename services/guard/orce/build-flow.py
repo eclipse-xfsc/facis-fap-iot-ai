@@ -83,7 +83,7 @@ fn("guard-brand", "look of the pages (FACIS logo, styles)", 0, [], 330, 100)
 
 # login: page
 http_in("guard-in-login", "GET /guard/login", "/guard/login", "get", "guard-login-start", 140, 140)
-fn("guard-login-start", "login: check challenge, lockout", 2, [["guard-req-login"], ["guard-error-page"]], 380, 140)
+fn("guard-login-start", "login: check challenge, lockout", 2, [["guard-req-login"], ["guard-error-page"]], 380, 140, libs=("crypto",))
 http_req("guard-req-login", "authorization server: login request", "obj", "guard-login-request", 650, 140)
 fn("guard-login-request", "login: client allowed, create request", 4,
    [["guard-req-create"], ["guard-error-page"], ["guard-req-status"], ["guard-req-session-end"]], 380, 200,

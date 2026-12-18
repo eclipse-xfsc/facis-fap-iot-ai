@@ -68,12 +68,19 @@ spec:
               },
           }]
 
-          # intended mapping: only administrator gets Superset Admin;
-          # data roles get Alpha (all datasources, no admin), operator Gamma
+          # intended mapping: only administrator gets Superset Admin.
+          # data_scientist gets Alpha (datasource exploration, no admin).
+          # data_analyst gets Gamma (read-only: published dashboards only):
+          # Superset uses a single shared Trino connection, so the per-role
+          # row/column policy enforced by OPA on the APISIX/Trino path cannot
+          # apply inside the dashboard; Alpha would let a data_analyst browse
+          # every datasource and column. Spec clarification (CR01, option 2):
+          # role-based data access applies inside the dashboard too.
+          # operator gets Gamma as well.
           AUTH_ROLES_MAPPING = {
               "administrator": ["Admin"],
               "data_scientist": ["Alpha"],
-              "data_analyst": ["Alpha"],
+              "data_analyst": ["Gamma"],
               "operator": ["Gamma"],
           }
 

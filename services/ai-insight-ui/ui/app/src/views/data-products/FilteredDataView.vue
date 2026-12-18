@@ -6,12 +6,13 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import DataTablePage from '@/components/common/DataTablePage.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { auth, getAccessToken } from '@/auth'
-import { toColumnDefs, describeFilter, errorMessage, noTokenMessage, networkErrorMessage, type FilteredDataResponse } from '@/services/filteredData'
+import { decodeJwt } from '@/oidc'
+import { toColumnDefs, errorMessage, noTokenMessage, networkErrorMessage, type FilteredDataResponse } from '@/services/filteredData'
 
 // CR Flow D / TC-GOV-001: profile-filtered preview of a lakehouse table. The
 // rows/columns are decided by OPA from the verified token claims (date window
 // + role row filter, per-role column allow-list): the UI only displays what
-// the policy returned. Local dev: POST /demo/data on the mock (:8080, proxied
+// the policy returned. Local dev: POST /demo/data on the mock (:8090, proxied
 // by vite); in cluster: the APISIX /lakehouse/data/<assetId> route.
 const ASSET_ID = 'dataset:facis:net-grid-hourly'
 // human label of the asset (metadata.title in services/dsp-connector/orce/config/datasets.json)
@@ -23,9 +24,6 @@ const result = ref<FilteredDataResponse | null>(null)
 
 const columnDefs = computed(() => toColumnDefs(result.value?.columns ?? []))
 const rows = computed<Record<string, unknown>[]>(() => result.value?.rows ?? [])
-const filterInfo = computed(() => result.value
-  ? `${describeFilter(result.value.predicate, result.value.columns)}: ${result.value.assetId} (${result.value.layer}.${result.value.table}), ${result.value.rowCount} rows`
-  : '')
 
 async function load(): Promise<void> {
   loading.value = true
@@ -50,14 +48,82 @@ async function load(): Promise<void> {
     }
     result.value = body as FilteredDataResponse
   } catch {
-    // fetch itself failed: vite proxy could not reach the mock on :8080
+    // fetch itself failed: vite proxy could not reach the mock on :8090
     error.value = networkErrorMessage()
   } finally {
     loading.value = false
   }
 }
 
-onMounted(load)
+// ── Via DSP contract ────────────────────────────────────────────────────────
+// Same asset, but read THROUGH a DSP contract: the mock runs
+// facis.contract/enforce with the verified token claims, so the rows/columns
+// are exactly the contract's date window + visible columns. Revoking the
+// contract (here or on the demo panel :8091) turns this into HTTP 403.
+interface Decision { allow: boolean; reason?: string; predicate?: string; columns?: string[] }
+type Contract = Record<string, unknown> & { assignee?: string }
+// the contract tab is the default: the demo reads "data visible -> revoke -> no data"
+const tab = ref<'profile' | 'contract'>('contract')
+const contracts = ref<Record<string, Contract>>({})
+const selectedCt = ref<string>('')
+const ctLoading = ref(false)
+const ctError = ref<string | null>(null)
+const ctResult = ref<{ decision: Decision; contract: Contract | null; columns: string[]; rowCount: number; rows: Record<string, unknown>[] } | null>(null)
+const myOrg = computed(() => {
+  const t = getAccessToken()
+  if (!t) return ''
+  const claims = decodeJwt(t) as Record<string, unknown>
+  return typeof claims.org_did === 'string' ? claims.org_did : ''
+})
+const myContracts = computed(() => {
+  const org = myOrg.value
+  const all = contracts.value
+  const entries = Object.entries(all).filter(([, c]) => !org || c.assignee === org)
+  return entries.map(([k, c]) => ({ id: k, ...c }))
+})
+const ctColumnDefs = computed(() => toColumnDefs(ctResult.value?.columns ?? []))
+const ctRows = computed<Record<string, unknown>[]>(() => ctResult.value?.rows ?? [])
+
+async function authHeaders(): Promise<HeadersInit> {
+  const token = getAccessToken()
+  return { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }
+}
+async function loadContracts(): Promise<void> {
+  const token = getAccessToken()
+  if (!token) return
+  try {
+    const r = await fetch('/demo/contracts', { headers: await authHeaders() })
+    if (!r.ok) return
+    const body = await r.json().catch(() => null)
+    contracts.value = body?.contracts ?? {}
+    const mine = myContracts.value
+    if (!mine.some((c) => c.id === selectedCt.value)) selectedCt.value = mine.length ? mine[mine.length - 1].id : ''
+    await loadContractData()
+  } catch { /* keep the previous list */ }
+}
+async function loadContractData(): Promise<void> {
+  ctLoading.value = true
+  ctError.value = null
+  ctResult.value = null
+  const token = getAccessToken()
+  if (!token) { ctError.value = noTokenMessage(auth.isAuthenticated); ctLoading.value = false; return }
+  if (!selectedCt.value) { ctError.value = 'No active contract for your organisation: create one on the demo panel (http://localhost:8091/).'; ctLoading.value = false; return }
+  try {
+    const r = await fetch('/demo/contract-data', {
+      method: 'POST',
+      headers: await authHeaders(),
+      body: JSON.stringify({ assetId: ASSET_ID, contractType: selectedCt.value })
+    })
+    const body = await r.json().catch(() => null)
+    if (!r.ok) { ctError.value = errorMessage(r.status, body); return }
+    ctResult.value = body
+  } catch {
+    ctError.value = networkErrorMessage()
+  } finally {
+    ctLoading.value = false
+  }
+}
+onMounted(() => { load(); loadContracts() })
 </script>
 
 <template>
@@ -70,30 +136,63 @@ onMounted(load)
 
     <div class="filtered-toolbar">
       <span class="filtered-toolbar__profile">profile: <b>{{ auth.user?.role ?? 'not logged in' }}</b></span>
-      <Button label="Reload" icon="pi-refresh" size="small" :loading="loading" @click="load" />
+      <Button :label="'By profile'" size="small" :outlined="tab !== 'profile'" @click="tab = 'profile'; load()" />
+      <Button :label="'Via DSP contract'" size="small" :outlined="tab !== 'contract'" @click="tab = 'contract'; loadContracts()" />
     </div>
 
-    <p v-if="filterInfo" class="filtered-info">{{ filterInfo }}</p>
-    <p v-if="error" class="filtered-error">{{ error }}</p>
+    <template v-if="tab === 'profile'">
+      <p v-if="error" class="filtered-error">{{ error }}</p>
 
-    <DataTablePage
-      v-if="result"
-      title=""
-      :columns="columnDefs"
-      :data="rows"
-      :loading="loading"
-      :rows-per-page="10"
-      :search-fields="result.columns"
-      empty-icon="pi-filter"
-      empty-title="No rows"
-      empty-message="The policy filter returned no rows for your profile."
-    />
-    <EmptyState
-      v-else-if="!error"
-      icon="pi-filter"
-      title="Nothing loaded yet"
-      message="The filtered preview loads automatically when you are logged in."
-    />
+      <DataTablePage
+        v-if="result"
+        title=""
+        :columns="columnDefs"
+        :data="rows"
+        :loading="loading"
+        :rows-per-page="10"
+        :search-fields="result.columns"
+        empty-icon="pi-filter"
+        empty-title="No rows"
+        empty-message="The policy filter returned no rows for your profile."
+      />
+      <EmptyState
+        v-else-if="!error"
+        icon="pi-filter"
+        title="Nothing loaded yet"
+        message="The filtered preview loads automatically when you are logged in."
+      />
+    </template>
+
+    <template v-else>
+      <div v-if="myContracts.length > 1" class="contract-picker">
+        <div v-for="c in myContracts" :key="c.id" class="contract-item">
+          <label class="contract-item__label">
+            <input v-model="selectedCt" type="radio" name="ct" :value="c.id" @change="loadContractData" />
+            <span class="contract-item__desc">{{ c.id }}</span>
+          </label>
+        </div>
+      </div>
+      <p v-if="ctError" class="filtered-error">{{ ctError }}</p>
+
+      <DataTablePage
+        v-if="ctResult"
+        title=""
+        :columns="ctColumnDefs"
+        :data="ctRows"
+        :loading="ctLoading"
+        :rows-per-page="10"
+        :search-fields="ctResult.columns"
+        empty-icon="pi-file"
+        empty-title="No rows"
+        empty-message="The date window matched no rows."
+      />
+      <EmptyState
+        v-else-if="!ctError"
+        icon="pi-file"
+        title="Loading"
+        message="Loading the data you may access..."
+      />
+    </template>
   </div>
 </template>
 
@@ -104,15 +203,28 @@ onMounted(load)
   gap: 12px;
   margin: 8px 0;
 }
-.filtered-info {
-  font-family: monospace;
-  font-size: 12px;
-  background: var(--surface-ground, #161b22);
-  border: 1px solid var(--surface-border, #30363d);
-  border-radius: 6px;
-  padding: 6px 10px;
-}
 .filtered-error {
   color: #f85149;
+}
+.contract-picker {
+  margin: 8px 0;
+}
+.contract-item {
+  font-size: 12.5px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--surface-border, #30363d);
+}
+.contract-item:last-child {
+  border-bottom: none;
+}
+.contract-item__label {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  cursor: pointer;
+}
+.contract-item__desc {
+  font-family: monospace;
+  line-height: 1.5;
 }
 </style>

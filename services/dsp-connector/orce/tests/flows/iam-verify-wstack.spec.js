@@ -168,6 +168,12 @@ test('crypto provider verdict: an error answer, valid false or another credentia
     }
 });
 
+test('crypto provider verdict: a credential it refuses for its status -> 401 credential_revoked', async () => {
+    const r = await chain(F.presentation(), { cpStatus: 500, cpAnswer: { error: 'Status is not valid' } });
+    assert.equal(r.msg.statusCode, 401);
+    assert.equal(code(r.msg), 'credential_revoked');
+});
+
 test('status list: revoked entry -> 401 credential_revoked; foreign signature, wrong list or unavailable -> 401 status_unavailable', async () => {
     assert.equal(code((await chain(F.presentation({ idx: 3 }), { statusToken: F.statusListToken({ revoked: [3] }) })).msg), 'credential_revoked');
     assert.equal((await chain(F.presentation({ idx: 4 }), { statusToken: F.statusListToken({ revoked: [3] }) })).port, 0, 'another entry revoked: still valid');
@@ -325,7 +331,7 @@ test('input a check cannot handle is refused, never left without an answer', asy
     assert.deepEqual([r.port, code(r.msg), r.msg.iamRejected], [1, 'status_unavailable', true]);
 });
 
-test('crypto provider unavailable: refused as 503 unavailable, not as a bad signature', { todo: 'NEG-DSP-019: a crypto provider outage answers 401 invalid_signature, which blames the caller' }, async () => {
+test('crypto provider unavailable: refused as 503 unavailable, not as a bad signature', async () => {
     for (const [cpStatus, cpAnswer] of [['ECONNREFUSED', 'RequestError: connect ECONNREFUSED'], [502, 'bad gateway'], [503, 'unavailable'], [504, 'gateway timeout']]) {
         const r = await chain(F.presentation(), { cpStatus, cpAnswer });
         assert.equal(r.port, 1, cpStatus + ': refused');

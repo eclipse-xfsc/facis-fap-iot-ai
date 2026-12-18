@@ -17,7 +17,7 @@ const path = require('path');
 const crypto = require('crypto');
 const P = require('./core/policy');
 const { Oidc } = require('./core/oidc');
-const { Store } = require('./core/store');
+const { Store, correlate, correlationId } = require('./core/store');
 const { Keycloak, Issuer, StatusList } = require('./core/clients');
 const { Service } = require('./core/service');
 
@@ -137,7 +137,7 @@ function makeServer(c, svc, oidc) {
         ['GET', /^\/api\/my$/, (s) => svc.my(s.p)],
         ['POST', /^\/api\/my\/offers$/, (s) => svc.pickUp(s.p)]
     ];
-    return http.createServer(async (req, res) => {
+    return http.createServer((req, res) => correlate(async () => {
         const u = new URL(req.url, 'http://x');
         const p = u.pathname;
         try {
@@ -162,15 +162,15 @@ function makeServer(c, svc, oidc) {
                     const principal = P.principalOf(claims, c);
                     sessions.drop(res, s);
                     if (!principal) {
-                        console.log(JSON.stringify({ event: 'credential-admin.login_refused', reason: 'no organisation in the token', sub: claims.sub }));
+                        console.log(JSON.stringify({ event: 'credential-admin.login_refused', at: new Date().toISOString(), correlationId: correlationId(), reason: 'no organisation in the token', sub: claims.sub }));
                         return send(res, 403, { error: 'Your account belongs to no organisation known here. Ask your administrator.' });
                     }
                     sessions.create(res, { p: principal, idToken });
-                    console.log(JSON.stringify({ event: 'credential-admin.login', sub: principal.sub, orgDid: principal.orgDid, admin: principal.isAdmin }));
+                    console.log(JSON.stringify({ event: 'credential-admin.login', at: new Date().toISOString(), correlationId: correlationId(), sub: principal.sub, orgDid: principal.orgDid, admin: principal.isAdmin }));
                     return redirect(res, c.publicUrl + '/');
                 } catch (e) {
                     sessions.drop(res, s);
-                    console.log(JSON.stringify({ event: 'credential-admin.login_failed', reason: e.message }));
+                    console.log(JSON.stringify({ event: 'credential-admin.login_failed', at: new Date().toISOString(), correlationId: correlationId(), reason: e.message }));
                     return send(res, 400, { error: 'Sign-in failed. Start again from the home page.' });
                 }
             }
@@ -205,10 +205,10 @@ function makeServer(c, svc, oidc) {
             const code = [400, 403, 404, 413, 422].includes(e.status) ? e.status : 502;
             if (code < 500) return send(res, code, { error: e.message });
             const ref = crypto.randomBytes(6).toString('hex');
-            console.error(JSON.stringify({ event: 'credential-admin.error', ref, path: p, error: redact(e.message) }));
+            console.error(JSON.stringify({ event: 'credential-admin.error', at: new Date().toISOString(), correlationId: correlationId(), ref, path: p, error: redact(e.message) }));
             return send(res, code, { error: 'A service behind this app is unavailable. Try again later (reference ' + ref + ').', ref });
         }
-    });
+    }));
 }
 
 if (require.main === module) {
@@ -221,7 +221,7 @@ if (require.main === module) {
         statusList: new StatusList({ url: c.statusUrl, tenant: c.statusTenant }),
         issuerOrigin: c.issuerOrigin
     });
-    const tick = (fn, ms) => { let busy = false; setInterval(async () => { if (busy) return; busy = true; try { await fn(); } catch (e) { console.error(JSON.stringify({ event: 'credential-admin.error', error: e.message })); } busy = false; }, ms); };
+    const tick = (fn, ms) => { let busy = false; setInterval(async () => { if (busy) return; busy = true; try { await correlate(async () => { try { await fn(); } catch (e) { console.error(JSON.stringify({ event: 'credential-admin.error', at: new Date().toISOString(), correlationId: correlationId(), error: e.message })); } }); } finally { busy = false; } }, ms); };
     tick(() => svc.refresh(), 5000);
     tick(() => svc.expire(), 300000);
     makeServer(c, svc, oidc).listen(c.port, () => console.log('credential administration on :' + c.port + ' for ' + c.publicUrl));

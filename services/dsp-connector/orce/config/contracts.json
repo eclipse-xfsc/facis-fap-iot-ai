@@ -1,5 +1,5 @@
 {
-  "comment": "ODRL contract templates negotiated over DSP (CR Flow D / TC-GOV-001). Each entry is an odrl:Agreement template keyed by contract type; the catalogue publishes the matching odrl:hasPolicy on each offer (offer.contractType in datasets.json), and the negotiation finalizes an agreement instance from the template (assignee = counterparty DID, @id = agr-...). The policy engine enforces the same contract type: data.facis.vocabulary.contracts in infrastructure/opa/bundle mirrors these entries. Constraints: odrl:dateTime window (row-level date filtering) + facis role (profile verification / row-level role filtering).",
+  "comment": "ODRL contract templates negotiated over DSP (CR Flow D / TC-GOV-001). Each entry is an odrl:Agreement template keyed by contract type; the catalogue publishes the matching odrl:hasPolicy on each offer (offer.contractType in datasets.json), and the negotiation finalizes an agreement instance from the template (assignee = counterparty DID, @id = agr-...). The policy engine enforces the same contract type: data.facis.vocabulary.contracts in infrastructure/opa/bundle mirrors these entries. Constraints: odrl:dateTime window (row-level date filtering) + facis role (profile verification / row-level role filtering). Column-level contract term: each agreement carries a \"columns\" list (mirrored as .contracts.<type>.columns in infrastructure/opa/bundle); facis.contract intersects it with the role allow-list and the requested columns. An empty list means no restriction beyond the role allow-list.",
   "contracts": [
     {
       "@context": [
@@ -36,6 +36,12 @@
             }
           ]
         }
+      ],
+      "columns": [
+        "hour",
+        "avg_consumption_kw",
+        "avg_generation_kw",
+        "net_grid_kw"
       ]
     },
     {
@@ -67,6 +73,10 @@
             }
           ]
         }
+      ],
+      "columns": [
+        "hour",
+        "net_grid_kw"
       ]
     },
     {
@@ -92,7 +102,8 @@
             }
           ]
         }
-      ]
+      ],
+      "columns": []
     }
   ]
 }
