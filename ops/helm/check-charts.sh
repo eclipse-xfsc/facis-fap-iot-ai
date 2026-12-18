@@ -263,6 +263,11 @@ guard_store=("${store[@]}"
        --set externalSecrets.loginProvider.remoteKey=guard/login)
 lint   guard "${guard[@]}" "${guard_secrets[@]}"
 render guard "${guard[@]}" "${guard_secrets[@]}"
+render guard-scope "${guard[@]}" "${guard_secrets[@]}" --set existingSecrets.clients=guard-clients --set-json \
+  'clients=[{"clientId":"plain","redirectUris":["https://a.example.org/"]},{"clientId":"facis-nifi","confidential":true,"scope":"openid email","redirectUris":["https://b.example.org/"]}]' \
+  && { scopes="$(grep -o 'scope\\":\\"[a-z ]*' "${tmp}/guard-scope.yaml" | cut -d'"' -f3 | sort -u | paste -sd, -)"
+       if [ "${scopes}" = "openid,openid email" ]; then ok "guard-scope: a client's own scope is registered"
+       else fail "guard-scope: scopes '${scopes}', expected 'openid,openid email'"; fi; }
 render guard-no-block "${guard[@]}" "${guard_secrets[@]}" "${no_block[@]}"
 lint   guard-store "${guard[@]}" "${guard_store[@]}"
 render guard-store "${guard[@]}" "${guard_store[@]}" \

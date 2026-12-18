@@ -9,8 +9,7 @@
 # bundles kcat with a real HTTP client:
 #   - init container (edenhill/kcat, pinned by digest): runs kcat -L and
 #     writes the discovered broker list to $SHARED_DIR/live-brokers.txt.
-#   - this (main) container (badouralix/curl-jq, pinned by digest — same
-#     image already used and vetted for the same reason by
+#   - this (main) container (the ORCE image, pinned by digest — same as
 #     services/dsp-connector/helm/.../orce-flow-deploy-job.yaml): does all
 #     HTTP + JSON work with curl and jq.
 # Confirmed directly against a live pull: edenhill/kcat has neither curl,

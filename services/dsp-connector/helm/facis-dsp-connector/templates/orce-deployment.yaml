@@ -30,11 +30,13 @@ spec:
       labels:
         {{- include "facis-dsp-connector.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: dsp-orce
-      {{- if not .Values.dsp.renderSecret }}
       annotations:
         # the pod reads its settings at start: a changed setting restarts it
         checksum/settings: {{ include "facis-dsp-connector.settings" . | sha256sum }}
-      {{- end }}
+        {{- if .Values.dsp.renderSecret }}
+        # and so does a changed secret value, when this chart renders the Secret
+        checksum/secret: {{ include (print $.Template.BasePath "/orce-secret.yaml") . | sha256sum }}
+        {{- end }}
     spec:
       serviceAccountName: {{ include "facis-dsp-connector.serviceAccountName" . }}
       securityContext:

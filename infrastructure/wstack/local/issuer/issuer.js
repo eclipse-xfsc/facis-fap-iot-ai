@@ -11,7 +11,8 @@
 // any issuing plugin does:
 //   <- wellknown.issuer.registration   registers its credential configurations
 //   -> credential.offer.url            asks the issuance service for an offer
-//   <- facis.local.issuer.issue        is asked for the credential of an offer
+//   <- facis.local.issuer.<tenant>.issue  is asked for the credential of an offer
+//      (a topic per tenant: several issuers can share one W-Stack)
 //   -> signer /v1/credential           the tenant's key signs it
 // HTTP (cluster-internal): POST /offers {roles, claims} or {configuration, claims}
 //   returns {id, offer, qr, configuration, title}; GET /offers the recent ones and
@@ -45,7 +46,10 @@ const WELL_KNOWN = process.env.WELL_KNOWN_URL || 'http://well-known-service.ocm-
 const BRIDGE = process.env.BRIDGE_URL || 'http://pre-authorization-bridge-service.ocm-wstack.svc.cluster.local:8080';
 const VERIFIER = process.env.VERIFIER_URL || 'http://credential-verification-service.ocm-wstack.svc.cluster.local:8080';
 const SIGN = process.env.SIGNER_SIGN_URL || 'http://signer.ocm-wstack.svc.cluster.local:8080/v1/sign';
-const TOPIC = 'facis.local.issuer';
+// One topic per tenant. On a shared topic, every issuer of the W-Stack gets each issuing
+// request and the first answer wins: an issuer that never made the offer refuses it.
+const topicOf = (tenant) => 'facis.local.issuer.' + tenant;
+const TOPIC = topicOf(TENANT);
 let API_TOKEN;
 try { API_TOKEN = apiToken(process.env); } catch (e) { console.error(e.message); process.exit(2); }
 if (!/^https:\/\/[^/]+$/.test(ORIGIN)) { console.error('ORIGIN must be https://<tenant host>'); process.exit(2); }
@@ -182,6 +186,18 @@ async function offer(id, claims) {
     const entry = offers.add(rep.Code, id, claims);
     return { id: entry.offerId, offer: link, qr: await qrcode.toString(link, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 }) };
 }
+// The claims made selectively disclosable (the signer's disclosureFrame): the ones a
+// verifier requests, so that a wallet that always discloses the requested claims can
+// present the credential (the PCM Cloud web wallet refuses an empty frame). Role
+// credentials: org_did and roles, which the guard's login requests. The other claims
+// stay plain, so every presentation still carries them: the guard reads purposes
+// without requesting it. Participant credentials: none.
+const SELECTIVE = ['org_did', 'roles'];
+function disclosureFrame(typeId, claims) {
+    if (TYPES[typeId].claims !== PERSON) return undefined;
+    const frame = SELECTIVE.filter((k) => claims[k] !== undefined);
+    return frame.length ? frame : undefined;   // no frame at all rather than an empty one
+}
 async function issue(req) {
     // taken out before signing: one redemption per offer, and a failure is final
     const p = offers.take(req.Code);
@@ -193,7 +209,7 @@ async function issue(req) {
             body: JSON.stringify({
                 '@context': ['https://www.w3.org/2018/credentials/v1', 'https://w3id.org/security/suites/jws-2020/v1'],
                 type: ['VerifiableCredential', TYPES[p.id].vct], issuer: 'did:web:' + new URL(ORIGIN).hostname, issuanceDate: new Date().toISOString(),
-                format: 'dc+sd-jwt', credentialSubject: buildCredentialSubject(p.id, p.claims), holder: req.Holder || undefined,
+                format: 'dc+sd-jwt', credentialSubject: buildCredentialSubject(p.id, p.claims), disclosureFrame: disclosureFrame(p.id, p.claims), holder: req.Holder || undefined,
                 namespace: req.Namespace, group: req.Group, key: req.SignerKey, status: true, statuslisttype: 'application/statuslist+jwt', nonce: req.Code }) });
     } catch (e) {
         offers.failed(p, 'the signer did not answer: ' + e.message);
@@ -413,4 +429,4 @@ if (require.main === module) {
     connect();
     setInterval(register, 30000);
 }
-module.exports = { filterRoleClaims, buildCredentialSubject, ROLE_SUBJECT_CLAIMS };
+module.exports = { topicOf, TOPIC, filterRoleClaims, buildCredentialSubject, disclosureFrame, ROLE_SUBJECT_CLAIMS };
