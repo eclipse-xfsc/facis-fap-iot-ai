@@ -7,7 +7,10 @@
     ],
     "org_did": "did:web:org-y.facis.cloud",
     "issuer": "did:web:issuer.example.org",
-    "client_id": "facis-ai-insight-ui"
+    "client_id": "facis-ai-insight-ui",
+    "purpose": [
+      "analytics"
+    ]
   },
   "expect": "deny"
 }

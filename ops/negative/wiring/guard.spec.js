@@ -222,9 +222,7 @@ describe('guard wiring', () => {
         }
     });
 
-    test('NEG-GUARD-034: verifier record unreachable while the wallet presents', {
-        todo: 'NEG-GUARD-034: an unreachable verifier record is answered as pending, so the attempt stays pending until it expires'
-    }, async () => {
+    test('NEG-GUARD-034: verifier record unreachable while the wallet presents', {}, async () => {
         for (const [mode, route] of [['refused', '*'], ['reset', 'record'], ['error', 'record'], ['garbage', 'record']]) {
             await stubs.verifier.reset();
             const a = await presented(guards.ok);
@@ -274,7 +272,6 @@ describe('guard wiring', () => {
     });
 
     test('NEG-GUARD-037: a dependency that never answers (the login answers within ' + BOUND_MS / 1000 + ' s)', {
-        todo: 'NEG-GUARD-037: the guard\'s HTTP calls have no timeout of their own, so a hanging dependency holds the attempt for the runtime\'s default 120 s',
         timeout: BOUND_MS + 60000
     }, async () => {
         const a = await presented(guards.ok);

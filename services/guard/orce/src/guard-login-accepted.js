@@ -27,7 +27,7 @@ const ok = msg.statusCode === 200 && typeof p.redirect_to === 'string' && /^http
 if (!ok) {
     a.status = 'error';
     flow.set('guardAttempts', attempts);
-    node.log(JSON.stringify({ event: 'guard.login.error', step: 'accept', http: msg.statusCode, remembered: a.remembered === true }));
+    node.log(JSON.stringify({ event: 'guard.login.error', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, step: 'accept', http: msg.statusCode, remembered: a.remembered === true }));
     if (a.remembered) {
         delete attempts[g.attemptId];
         flow.set('guardAttempts', attempts);
@@ -59,7 +59,7 @@ if (!a.remembered && g.rememberFor > 0 && a.sessionId) {
     };
     flow.set('guardSessions', sessions);
 }
-node.log(JSON.stringify({ event: 'guard.login.accepted', client_id: a.appClient, org_did: g.credential && g.credential.org_did,
+node.log(JSON.stringify({ event: 'guard.login.accepted', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, client_id: a.appClient, org_did: g.credential && g.credential.org_did,
     remembered: a.remembered === true }));
 
 if (a.remembered) {

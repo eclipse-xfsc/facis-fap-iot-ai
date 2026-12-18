@@ -91,7 +91,7 @@ check refuses, and every decision is logged with a correlation id (`X-Correlatio
 | `nonce` not seen within that lifetime | `replay_detected` |
 | The credential's `vct` is the participant credential's, it's within its validity, `sub` is a `did:web`, it has a status entry | `invalid_credential`, `token_expired` |
 | `iss` in `DSP_TRUSTED_ISSUERS` | `untrusted_issuer` |
-| The issuer's signature, checked by the provider's own tenant crypto provider | `invalid_signature` |
+| The issuer's signature, checked by the provider's own tenant crypto provider | `invalid_signature`; `credential_revoked` when it refuses the credential's status itself; `unavailable` (503) when it does not answer |
 | The status list token is signed by a key of the issuer's DID, is the list the credential points to, and the entry is 0 | `status_unavailable`, `credential_revoked` |
 | `cnf.jwk` is a key of the `sub` DID document: the presenter is that participant | `holder_binding_failed` |
 

@@ -4,13 +4,13 @@
         "type": "tab",
         "label": "AI Insight UI \u2014 KPI Broadcast",
         "disabled": false,
-        "info": "Scheduled FAP \u00a79 event broadcast of gold-layer Trino KPI aggregates.\n\nFires every 60s (after a 10s startup delay), fetches a Keycloak token, runs the kpi-summary SQL against gold.net_grid_hourly, builds an EventEnvelope { type:'event', event:'kpi.update', data:{netGrid,pvGeneration,dailyCost,updatedAt,dataAsOf} }, and broadcasts to every connected UIBUILDER client via link-broadcast \u2192 dispatcher's link-from-broadcast \u2192 merge-session-send (no _socketId = fan-out). Replaces the legacy msg.data.topic = 'kpi.update' emission that previously rode along with on-demand trino.query responses (removed from format-trino-result on 2026-05-05).\n\nTrino / Keycloak failures are swallowed by the catch node; they log a warning and skip the cycle so a single outage does not stop the schedule.\n\nTLS: the http-request nodes use the `aiinsight-tls-noverify` tls-config (defined as the second array element in this file). Trino + Keycloak inside the cluster present self-signed certs from secret-operator, so `verifyservercert` is false. Long-term the cluster CA should be plumbed into a verifying tls-config and we should switch to it."
+        "info": "Scheduled FAP \u00a79 event broadcast of gold-layer Trino KPI aggregates.\n\nFires every 60s (after a 10s startup delay), fetches a Keycloak token, runs the kpi-summary SQL against gold.net_grid_hourly, builds an EventEnvelope { type:'event', event:'kpi.update', data:{netGrid,pvGeneration,dailyCost,updatedAt,dataAsOf} }, and broadcasts to every connected UIBUILDER client via link-broadcast \u2192 dispatcher's link-from-broadcast \u2192 merge-session-send (no _socketId = fan-out). Replaces the legacy msg.data.topic = 'kpi.update' emission that previously rode along with on-demand trino.query responses (removed from format-trino-result on 2026-05-05).\n\nTrino / Keycloak failures are swallowed by the catch node; they log a warning and skip the cycle so a single outage does not stop the schedule.\n\nTLS: the http-request nodes use the `aiinsight-tls-verify` tls-config (defined as the second array element in this file) with `verifyservercert` true (NEG-AI-041): the certificates of Keycloak and Trino are always checked."
     },
     {
-        "id": "aiinsight-tls-noverify",
+        "id": "aiinsight-tls-verify",
         "type": "tls-config",
         "z": "",
-        "name": "AI Insight TLS (no-verify, internal stackable)",
+        "name": "AI Insight TLS (verify, cluster CA)",
         "cert": "",
         "key": "",
         "ca": "",
@@ -18,7 +18,7 @@
         "keyname": "",
         "caname": "",
         "servername": "",
-        "verifyservercert": false,
+        "verifyservercert": true,
         "alpnprotocol": ""
     },
     {
@@ -74,7 +74,7 @@
         "ret": "obj",
         "paytoqs": "ignore",
         "url": "",
-        "tls": "aiinsight-tls-noverify",
+        "tls": "aiinsight-tls-verify",
         "persist": false,
         "proxy": "",
         "insecureHTTPParser": false,
@@ -116,7 +116,7 @@
         "ret": "obj",
         "paytoqs": "ignore",
         "url": "",
-        "tls": "aiinsight-tls-noverify",
+        "tls": "aiinsight-tls-verify",
         "persist": false,
         "proxy": "",
         "insecureHTTPParser": false,

@@ -3,11 +3,12 @@ package facis.login
 
 config := {
 	"trusted_issuers": {"did:web:issuer.example.org": {"organisations": ["did:web:org-x.facis.cloud"]}},
-	"clients": {"facis-ai-insight-ui": {"allowed_roles": ["administrator", "data_scientist", "data_analyst"]}},
+	"clients": {"facis-ai-insight-ui": {"allowed_roles": ["administrator", "data_scientist", "data_analyst"], "allowed_purposes": ["analytics", "ai_insight", "operations"]}},
 }
 
 base := {
 	"roles": ["data_analyst"],
+	"purpose": ["analytics"],
 	"org_did": "did:web:org-x.facis.cloud",
 	"issuer": "did:web:issuer.example.org",
 	"client_id": "facis-ai-insight-ui",
@@ -46,6 +47,24 @@ test_fixture_login_deny_issuer_for_another_organisation if {
 # fixture 64
 test_fixture_login_deny_role_not_allowed_for_application if {
 	d := decide({"roles": ["operator"]})
+	d.allow == false
+}
+
+# fixture 65
+test_fixture_login_deny_purpose_not_allowed_for_application if {
+	d := decide({"purpose": ["maintenance"]})
+	d.allow == false
+	d.reason == "no disclosed purpose is allowed for this application (all purposes must be known)"
+}
+
+test_login_deny_unknown_purpose if {
+	d := decide({"purpose": ["not-a-purpose"]})
+	d.allow == false
+	d.reason == "no disclosed purpose is allowed for this application (all purposes must be known)"
+}
+
+test_login_deny_no_purpose if {
+	d := decide({"purpose": []})
 	d.allow == false
 }
 

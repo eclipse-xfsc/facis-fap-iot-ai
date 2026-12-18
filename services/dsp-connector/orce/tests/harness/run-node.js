@@ -184,6 +184,7 @@ async function runNode(flowPath, nodeId, opts) {
 
     const sent = [];
     const warnings = [];
+    const logs = [];
     const errors = [];
 
     const nodeApi = {
@@ -191,7 +192,7 @@ async function runNode(flowPath, nodeId, opts) {
         warn: (m) => { warnings.push(m); },
         error: (m, m2) => { errors.push(m); },
         status: () => {},
-        log: () => {},
+        log: (m) => { logs.push(m); },
         done: () => {}
     };
     const envApi = { get: (k) => (Object.prototype.hasOwnProperty.call(env, k) ? env[k] : undefined) };
@@ -261,7 +262,7 @@ async function runNode(flowPath, nodeId, opts) {
         }
     }
 
-    return { result, sent, warnings, errors, node };
+    return { result, sent, warnings, logs, errors, node };
 }
 
 module.exports = { runNode, loadFlow, getNode };

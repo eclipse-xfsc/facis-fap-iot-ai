@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+# Audit log stack (infrastructure/logging/README.md). One replica of each part.
+
+# -- Public https URL of the log pages (Grafana), required. Its host needs a DNS record
+#    to the ingress controller.
+publicUrl: ""
+
+# -- What is collected: the structured events ({"event": ...}) and the policy engine's
+#    decision log, from the output of every pod of these namespaces. To plug a component
+#    in, add its namespace here. The collector may read pods and logs there, nowhere else.
+#    A listed namespace must exist before the install.
+collect:
+  namespaces: [guard, orce, credential-admin, ocm-wstack]
+
+# -- HTTP intake for what cannot log to its output (the APISIX http-logger): one JSON event
+#    per line, POST http://facis-logs-collector.<namespace>:3500/loki/api/v1/raw.
+#    Only the pods selected here reach it (NetworkPolicy peers).
+intake:
+  from:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: orce } }
+      podSelector: { matchLabels: { app.kubernetes.io/name: facis-apisix } }
+
+loki:
+  image:
+    repository: grafana/loki
+    tag: "3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e"
+  # -- How long events are kept, in hours (90 days).
+  retention: 2160h
+  persistence: { size: 10Gi, storageClass: "" }
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+collector:
+  image:
+    repository: grafana/alloy
+    tag: "v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74"
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+grafana:
+  image:
+    repository: grafana/grafana
+    tag: "13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64"
+  # -- Secret with the keys admin-password (local account "admin") and, with oidc,
+  #    oidc-client-secret. Created before the install, required.
+  existingSecret: ""
+  # -- Login with an OpenID Connect provider. Only accounts with the client role `viewer`
+  #    get in (README.md, Login); read-only.
+  oidc:
+    enabled: false
+    name: FACIS
+    # -- Issuer URL of a Keycloak realm, such as https://identity.example.org/realms/facis
+    issuer: ""
+    clientId: facis-logs
+  persistence: { size: 1Gi, storageClass: "" }
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { memory: 768Mi }
+
+ingress:
+  enabled: true
+  className: nginx
+  # -- Namespace of the ingress controller, the only one that reaches Grafana.
+  controllerNamespace: ingress-nginx
+  tlsSecretName: facis-logs-tls
+  # -- For example cert-manager.io/cluster-issuer: letsencrypt
+  annotations: {}

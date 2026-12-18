@@ -1,0 +1,37 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- if and .Values.tls.caCert (not .Values.tls.existingCaSecret.name) }}
+{{/*
+ConfigMap: extra CA PEM for the ORCE pod (NEG-AI-041).
+
+The KPI broadcast (and every https call of the flows) verifies server
+certificates. When Keycloak or Trino are signed by a private CA (Stackable's
+default), mount this ConfigMap in the ORCE deployment and set:
+  env:
+    - name: NODE_EXTRA_CA_CERTS
+      value: {{ .Values.tls.mountPath | quote }}
+  volumeMounts:
+    - name: ai-insight-ui-extra-ca
+      mountPath: {{ .Values.tls.mountPath | dir | quote }}
+      readOnly: true
+  volumes:
+    - name: ai-insight-ui-extra-ca
+      configMap:
+        name: {{ include "facis-ai-insight-ui.extraCaConfigMapName" . }}
+        items:
+          - key: extra-ca.pem
+            path: extra-ca.pem
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "facis-ai-insight-ui.extraCaConfigMapName" . }}
+  labels:
+    {{- include "facis-ai-insight-ui.labels" . | nindent 4 }}
+  {{- with .Values.extraAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  extra-ca.pem: |
+    {{- .Values.tls.caCert | nindent 4 }}
+{{- end }}

@@ -38,7 +38,8 @@ test('admin gate: the admin token only; none configured refuses everything; a pa
         assert.equal(r[0].statusCode, 401);
     }
     assert.equal((await gate('Bearer ', { DSP_ADMIN_TOKEN: '' }))[0].statusCode, 401);
-    assert.ok((await gate(undefined, { DSP_IAM_ENFORCE: 'off' }))[1], 'evidence mode');
+    // the admin token is checked even in evidence mode (NEG-DSP-023)
+    assert.equal((await gate(undefined, { DSP_IAM_ENFORCE: 'off' }))[0].statusCode, 401, 'evidence mode still requires the admin token');
 });
 
 test('iam.issue refused: its own error reaches the caller, nothing is sent', async () => {
@@ -73,7 +74,7 @@ test('iam.issue flow exposes dsp-iam-issue-in linked back from the consumer, and
     assert.equal(linkOut.mode, 'return');
 });
 
-test('admin gate: refused — ingest without the admin token when the identity check is off', { todo: 'NEG-DSP-023: with DSP_IAM_ENFORCE=off, POST /dsp/ingest no longer checks the admin token' }, async () => {
+test('admin gate: refused — ingest without the admin token when the identity check is off', async () => {
     for (const authorization of [undefined, 'Bearer wrong-token']) {
         const r = (await runNode(FLOW, 'dsp-consumer-admin', {
             msg: { req: { headers: authorization ? { authorization } : {} }, payload: {} },

@@ -2,3 +2,5 @@
 targets/*.env
 # what a live run keeps between runs (the runner's own lockout key)
 .state/
+# committed default target for dev machines (no secrets)
+!targets/local.env
