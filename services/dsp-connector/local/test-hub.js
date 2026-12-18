@@ -43,6 +43,7 @@ const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const zlib = require("zlib");
 const { spawn } = require("child_process");
 
 const { panelHandler, PANEL } = require("./demo-contract-panel.js");
@@ -50,7 +51,12 @@ const { panelHandler, PANEL } = require("./demo-contract-panel.js");
 const PORT = Number(process.env.PORT || 8091);
 const REPO = path.resolve(__dirname, "../../..");
 const TESTS_DIR = process.env.HUB_TESTS_DIR || path.join(REPO, "services/dsp-connector/orce/tests/flows");
-const CR_TESTS_FILE = process.env.CR_TESTS_FILE || path.join(REPO, "CR/Specifications/final-tests.md");
+// default: the client's final acceptance test file, next to the repo
+// (<parent>/CR/Specifications/Final_CR01_Acceptance_Tests_FR_NFR.xlsx);
+// falls back to the repo traceability matrix (QA-01); override with
+// CR_TESTS_FILE (xlsx or markdown)
+const CR_XLSX = path.join(REPO, "..", "CR", "Specifications", "Final_CR01_Acceptance_Tests_FR_NFR.xlsx");
+const CR_TESTS_FILE = process.env.CR_TESTS_FILE || (fs.existsSync(CR_XLSX) ? CR_XLSX : path.join(REPO, "docs/traceability-matrix.md"));
 const E2E_REPORT = process.env.E2E_REPORT || path.join(REPO, "services/guard/local/e2e-report.json");
 const E2E_TRIGGER_URL = process.env.E2E_TRIGGER_URL || "";
 
@@ -150,10 +156,123 @@ function runSpecSuite() {
     })();
 }
 
-// parse the final contractual test file (markdown list items or table rows,
-// each carrying a test id such as TC-DCP-001 or NEG-DSP-023): one entry per
-// test, in file order
+// --- minimal xlsx reader (no dependencies): zip central directory + the
+// sharedStrings and sheet XML parts we need
+function unzipEntries(buf) {
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= 0; i--) {
+        if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error("not a zip/xlsx file");
+    const count = buf.readUInt16LE(eocd + 10);
+    let off = buf.readUInt32LE(eocd + 16);
+    const files = {};
+    for (let i = 0; i < count; i++) {
+        if (buf.readUInt32LE(off) !== 0x02014b50) break;
+        const method = buf.readUInt16LE(off + 10);
+        const csize = buf.readUInt32LE(off + 20);
+        const nameLen = buf.readUInt16LE(off + 28);
+        const extraLen = buf.readUInt16LE(off + 30);
+        const commentLen = buf.readUInt16LE(off + 32);
+        const lho = buf.readUInt32LE(off + 42);
+        const name = buf.toString("utf8", off + 46, off + 46 + nameLen);
+        const lnameLen = buf.readUInt16LE(lho + 26);
+        const lextraLen = buf.readUInt16LE(lho + 28);
+        const dataStart = lho + 30 + lnameLen + lextraLen;
+        let data = buf.slice(dataStart, dataStart + csize);
+        files[name] = method === 8 ? zlib.inflateRawSync(data) : data;
+        off += 46 + nameLen + extraLen + commentLen;
+    }
+    return files;
+}
+
+function xmlText(s) {
+    return s
+        .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+        .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+        .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+}
+
+function colIndex(ref) {
+    let n = 0;
+    for (const ch of ref.replace(/[0-9]/g, "")) n = n * 26 + (ch.charCodeAt(0) - 64);
+    return n - 1;
+}
+
+function parseSheet(xml, shared) {
+    const rows = [];
+    for (const rm of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+        const cells = [];
+        for (const cm of rm[1].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>|<c\b([^>]*)\/>/g)) {
+            const attrs = cm[1] || cm[3] || "";
+            const body = cm[2] || "";
+            const ref = (attrs.match(/r="([A-Z]+\d+)"/) || [])[1] || "A1";
+            const t = (attrs.match(/t="([^"]+)"/) || [])[1] || "";
+            let val = "";
+            if (t === "s") {
+                const v = (body.match(/<v>(\d+)<\/v>/) || [])[1];
+                if (v !== undefined) val = shared[Number(v)] || "";
+            } else if (t === "inlineStr") {
+                val = xmlText((body.match(/<t[^>]*>([\s\S]*?)<\/t>/) || [])[1] || "");
+            } else {
+                val = xmlText((body.match(/<v>([\s\S]*?)<\/v>/) || [])[1] || "");
+            }
+            cells[colIndex(ref)] = val;
+        }
+        rows.push(cells);
+    }
+    return rows;
+}
+
+// read the test-case rows (ID column starting with TC-/NFR-/QA-) from every
+// sheet of the final xlsx; the display name is the "Criterion" column
+function parseXlsxTests(file) {
+    const files = unzipEntries(fs.readFileSync(file));
+    const sharedXml = (files["xl/sharedStrings.xml"] || Buffer.from("")).toString("utf8");
+    const shared = [...sharedXml.matchAll(/<si>([\s\S]*?)<\/si>/g)]
+        .map((m) => xmlText([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join("")));
+    const wb = (files["xl/workbook.xml"] || Buffer.from("")).toString("utf8");
+    const rels = (files["xl/_rels/workbook.xml.rels"] || Buffer.from("")).toString("utf8");
+    const relMap = {};
+    for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) {
+        const id = (m[0].match(/Id="([^"]+)"/) || [])[1];
+        const target = (m[0].match(/Target="([^"]+)"/) || [])[1];
+        if (id && target) relMap[id] = target;
+    }
+    const tests = [];
+    for (const sm of wb.matchAll(/<sheet\b[^>]*>/g)) {
+        const rid = (sm[0].match(/r:id="([^"]+)"/) || [])[1];
+        const target = relMap[rid] || "";
+        const part = "xl/" + target.replace(/^\//, "").replace(/^xl\//, "");
+        const xml = (files[part] || Buffer.from("")).toString("utf8");
+        if (!xml) continue;
+        const rows = parseSheet(xml, shared);
+        const header = rows.find((r) => r[0] === "ID") || [];
+        const critCol = header.findIndex((h) => /criterion/i.test(h));
+        const passCol = header.findIndex((h) => /pass condition/i.test(h));
+        for (const row of rows) {
+            const id = (row[0] || "").trim();
+            if (!/^(TC|NFR|QA)-/.test(id)) continue;
+            if (tests.some((t) => t.id === id)) continue;
+            const name = ((critCol >= 0 && row[critCol]) || (passCol >= 0 && row[passCol]) || id).trim();
+            tests.push({ id, name });
+        }
+    }
+    return tests;
+}
+
+// parse the final contractual test file (xlsx, or markdown table rows / list
+// items each carrying a test-case id such as TC-DCP-001 or NEG-DSP-023): one
+// entry per test, in file order
 function parseContractTests() {
+    if (CR_TESTS_FILE.endsWith(".xlsx")) {
+        try {
+            return { file: CR_TESTS_FILE, found: true, tests: parseXlsxTests(CR_TESTS_FILE) };
+        } catch (e) {
+            return { file: CR_TESTS_FILE, found: false, tests: [] };
+        }
+    }
     let text;
     try {
         text = fs.readFileSync(CR_TESTS_FILE, "utf8");
@@ -162,12 +281,18 @@ function parseContractTests() {
     }
     const tests = [];
     for (const line of text.split("\n")) {
-        const m = line.match(/\b((?:TC|NEG|QA|FR)-[A-Z]+-\d+)\b/);
+        const m = line.match(/\b((?:TC|NEG|QA)-[A-Z]+-\d+)\b/);
         if (!m) continue;
         const id = m[1];
-        let name = line.replace(/^\s*[-*|]+\s*/, "").replace(/\|.*$/, "").replace(/[*_`#]/g, "").trim();
-        if (!name || name === id) name = id;
         if (tests.some((t) => t.id === id)) continue;
+        let name = "";
+        if (line.trim().startsWith("|")) {
+            const cells = line.split("|").map((c) => c.trim());
+            const idx = cells.findIndex((c) => c.includes(id));
+            if (idx >= 0 && cells[idx + 1]) name = cells[idx + 1];
+        }
+        if (!name) name = line.replace(/^\s*[-*|]+\s*/, "").replace(/[*_`#]/g, "").trim();
+        if (!name || name === id) name = id;
         tests.push({ id, name });
     }
     return { file: CR_TESTS_FILE, found: true, tests };
