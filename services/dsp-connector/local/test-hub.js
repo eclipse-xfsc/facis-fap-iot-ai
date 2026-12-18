@@ -1,27 +1,30 @@
 #!/usr/bin/env node
 "use strict";
 
-// Local test hub: one web interface with three tabs, replacing the two former
-// standalone test UIs (the DSP contract demo panel and the guard login test
-// dashboard).
+// Local test hub: one web interface with a left sidebar menu, replacing the two
+// former standalone test UIs (the DSP contract demo panel and the guard login
+// test dashboard). Layout and design tokens follow the product UI
+// (services/ai-insight-ui: shell.css split layout, tokens.css).
 //
-//   Tab "Contrat"          the DSP contract demo panel, embedded at /panel
+//   Menu "Contract"        the DSP contract demo panel, embedded at /panel
 //                          (logic lives in demo-contract-panel.js, served here)
-//   Tab "Tests du contrat" runs the contract spec suite on demand and shows the
-//                          per-test status (node --test on orce/tests/flows)
-//   Tab "Login"            shows the last e2e guard login report published by CI
+//   Menu "CR01 full test"  runs the contract spec suite on demand and shows one
+//                          row per test case (node --test on orce/tests/flows)
+//   Menu "Login (e2e)"     shows the last e2e guard login report published by CI
 //                          and can trigger a new e2e run through the CI API
 //
 // The spec suite is hermetic (OPA/Trino/pg are stubbed inside the specs), so
-// it runs anywhere Node runs. The e2e login suite is NOT run here: it needs a
-// disposable kind cluster, kubectl and admin secrets, so it stays a CI job on
-// a throwaway cluster; this tab only displays its published report and triggers
-// new runs.
+// it runs anywhere Node runs. The e2e login suite is NOT run from this page:
+// it needs a disposable kind cluster, kubectl and admin secrets, so it stays a
+// CI job on a throwaway cluster; this menu only displays its published report
+// and triggers new runs via the CI API. The page is meant for local use; when
+// deployed on a shared cluster it must sit behind the ICAM guard and a
+// NetworkPolicy (see docs/deployment.md).
 //
 // Run everything with one command: services/dsp-connector/local/run-demo.sh
 //
 // Hub API (all JSON):
-//   GET  /                     this page (3 tabs)
+//   GET  /                     this page (sidebar menu)
 //   GET  /panel                the contract panel page (iframe source)
 //   GET  /demo/* , /callback   delegated to the contract panel handler
 //   GET  /api/tests/last       last spec-suite result (null before the first run)
@@ -149,35 +152,39 @@ function readE2eReport() {
     }
 }
 
-const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS local test hub</title>
+const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS test hub</title>
 <style>
+ /* Same design tokens as the product UI (services/ai-insight-ui/ui/app/src/styles/tokens.css, shell.css) */
  :root{
    --color-canvas:#E1E7EF; --color-surface:#FFFFFF; --color-primary:#005FFF; --color-primary-hover:#2563EB;
-   --color-text:#1F2937; --color-muted:#6B7280; --color-border:#E5E7EB;
+   --color-primary-soft:#ECF4FF; --color-text:#1F2937; --color-muted:#6B7280; --color-border:#E5E7EB;
    --color-success-dark:#15803D; --color-success-soft:#DCFCE7;
    --color-danger-dark:#991B1B; --color-danger-soft:#FEF2F2;
    --color-warning-dark:#92400E; --color-warning-light:#FEF3C7;
-   --color-surface-2:#F3F4F6; --radius-control:8px; --radius-small:6px; --shadow-soft:0 1px 4px rgba(0,0,0,.10);
+   --color-surface-2:#F3F4F6; --radius-shell:16px; --radius-control:8px; --radius-small:6px;
+   --shadow-soft:0 1px 4px rgba(0,0,0,.10); --facis-sidebar-width:260px;
    --font-sans:-apple-system,BlinkMacSystemFont,'Segoe UI','Roboto','Helvetica Neue',Arial,sans-serif;
    --font-mono:'JetBrains Mono','Fira Code','Cascadia Code',monospace;
  }
- body{font-family:var(--font-sans);margin:0;background:var(--color-canvas);color:var(--color-text);line-height:1.5}
- header{padding:16px 28px;background:var(--color-surface);border-bottom:1px solid var(--color-border);box-shadow:var(--shadow-soft);display:flex;align-items:baseline;gap:18px}
- header h1{font-size:18px;margin:0}
- header .sub{font-size:12.5px;color:var(--color-muted)}
- nav{display:flex;gap:4px;padding:0 28px;background:var(--color-surface);border-bottom:1px solid var(--color-border)}
- nav button{border:none;border-bottom:3px solid transparent;border-radius:0;background:none;padding:10px 16px;font-size:13.5px;color:var(--color-muted);cursor:pointer}
- nav button.active{color:var(--color-primary);border-bottom-color:var(--color-primary);font-weight:600}
- main{padding:24px 28px;max-width:1360px;margin:0 auto}
+ body{font-family:var(--font-sans);margin:0;background:var(--color-canvas);color:var(--color-text);line-height:1.5;min-height:100vh}
+ .facis-shell{max-width:1440px;margin:24px auto;background:var(--color-surface);border-radius:var(--radius-shell);overflow:hidden;box-shadow:var(--shadow-soft);min-height:calc(100vh - 48px)}
+ .facis-shell-split{display:grid;grid-template-columns:var(--facis-sidebar-width) 1fr;min-height:calc(100vh - 48px)}
+ aside.sidebar{border-right:1px solid var(--color-border);padding:20px 12px;background:var(--color-surface)}
+ aside.sidebar .brand{font-size:15px;font-weight:700;color:var(--color-text);padding:4px 12px 16px}
+ aside.sidebar .brand span{color:var(--color-primary)}
+ aside.sidebar button{display:block;width:100%;text-align:left;border:none;background:none;border-radius:var(--radius-small);padding:10px 12px;font-size:13.5px;color:var(--color-muted);cursor:pointer;margin-bottom:2px}
+ aside.sidebar button:hover{background:var(--color-surface-2);color:var(--color-text)}
+ aside.sidebar button.active{background:var(--color-primary-soft);color:var(--color-primary);font-weight:600}
+ main{padding:24px 28px;min-width:0}
  .tab{display:none}
  .tab.active{display:block}
  section.card{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-control);padding:20px 24px;box-shadow:var(--shadow-soft);margin-bottom:20px}
  h2{font-size:12.5px;color:var(--color-muted);text-transform:uppercase;letter-spacing:.05em;margin:0 0 12px;font-weight:600}
- button{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:var(--radius-small);padding:8px 14px;cursor:pointer;font-size:13px}
- button:hover{border-color:var(--color-primary);color:var(--color-primary)}
- button.primary{background:var(--color-primary);border-color:var(--color-primary);color:#fff;font-weight:600}
- button.primary:hover{background:var(--color-primary-hover);color:#fff}
- iframe{width:100%;height:78vh;border:1px solid var(--color-border);border-radius:var(--radius-control);background:#fff}
+ button.action{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:var(--radius-small);padding:8px 14px;cursor:pointer;font-size:13px}
+ button.action:hover{border-color:var(--color-primary);color:var(--color-primary)}
+ button.action.primary{background:var(--color-primary);border-color:var(--color-primary);color:#fff;font-weight:600}
+ button.action.primary:hover{background:var(--color-primary-hover);color:#fff}
+ iframe{width:100%;height:calc(100vh - 140px);border:1px solid var(--color-border);border-radius:var(--radius-control);background:#fff}
  table{border-collapse:collapse;width:100%;font-size:12.5px}
  th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--color-border);vertical-align:top}
  th{color:var(--color-muted);font-weight:600;text-transform:uppercase;font-size:11px;letter-spacing:.04em}
@@ -185,26 +192,26 @@ const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS local test
  .pill.pass{color:var(--color-success-dark);background:var(--color-success-soft)}
  .pill.fail{color:var(--color-danger-dark);background:var(--color-danger-soft)}
  .pill.skip{color:var(--color-warning-dark);background:var(--color-warning-light)}
- .pill.running{color:var(--color-warning-dark);background:var(--color-warning-light)}
- .hint{font-size:12.5px;color:var(--color-muted);margin-top:8px;line-height:1.6}
+ .hint{font-size:12.5px;color:var(--color-muted);margin-left:12px;line-height:1.6}
  .mono{font-family:var(--font-mono);font-size:12px}
  pre{background:var(--color-surface-2);border:1px solid var(--color-border);border-radius:var(--radius-small);padding:12px;max-height:300px;overflow:auto;font-size:12px;white-space:pre-wrap;font-family:var(--font-mono)}
 </style></head><body>
-<header><h1>FACIS local test hub</h1><div class="sub">one interface, three tabs: contract scenario, contract spec suite, guard login e2e report</div></header>
-<nav>
- <button data-tab="contract" class="active" onclick="showTab('contract')">Contrat</button>
- <button data-tab="tests" onclick="showTab('tests')">Tests du contrat</button>
- <button data-tab="login" onclick="showTab('login')">Login (e2e)</button>
-</nav>
+<div class="facis-shell"><div class="facis-shell-split">
+<aside class="sidebar">
+  <div class="brand">FACIS <span>test hub</span></div>
+  <button data-tab="contract" class="active" onclick="showTab('contract')">Contract</button>
+  <button data-tab="tests" onclick="showTab('tests')">CR01 full test</button>
+  <button data-tab="login" onclick="showTab('login')">Login (e2e)</button>
+</aside>
 <main>
  <div id="tab-contract" class="tab active">
    <iframe src="/panel" title="DSP contract demo panel"></iframe>
  </div>
  <div id="tab-tests" class="tab">
    <section class="card">
-     <h2>Contract spec suite (node --test on orce/tests/flows)</h2>
+     <h2>CR01 full test - one row per test case of the contract spec files (orce/tests/flows)</h2>
      <div>
-       <button class="primary" onclick="runTests()">Run tests</button>
+       <button class="action primary" onclick="runTests()">Run tests</button>
        <span id="testsSummary" class="hint">no run yet</span>
      </div>
      <div id="testsTable"></div>
@@ -212,9 +219,9 @@ const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS local test
  </div>
  <div id="tab-login" class="tab">
    <section class="card">
-     <h2>Guard login e2e (run by CI on a disposable cluster)</h2>
+     <h2>Guard login e2e - run by CI on a disposable cluster, this page shows its report</h2>
      <div>
-       <button class="primary" onclick="triggerE2e()">Lancer un run e2e (CI)</button>
+       <button class="action primary" onclick="triggerE2e()">Trigger e2e run (CI)</button>
        <span id="e2eTrigger" class="hint"></span>
      </div>
      <div id="e2eStatus" class="hint">loading last report...</div>
@@ -222,9 +229,10 @@ const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS local test
    </section>
  </div>
 </main>
+</div></div>
 <script>
 function showTab(name) {
-  document.querySelectorAll('nav button').forEach(function(b){ b.classList.toggle('active', b.dataset.tab === name); });
+  document.querySelectorAll('aside.sidebar button').forEach(function(b){ b.classList.toggle('active', b.dataset.tab === name); });
   document.querySelectorAll('.tab').forEach(function(t){ t.classList.toggle('active', t.id === 'tab-' + name); });
 }
 async function req(path, opts) {
@@ -245,9 +253,9 @@ function renderTests(s) {
   var t = document.getElementById('testsTable');
   if (!s.tests || !s.tests.length) { t.innerHTML = s.rawError ? '<pre>' + s.rawError + '</pre>' : ''; return; }
   var rows = s.tests.map(function(x){
-    return '<tr><td class="mono">' + x.file.replace(/^.*flows\\//, '') + '</td><td>' + x.name + '</td><td>' + pill(x.status) + '</td></tr>';
+    return '<tr><td class="mono">' + x.file + '</td><td>' + x.name + '</td><td>' + pill(x.status) + '</td></tr>';
   }).join('');
-  t.innerHTML = '<table><tr><th>file</th><th>test</th><th>status</th></tr>' + rows + '</table>';
+  t.innerHTML = '<table><tr><th>test file</th><th>test case</th><th>status</th></tr>' + rows + '</table>';
 }
 async function runTests() {
   document.getElementById('testsSummary').textContent = 'running...';
@@ -336,5 +344,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
     process.stdout.write(JSON.stringify({ event: "test.hub.start", at: new Date().toISOString(), port: PORT, testsDir: TESTS_DIR, e2eReport: E2E_REPORT }) + "\n");
-    console.log(`FACIS local test hub: http://localhost:${PORT}/  (contract panel embedded, spec suite: ${TESTS_DIR})`);
+    console.log(`FACIS test hub: http://localhost:${PORT}/  (contract panel embedded, spec suite: ${TESTS_DIR})`);
 });
