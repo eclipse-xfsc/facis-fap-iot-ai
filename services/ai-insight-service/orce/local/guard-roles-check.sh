@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Local check of the AI Insight service's authorization with real access
 # tokens of the guard (services/guard): the service's flows, in a throwaway
 # ORCE container built from this directory, verify tokens issued by the local

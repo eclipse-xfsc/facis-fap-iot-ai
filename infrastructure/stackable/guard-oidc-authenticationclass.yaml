@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # AuthenticationClass: OIDC against the FACIS guard's authorization server
 # (services/guard). Used by the Stackable clusters that log in through the
 # guard (NiFi, Superset) for TC-SSO-001. Cluster-scoped resources: no namespace.

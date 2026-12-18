@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # transfer.rego — package transfer: a data transfer may start only on a FINALIZED agreement, with a
 # known transfer format, at least one known role and a declared known purpose.
 # Query: POST /v1/data/facis/transfer/allow

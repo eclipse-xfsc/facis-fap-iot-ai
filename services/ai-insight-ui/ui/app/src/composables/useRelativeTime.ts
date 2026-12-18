@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { computed, onMounted, onUnmounted, ref, type Ref, type ComputedRef } from 'vue'
 
 /**

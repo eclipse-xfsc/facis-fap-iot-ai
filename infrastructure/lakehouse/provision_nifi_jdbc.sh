@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # =============================================================================
 # provision_nifi_jdbc.sh — Automated Trino JDBC Driver Provisioning for NiFi
 # =============================================================================

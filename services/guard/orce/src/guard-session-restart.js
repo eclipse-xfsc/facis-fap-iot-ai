@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Reply of the authorization server to ending a login session (DELETE
 // .../sessions/login?sid=...). The browser is sent back to the application's
 // authorization request: with no login session left, the authorization server

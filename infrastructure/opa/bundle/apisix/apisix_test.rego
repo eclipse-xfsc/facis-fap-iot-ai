@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 package facis.apisix
 
 # Fake but well-formed JWTs (io.jwt.decode does NOT verify the signature —

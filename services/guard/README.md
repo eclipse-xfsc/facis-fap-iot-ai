@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Guard: wallet login for the web applications
 
 The guard is the OAuth2 / OpenID Connect authorization server of the FAP IoT & AI web

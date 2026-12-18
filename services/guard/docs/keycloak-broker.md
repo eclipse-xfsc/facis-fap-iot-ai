@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Keycloak as token issuer, with the guard as its wallet login
 
 The web applications can get their tokens from either of two issuers, chosen at deployment:

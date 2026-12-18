@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # discover-kafka-brokers.sh — init container step for the
 # kafka-broker-watcher CronJob. Uses kcat (only available in this
 # container's image, not in the main container's curl/jq image — see

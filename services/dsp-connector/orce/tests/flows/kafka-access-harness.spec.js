@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // kafka-access-harness.spec.js — NF-3 real Kafka provisioning, pure-logic side.

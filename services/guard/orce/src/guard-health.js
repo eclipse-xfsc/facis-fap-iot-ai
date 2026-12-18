@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // GET /guard/health — readiness of the login provider: 200 when the
 // configuration is valid, 503 otherwise (the errors name variables, not
 // values).

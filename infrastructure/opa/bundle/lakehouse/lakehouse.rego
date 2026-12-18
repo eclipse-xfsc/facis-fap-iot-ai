@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # lakehouse.rego — package lakehouse: read access to the Trino catalog
 # fap-iotai-stackable, layers bronze/silver/gold, per the permissions in
 # data.facis.vocabulary. Column restriction: bronze.consumer and

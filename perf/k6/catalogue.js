@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // QA test #16: catalog request responds < 500 ms at p95.
 import http from 'k6/http';
 import { check } from 'k6';

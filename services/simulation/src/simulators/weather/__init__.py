@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Weather Data Simulator.
 
 Environmental data feed for PV generation correlation.

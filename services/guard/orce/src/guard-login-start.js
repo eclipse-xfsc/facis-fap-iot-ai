@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // GET /guard/login?login_challenge=... — the authorization server sends the
 // browser here. Checks the challenge, the configuration and the lockout of
 // the client address, then asks the authorization server's admin API for the

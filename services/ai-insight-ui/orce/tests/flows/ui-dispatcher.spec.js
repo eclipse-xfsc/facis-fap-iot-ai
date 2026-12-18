@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // ui-dispatcher.spec.js — the dispatcher's token check and what depends on it,

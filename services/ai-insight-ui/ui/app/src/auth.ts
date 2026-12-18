@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /**
  * Auth module — OpenID Connect login through the guard (authorization code +
  * PKCE, public client). The user logs in by presenting a role credential from

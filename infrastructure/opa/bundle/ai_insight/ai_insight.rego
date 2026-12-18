@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # ai_insight.rego — package ai_insight: AI Insight is open to administrator,
 # data_scientist and data_analyst (the role list is in the vocabulary) and
 # REQUIRES the `ai_insight` purpose in the token.

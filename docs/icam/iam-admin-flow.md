@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Admin issuance and revocation of role credentials (iam.admin)
 
 The FAP admin flow that FR-IAM-005 asks for: issue, re-issue and revoke

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Every refusal of a login attempt ends here. The attempt ends (single use).
 // A refusal caused by the presentation counts as a failure for the client
 // address and for the holder; after GUARD_LOCKOUT_MAX_FAILURES failures

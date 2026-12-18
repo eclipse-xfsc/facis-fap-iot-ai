@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # TLS Certificates for Kafka
 
 This directory should contain the TLS certificates for connecting to the

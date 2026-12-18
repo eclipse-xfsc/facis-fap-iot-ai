@@ -78,9 +78,12 @@ interrupted.
 
 The unit and wiring tiers are strict in the same way: a known gap is a `todo`
 test named with the case id, and `closed-gaps.sh` (run by CI and by
-`wiring/run.sh`) fails when one passes, or when one was skipped. `check_catalogue.py`
-checks that every known gap with unit or wiring tests has such a todo, on a test
-the case references (not a `describe`, not skipped), and every todo a gap.
+`wiring/run.sh`) fails when one passes, or when one was skipped. Rego has no todo
+tests: a known gap's policy test asserts today's answer under a `# known gap NEG-...:`
+comment right above it, so `opa test` fails when the gap closes and the test is
+inverted then. `check_catalogue.py` checks that every known gap with unit or wiring
+tests has such a todo (or marked Rego test), on a test the case references (not a
+`describe`, not skipped), and every todo a gap.
 
 **Reasons.** The verifier answers a wallet only "error during receiving"; the
 runner reads the reason from the verifier's log (`VERIFIER_WORKLOAD`), as

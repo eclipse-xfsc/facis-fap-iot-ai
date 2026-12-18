@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check against a live Trino: the silver load is exactly-once per Kafka message.
 
 Creates and drops the throwaway tables bronze.zz_t and silver.zz_t (it refuses to

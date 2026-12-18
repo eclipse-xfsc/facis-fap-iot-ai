@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Runtime bundle for image-ready execution
 
 This directory allows you to bake runtime configuration into the ORCE image so you can start it with a plain `docker run`.

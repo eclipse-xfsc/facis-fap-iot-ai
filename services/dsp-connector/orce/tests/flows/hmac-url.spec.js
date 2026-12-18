@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // hmac-url.spec.js — byte-equivalence with transfer_store._provision_http_pull().

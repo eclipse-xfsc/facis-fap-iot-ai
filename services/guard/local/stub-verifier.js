@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Stub of the W-Stack credential verifier, for local tests of the guard only.
 // Never deploy it anywhere else: it verifies nothing, and signs only its status list.
 //

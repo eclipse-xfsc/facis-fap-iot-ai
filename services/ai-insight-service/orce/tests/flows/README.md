@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # AI Insight ORCE Flow Tests
 
 Suite for the AI Insight ORCE flows. Tests do not start a Node-RED runtime; they validate route contracts, mirror some function-node logic with deterministic helpers, and — for the shared gates and the token verifier — execute the REAL `func` body read live from the flow JSON via the DSP connector's `run-node.js` harness (no hand-copied mirror to drift).

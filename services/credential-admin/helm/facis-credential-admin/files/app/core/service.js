@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // What the app does, apart from HTTP: grants, offers, revocations, audit.
 // Every operation takes the signed-in principal (core/policy.js principalOf) and
 // stays inside the principal's organisation.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // envelope.spec.js — Bronze envelope shape parity with sftp_poller.py:163-172.

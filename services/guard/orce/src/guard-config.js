@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Reads and checks the login provider's configuration once, at start, and
 // publishes it as global "guardConfig" (plain data, no functions). Every
 // other node fails closed while guardConfig.ok is false.

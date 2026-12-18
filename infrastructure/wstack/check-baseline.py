@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Check the pinned OCM W-Stack baseline (wstack-images.lock.tsv).
 
 By default only the lock file is checked. --registry also resolves the tags

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Flow-level tests
 
 Unit tests for individual subflows and end-to-end tests for the composed flow tabs, executed with [`node-red-test-helper`](https://github.com/node-red/node-red-test-helper).

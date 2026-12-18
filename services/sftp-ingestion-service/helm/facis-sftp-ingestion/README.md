@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # facis-sftp-ingestion Helm chart
 
 SFTP file ingestion service for the FACIS FAP IoT & AI platform. Polls an

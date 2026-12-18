@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # PersistentVolumeClaim for the Trino JDBC driver.
 # Unlike /tmp (ephemeral), this survives NiFi pod restarts.
 #

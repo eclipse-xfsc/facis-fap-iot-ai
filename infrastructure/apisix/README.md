@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # `infrastructure/apisix/` — Apache APISIX REST data gateway (CR Flow D)
 
 Adds the API gateway that the SRS names as the lakehouse's REST interface

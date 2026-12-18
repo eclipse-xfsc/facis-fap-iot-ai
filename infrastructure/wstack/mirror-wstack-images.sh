@@ -19,6 +19,7 @@
 # Exits non-zero, without writing the lock, if any chart fails to build or render.
 # Check the result: infrastructure/wstack/check-baseline.py (see the README next to this script).
 set -euo pipefail
+# SPDX-License-Identifier: Apache-2.0
 
 REPO=https://github.com/eclipse-xfsc/deployment.git
 REF=main

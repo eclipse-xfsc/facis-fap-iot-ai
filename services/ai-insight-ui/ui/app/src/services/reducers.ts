@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // FAP General Guideline §11 — structured reducers.
 //
 // reduceResult and reduceEvent are the ONLY writers to the app store. Every

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # ICAM integration: wallet interoperability run
 
 This document records which wallets can receive a FAP role credential from the

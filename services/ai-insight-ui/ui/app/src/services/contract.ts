@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // FAP General Guideline §9 — message contract types.
 //
 // Every message that flows between the SPA and ORCE conforms to one of three

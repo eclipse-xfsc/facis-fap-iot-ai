@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Local W-Stack on kind
 
 The OCM W-Stack (issuer, verifier, status lists, signer and their infrastructure) on a one-node

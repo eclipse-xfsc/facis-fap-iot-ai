@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """BDD steps for the SFTP ingestion observability surface (NF-13).
 
 Live scenarios against a deployed ORCE runtime; skipped when

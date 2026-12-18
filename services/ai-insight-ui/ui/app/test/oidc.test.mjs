@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The login's checks, from the TypeScript source (bundled with esbuild).
 import test from 'node:test'
 import assert from 'node:assert/strict'

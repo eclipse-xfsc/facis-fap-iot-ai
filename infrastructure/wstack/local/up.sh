@@ -31,6 +31,7 @@
 #        about 10 GiB of memory for the node; fs.inotify.max_user_instances
 #        of 1024 or more (see README.md).
 set -Eeuo pipefail
+# SPDX-License-Identifier: Apache-2.0
 # shellcheck source=lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 

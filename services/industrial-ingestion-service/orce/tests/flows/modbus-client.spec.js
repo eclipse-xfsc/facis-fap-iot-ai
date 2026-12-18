@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // modbus-client.spec.js — verifies the Modbus TCP ingestion client

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Tests for KafkaPublisher with mocked confluent_kafka.Producer.
 
 All tests mock the underlying confluent_kafka.Producer so no running
