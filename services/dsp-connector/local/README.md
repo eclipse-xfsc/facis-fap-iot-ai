@@ -150,6 +150,11 @@ is created directly in Keycloak, not by the panel.
 
 ## Test hub, one command
 
+Prerequisites: Node.js, `python3` with PyYAML (the catalogue and negative
+suite checks), `k6` for the perf probe, `kubectl`/`helm` for the cluster
+probes, and a git checkout (license-check.sh reads git-tracked files; from a
+source archive NFR-ICAM-05 cannot run).
+
 The same contract lifecycle (City = Org1 data owner, Energy Coop = Org2
 consumer) is the **DSP contract demo** menu of the test hub, started with one command:
 
@@ -206,6 +211,13 @@ same probes target the client endpoints. Probe endpoints are configured with:
 Probe results are merged into the criteria rows with their source, so the same
 page shows PASS/FAIL from real runs both locally and on the validation cluster
 (only the cluster run has contractual acceptance value). |
+
+"Run tests" is read-only: it runs the spec suites in-process plus the read-only
+probes (TLS scan, k6 perf, PCM onboarding). The destructive probes (failover,
+which scales the login provider to 0, and ORCE idempotence, which installs a
+helm release) are a separate action, off by default: `DESTRUCTIVE_PROBES=1`
+and an explicit `PROBE_KUBE_CONTEXT`, run in `PROBE_NAMESPACE` (default
+`hub-probes`), which the scripts clean up afterwards. |
 
 RBAC: when `E2E_RUN_LOCALLY=1`, the hub pod's service account needs `kubectl`
 rights limited to the e2e namespace (the script restarts the login provider

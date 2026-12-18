@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# tls-scan.sh - NFR-ICAM-01: every ICAM endpoint must enforce TLS 1.3.
-# Endpoints come from TLS_ENDPOINTS (comma-separated https URLs); when unset,
-# the endpoints are derived from the live-suite target file (NEG_TARGET).
-# Exits 0 when all endpoints answer TLS 1.3, 1 otherwise.
+# tls-scan.sh - NFR-ICAM-01: every ICAM endpoint must enforce TLS 1.3:
+# TLS 1.3 accepted AND TLS 1.2 refused.
+# Endpoints come from TLS_ENDPOINTS (comma-separated URLs); when unset, they
+# are derived from the live-suite target file (NEG_TARGET). Plain-HTTP
+# endpoints (local dev) are reported as skipped, not passed.
+# With no endpoint at all, prints "SKIP: ..." and exits 0 (the hub shows the
+# row as skip, not pass).
+# Exits 0 when all HTTPS endpoints enforce TLS 1.3, 1 otherwise.
 set -uo pipefail
 
 endpoints="${TLS_ENDPOINTS:-}"
@@ -17,23 +21,31 @@ if [ -z "$endpoints" ]; then
 fi
 
 fail=0
+https_count=0
 IFS=',' read -ra urls <<< "$endpoints"
 for url in "${urls[@]}"; do
     [ -z "$url" ] && continue
     case "$url" in
         http://*)
-            # plain HTTP endpoint (local dev): TLS is not applicable there;
-            # on the validation cluster the endpoints are HTTPS and checked
             echo "skip  $url plain HTTP (no TLS on local endpoints)"
             continue
             ;;
     esac
-    proto="$(echo | openssl s_client -connect "${url#https://}" -tls1_3 2>/dev/null | grep -o 'TLSv1.3' | head -1)"
-    if [ "$proto" = "TLSv1.3" ]; then
-        echo "ok    $url TLS 1.3"
+    # parse host and port: default 443, strip scheme, path and trailing slash
+    host="${url#https://}"; host="${host%%/*}"; host="${host%%:*}"
+    port="${url#https://}"; port="${port%%/*}"
+    case "$port" in *:*) port="${port##*:}" ;; *) port=443 ;; esac
+    https_count=$((https_count + 1))
+    t13="$(echo | openssl s_client -connect "$host:$port" -tls1_3 2>/dev/null | grep -c 'TLSv1.3')"
+    t12="$(echo | openssl s_client -connect "$host:$port" -tls1_2 2>/dev/null | grep -c 'TLSv1.2')"
+    if [ "$t13" -ge 1 ] && [ "$t12" -eq 0 ]; then
+        echo "ok    $host:$port TLS 1.3 enforced (1.2 refused)"
     else
-        echo "FAIL  $url not TLS 1.3"
+        echo "FAIL  $host:$port TLS 1.3 not enforced (1.3 accepted: $t13, 1.2 accepted: $t12)"
         fail=1
     fi
 done
+if [ "$https_count" -eq 0 ]; then
+    echo "SKIP: only plain-HTTP endpoints, no TLS to check"
+fi
 exit "$fail"
