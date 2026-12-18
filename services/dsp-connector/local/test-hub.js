@@ -34,6 +34,8 @@
 //
 // Env: PORT=8091, OPA_URL=http://127.0.0.1:8181,
 //      HUB_TESTS_DIR (default <repo>/services/dsp-connector/orce/tests/flows),
+//      CR_TESTS_FILE (default <repo>/CR/Specifications/final-tests.md): the
+//                     final contractual test list, one row per test in the UI,
 //      E2E_REPORT (default <repo>/services/guard/local/e2e-report.json),
 //      E2E_TRIGGER_URL (CI endpoint that starts the e2e job; optional)
 
@@ -48,6 +50,7 @@ const { panelHandler, PANEL } = require("./demo-contract-panel.js");
 const PORT = Number(process.env.PORT || 8091);
 const REPO = path.resolve(__dirname, "../../..");
 const TESTS_DIR = process.env.HUB_TESTS_DIR || path.join(REPO, "services/dsp-connector/orce/tests/flows");
+const CR_TESTS_FILE = process.env.CR_TESTS_FILE || path.join(REPO, "CR/Specifications/final-tests.md");
 const E2E_REPORT = process.env.E2E_REPORT || path.join(REPO, "services/guard/local/e2e-report.json");
 const E2E_TRIGGER_URL = process.env.E2E_TRIGGER_URL || "";
 
@@ -78,13 +81,14 @@ function parseTapFile(tap, file) {
         const m = line.match(/^\s*(ok|not ok) \d+ - (.+)$/);
         if (!m) continue;
         let name = m[2];
+        const ids = [...name.matchAll(/\b(?:TC|NEG|QA|FR)-[A-Z]+-\d+\b/g)].map((x) => x[0]);
         let status = m[1] === "ok" ? "pass" : "fail";
         const directive = name.match(/ # (SKIP|TODO)\b/);
         if (directive) {
             status = directive[1] === "SKIP" ? "skip" : "todo";
             name = name.slice(0, directive.index);
         }
-        tests.push({ file, name, status });
+        tests.push({ file, name, status, ids });
     }
     return tests;
 }
@@ -131,6 +135,7 @@ function runSpecSuite() {
         });
         await Promise.all(workers);
         const tests = results.flatMap((r) => r.tests);
+        const contract = parseContractTests();
         return {
             startedAt,
             finishedAt: new Date().toISOString(),
@@ -139,9 +144,48 @@ function runSpecSuite() {
             pass: tests.filter((t) => t.status === "pass").length,
             fail: tests.filter((t) => t.status === "fail").length,
             skip: tests.filter((t) => t.status === "skip" || t.status === "todo").length,
+            contract: { file: contract.file, found: contract.found, tests: mapContractTests(contract, tests) },
             tests,
         };
     })();
+}
+
+// parse the final contractual test file (markdown list items or table rows,
+// each carrying a test id such as TC-DCP-001 or NEG-DSP-023): one entry per
+// test, in file order
+function parseContractTests() {
+    let text;
+    try {
+        text = fs.readFileSync(CR_TESTS_FILE, "utf8");
+    } catch (e) {
+        return { file: CR_TESTS_FILE, found: false, tests: [] };
+    }
+    const tests = [];
+    for (const line of text.split("\n")) {
+        const m = line.match(/\b((?:TC|NEG|QA|FR)-[A-Z]+-\d+)\b/);
+        if (!m) continue;
+        const id = m[1];
+        let name = line.replace(/^\s*[-*|]+\s*/, "").replace(/\|.*$/, "").replace(/[*_`#]/g, "").trim();
+        if (!name || name === id) name = id;
+        if (tests.some((t) => t.id === id)) continue;
+        tests.push({ id, name });
+    }
+    return { file: CR_TESTS_FILE, found: true, tests };
+}
+
+// map each contractual test to the technical spec results: a technical test
+// matches when its name carries the contractual test id
+function mapContractTests(contract, tests) {
+    if (!contract.found) return [];
+    return contract.tests.map((ct) => {
+        const matched = tests.filter((t) => (t.ids && t.ids.includes(ct.id)) || t.name.includes(ct.id));
+        let status = "not run";
+        if (matched.length) {
+            status = matched.some((t) => t.status === "fail") ? "fail"
+                : matched.every((t) => t.status === "pass") ? "pass" : "skip";
+        }
+        return { id: ct.id, name: ct.name, status, matched: matched.length };
+    });
 }
 
 function readE2eReport() {
@@ -240,12 +284,16 @@ const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS test hub</
     </div>
     <div id="tab-tests" class="tab">
       <section class="card">
-        <h2>CR01 full test - one row per test case of the contract spec files (orce/tests/flows)</h2>
+        <h2>CR01 full test - one row per test of the final test file</h2>
         <div>
           <button class="action primary" onclick="runTests()">Run tests</button>
           <span id="testsSummary" class="hint">no run yet</span>
         </div>
-        <div id="testsTable"></div>
+        <div id="contractTable"></div>
+        <details id="techDetails" style="margin-top:14px">
+          <summary class="hint" style="cursor:pointer">Technical test detail (per spec file, node --test)</summary>
+          <div id="testsTable"></div>
+        </details>
       </section>
     </div>
     <div id="tab-login" class="tab">
@@ -263,7 +311,7 @@ const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS test hub</
 </div>
 </div>
 <script>
-var TAB_TITLES = { contract: ['Contract', 'DSP contract lifecycle demo'], tests: ['CR01 full test', 'one row per test case of the contract spec files'], login: ['Login (e2e)', 'guard login e2e report published by CI'] };
+var TAB_TITLES = { contract: ['Contract', 'DSP contract lifecycle demo'], tests: ['CR01 full test', 'one row per test of the final test file'], login: ['Login (e2e)', 'guard login e2e report published by CI'] };
 function showTab(name) {
   document.querySelectorAll('.sidebar-item').forEach(function(b){ b.classList.toggle('sidebar-item--active', b.dataset.tab === name); });
   document.querySelectorAll('.tab').forEach(function(t){ t.classList.toggle('active', t.id === 'tab-' + name); });
@@ -283,8 +331,21 @@ function pill(status) {
 function renderTests(s) {
   var el = document.getElementById('testsSummary');
   if (!s) { el.textContent = 'no run yet'; return; }
-  el.textContent = s.total + ' tests: ' + s.pass + ' pass, ' + s.fail + ' fail, ' + s.skip + ' skip' +
+  el.textContent = s.total + ' technical tests: ' + s.pass + ' pass, ' + s.fail + ' fail, ' + s.skip + ' skip' +
     ' (run ' + s.startedAt + ', exit ' + s.exitCode + ')';
+  // main table: one row per test of the final contractual test file
+  var c = document.getElementById('contractTable');
+  if (!s.contract || !s.contract.found) {
+    c.innerHTML = '<p class="hint">final test file not found at <span class="mono">' + (s.contract ? s.contract.file : 'CR_TESTS_FILE') + '</span> - set CR_TESTS_FILE to the final test file path</p>';
+  } else if (!s.contract.tests.length) {
+    c.innerHTML = '<p class="hint">no test ids found in ' + s.contract.file + '</p>';
+  } else {
+    var crows = s.contract.tests.map(function(x){
+      return '<tr><td class="mono">' + x.id + '</td><td>' + x.name + '</td><td>' + pill(x.status) + '</td><td class="hint" style="margin:0">' + x.matched + ' mapped</td></tr>';
+    }).join('');
+    c.innerHTML = '<table><tr><th>test id</th><th>contractual test</th><th>status</th><th></th></tr>' + crows + '</table>';
+  }
+  // collapsed by default: per-spec-file technical rows
   var t = document.getElementById('testsTable');
   if (!s.tests || !s.tests.length) { t.innerHTML = s.rawError ? '<pre>' + s.rawError + '</pre>' : ''; return; }
   var rows = s.tests.map(function(x){
