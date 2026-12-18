@@ -42,6 +42,8 @@ Rendered in both modes:
   DSP_DEFAULT_TTL_SECONDS, DSP_KAFKA_BOOTSTRAP, DSP_TRINO_URL (external
   coordinator address — the Trino coordinator lives on a separate Stackable
   cluster whose internal DNS name does not resolve from the ORCE pod),
+  DSP_TRINO_TIMEOUT_SECONDS (`dsp.trino.timeoutSeconds`, default 100: past it,
+  `/api/data` answers 504 `data_source_timeout` instead of a partial result),
   SFTP_KAFKA_BROKERS (`dsp.kafkaBrokers` — full broker list for the
   consumer-side ingest flow's `${SFTP_KAFKA_BROKERS}` substitution), the NF-1
   identity values under `dsp.iam.*`, and — when `dsp.pg.enabled` — DSP_PG_PASSWORD

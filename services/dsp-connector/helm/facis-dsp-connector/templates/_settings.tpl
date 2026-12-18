@@ -34,6 +34,7 @@ DSP_IAM_CATALOGUE: {{ .Values.dsp.iam.catalogueMode | quote }}
 DSP_TRINO_URL: {{ .Values.dsp.trino.url | quote }}
 DSP_TRINO_CATALOG: {{ .Values.dsp.trino.catalog | quote }}
 DSP_TRINO_USER: {{ .Values.dsp.trino.user | quote }}
+DSP_TRINO_TIMEOUT_SECONDS: {{ .Values.dsp.trino.timeoutSeconds | quote }}
 DSP_INGEST_TOPIC: {{ .Values.dsp.ingestTopic | quote }}
 SFTP_KAFKA_BROKERS: {{ .Values.dsp.kafkaBrokers | quote }}
 {{- end }}

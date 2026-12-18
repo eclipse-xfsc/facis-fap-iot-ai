@@ -139,6 +139,29 @@ test('keeps existing catalogue on Trino failure', async () => {
     assert.equal(flowCtx.get('catalogueSource'), undefined, 'not overwritten to a fallback source');
 });
 
+test('keeps existing catalogue when Trino does not finish in time', async () => {
+    let port = 0;
+    const server = http.createServer((req, res) => {
+        if (req.method === 'DELETE') { res.statusCode = 204; res.end(); return; } // the query is cancelled
+        res.setHeader('Content-Type', 'application/json');
+        setTimeout(() => res.end(JSON.stringify({ nextUri: 'http://127.0.0.1:' + port + '/next' })), 2);
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    port = server.address().port;
+    try {
+        const sentinel = [{ id: 'sentinel:kept' }];
+        const flowCtx = new Map([['catalogue', sentinel]]);
+        await runNode(CAT_FLOW, 'dsp-cat-derive-fn', {
+            env: baseEnv({ DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, DSP_TRINO_TIMEOUT_SECONDS: '0.3' }),
+            msg: {},
+            flowCtx
+        });
+        assert.equal(flowCtx.get('catalogue'), sentinel, 'a partial, empty table list must not replace it');
+    } finally {
+        server.close();
+    }
+});
+
 test('falls back to overlay when Trino fails and catalogue empty', async () => {
     const flowCtx = new Map();
     await runNode(CAT_FLOW, 'dsp-cat-derive-fn', {

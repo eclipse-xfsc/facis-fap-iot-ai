@@ -95,6 +95,13 @@ dsp:
   # -- HMAC secret for signed-URL generation (REQUIRED when renderSecret).
   #    Generate with: openssl rand -hex 32
   hmacSecret: ""
+  # -- Shared secret for verifying the gateway's X-Facis-Decision-Sig header
+  #    (HMAC over "X-Facis-Row-Predicate\nX-Facis-Columns") sent by facis-apisix.
+  #    Must be the SAME value as FACIS_DECISION_HMAC_SECRET on the APISIX pod
+  #    (Secret/facis-apisix-decision-hmac). The data flow fails closed
+  #    (503 decision_signing_not_configured) when a gateway decision header is
+  #    present but this is unset. Generate with: openssl rand -hex 32
+  decisionHmacSecret: ""
   # -- Base URL for the data API (HTTP-pull endpoint). Must be the live
   # Ingress host — ai-insight.facis.cloud was never wired to any backend
   # (no Ingress rule, no DNS record for that host), which meant every
@@ -204,6 +211,10 @@ dsp:
     url: https://212.132.83.150:8443
     catalog: fap-iotai-stackable
     user: admin
+    # -- How long the connector waits for a query in all. Past it, /api/data answers
+    #    504 data_source_timeout and the catalogue keeps its current entries. Stay below
+    #    the read timeout of the proxies in front (120 s in infrastructure/ingress).
+    timeoutSeconds: 100
     # -- Must match the live cluster's trino-users Secret password (see
     #    infrastructure/lakehouse/setup_nifi.py's TRINO_PASSWORD).
     #    Left blank by default — set via --set or a values override file,

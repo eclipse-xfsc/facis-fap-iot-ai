@@ -8,6 +8,14 @@
 # facis-apisix:9080 -> openid-connect validates the Keycloak bearer token ->
 # opa plugin asks the policy engine (facis.apisix) -> proxy-rewrite forwards
 # to the DSP HTTP-pull endpoint GET /api/data/:assetId on the DSP ORCE pod.
+# The full OPA decision (allow + predicate + columns) is forwarded to the DSP
+# pod as X-Facis-Gateway / X-Facis-Row-Predicate / X-Facis-Columns headers by
+# the route's serverless-post-function (the core opa plugin only reads
+# `allow`), signed with X-Facis-Decision-Sig (HMAC of "predicate\ncolumns" with
+# FACIS_DECISION_HMAC_SECRET, shared with the connector): the DSP connector
+# verifies the signature before applying them and fails closed on a bad one
+# (requests on the direct /api/data pull path arrive without them and get the
+# connector's own org-level OPA enforcement).
 #
 # Deploy: kubectl apply -f infrastructure/apisix/apisix.yaml
 #   - Secret/facis-apisix-oidc (client_secret of the OIDC client
@@ -45,9 +53,17 @@ data:
       node_listen: 9080
       enable_admin: false
       enable_control: false
+    nginx_config:
+      # expose these to the nginx workers: without an entry here
+      # os.getenv(...) returns nil inside the Lua plugins
+      # (verified on apache/apisix:3.13.0-debian)
+      envs:
+        - FACIS_POLICY_URL
+        - FACIS_DECISION_HMAC_SECRET
     plugins:
       - openid-connect
       - opa
+      - serverless-post-function
       - limit-count
       - proxy-rewrite
       - http-logger
@@ -90,7 +106,13 @@ data:
             # would fail); audience + issuer are checked via claim_validator
             use_jwks: true
             claim_validator:
-              audience: ["facis-lakehouse-api"]
+              # APISIX 3.13 expects an object here, not a list: a list fails
+              # schema validation, the route is not loaded and every
+              # /lakehouse/data request gets 404 while the pod shows Ready
+              audience:
+                claim: "aud"
+                required: true
+                match_with_client_id: true
               issuer:
                 valid_issuers: ["REPLACE-AT-DEPLOY: <trusted-issuer>"]
             token_signing_alg_values_expected: "RS256"
@@ -103,6 +125,99 @@ data:
             # the plugin reads `allow` at the top of what this path returns —
             # that is the `result` rule, not the whole package
             policy: "facis/apisix/result"
+          # TC-GOV-001: facis/apisix/result also returns `predicate` (row
+          # filter) and `columns` (column projection), but the core opa plugin
+          # only reads `allow`, so they would never reach the data plane.
+          # This function re-queries the SAME policy with the SAME input and
+          # forwards the full decision to the DSP pod as upstream headers.
+          # ngx.req.set_header overwrites any client-supplied X-Facis-* value.
+          # It runs as a POST-function (access phase, after openid-connect and
+          # opa) so the auth ordering is preserved: no token still gets 401 from
+          # openid-connect, a denied token still gets 403 from opa. The DSP
+          # connector treats the headers as purely additive (it can only
+          # narrow its own OPA decision with them, never widen it), because
+          # the direct /api/data pull path bypasses this gateway and must keep
+          # working without the headers. Since /api/data is also public through
+          # the ingress, the headers are signed (X-Facis-Decision-Sig, HMAC with
+          # FACIS_DECISION_HMAC_SECRET shared with the connector) and the
+          # connector rejects a missing/invalid signature with 502.
+          serverless-post-function:
+            phase: access
+            functions:
+              - |-
+                return function(conf, ctx)
+                    local http = require("resty.http")
+                    local cjson = require("cjson.safe")
+                    -- deploy-time value, NO local default: same policy engine as
+                    -- the opa plugin above (set both at deploy time)
+                    local opa_url = os.getenv("FACIS_POLICY_URL")
+                    if not opa_url or opa_url == "" then
+                        return 503, "FACIS_POLICY_URL is not configured"
+                    end
+                    opa_url = string.gsub(opa_url, "/+$", "")
+                    -- same input shape the opa plugin sends; request_uri keeps
+                    -- the ORIGINAL /lakehouse/data/... path (proxy-rewrite has
+                    -- already rewritten ngx.var.uri by the time this runs)
+                    local input = {
+                        request = {
+                            path = ngx.var.request_uri,
+                            method = ngx.var.request_method,
+                            headers = ngx.req.get_headers()
+                        }
+                    }
+                    local httpc = http.new()
+                    local res, err = httpc:request_uri(opa_url .. "/v1/data/facis/apisix/result", {
+                        method = "POST",
+                        body = cjson.encode({ input = input }),
+                        headers = { ["Content-Type"] = "application/json" },
+                        timeout = 5000,
+                        keepalive_timeout = 5000
+                    })
+                    if not res then
+                        return 503, "policy engine unreachable: " .. tostring(err)
+                    end
+                    local decision = cjson.decode(res.body)
+                    local result = decision and decision.result
+                    if not result or result.allow ~= true then
+                        -- the opa plugin gates the same decision; this is fail-closed backup
+                        return 403, "denied by facis.apisix"
+                    end
+                    -- empty Lua tables must encode as [] (columns), not {}
+                    cjson.encode_empty_table_as_object(false)
+                    local predicate = result.predicate or ""
+                    if type(predicate) ~= "string" then predicate = "" end
+                    -- header values cannot carry CR/LF
+                    predicate = string.gsub(predicate, "[\r\n]+", " ")
+                    local cols_hdr = ""
+                    if type(result.columns) == "table" then
+                        cols_hdr = string.gsub(cjson.encode(result.columns), "[\r\n]+", "")
+                    end
+                    -- empty header values are DROPPED when proxying, so send
+                    -- explicit no-restriction sentinels instead: predicate "1=1"
+                    -- (ANDed with the data plane's own predicate, harmless) and
+                    -- columns "[]" (no column restriction)
+                    if predicate == "" then predicate = "1=1" end
+                    if cols_hdr == "" then cols_hdr = "[]" end
+                    -- /api/data is ALSO public through the ingress (bypassing this
+                    -- gateway), so the decision headers must be unforgeable:
+                    -- sign "predicate\ncolumns" with the shared secret; the DSP
+                    -- connector verifies X-Facis-Decision-Sig before applying them
+                    -- (and fails closed on a bad signature). ngx.hmac_sha256 does
+                    -- NOT exist in OpenResty: use resty.openssl.hmac (ships in the
+                    -- APISIX image)
+                    local sig_secret = os.getenv("FACIS_DECISION_HMAC_SECRET")
+                    if not sig_secret or sig_secret == "" then
+                        return 503, "FACIS_DECISION_HMAC_SECRET is not configured"
+                    end
+                    local hmac = require("resty.openssl.hmac")
+                    local str = require("resty.string")
+                    local h = hmac.new(sig_secret, "sha256")
+                    local sig = str.to_hex(h:final(predicate .. "\n" .. cols_hdr))
+                    ngx.req.set_header("X-Facis-Gateway", "facis-apisix")
+                    ngx.req.set_header("X-Facis-Row-Predicate", predicate)
+                    ngx.req.set_header("X-Facis-Columns", cols_hdr)
+                    ngx.req.set_header("X-Facis-Decision-Sig", sig)
+                end
           # Externalized rate limiter (NF-12 follow-up / deviation D-2):
           # 10 req/min per client. Keyed on the forwarded client address —
           # behind ingress-nginx, remote_addr would be the ingress
@@ -139,6 +254,9 @@ data:
             timeout: 5
         upstream:
           type: roundrobin
+          # The connector waits up to 100 s for Trino (DSP_TRINO_TIMEOUT_SECONDS);
+          # the default of 60 s would cut its answer off.
+          timeout: { connect: 10, send: 60, read: 115 }
           nodes:
             "facis-dsp-connector-orce.orce.svc.cluster.local:1880": 1
     #END
@@ -180,6 +298,24 @@ spec:
                 secretKeyRef:
                   name: facis-apisix-oidc
                   key: client-secret
+            # Base URL of the policy engine used by the route's
+            # serverless-post-function to forward the facis.apisix decision
+            # (predicate/columns) as upstream headers. Deploy-time value, NO
+            # local default: same engine as the opa plugin's host above
+            # (release "guard", namespace "guard-local" in the local wstack).
+            - name: FACIS_POLICY_URL
+              value: "REPLACE-AT-DEPLOY: http://<guard-release>-policy.<guard-namespace>.svc.cluster.local:8181"
+            # Shared secret for signing the X-Facis-* decision headers
+            # (X-Facis-Decision-Sig). The DSP connector pod must carry the
+            # SAME value as FACIS_DECISION_HMAC_SECRET (chart value
+            # dsp.decisionHmacSecret). NOT in this manifest: create it via
+            # External Secrets Operator / OpenBao like facis-apisix-oidc
+            # (NFR-ICAM-01).
+            - name: FACIS_DECISION_HMAC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: facis-apisix-decision-hmac
+                  key: hmac-secret
           readinessProbe:
             tcpSocket: { port: http }
             periodSeconds: 5
