@@ -160,22 +160,45 @@ def datastores(ctx: Ctx) -> Outcome:
 @step("network.nats_subjects")
 def nats_subjects(ctx: Ctx) -> Outcome:
     """An allowed NATS client is limited to its subjects: a pod of the W-Stack
-    namespace may not subscribe to every subject. The probe subscribes to '>'
-    for two seconds and discards what it receives."""
+    namespace may neither subscribe to every subject ('>') nor publish to another
+    client's subject, while publishing to its own probe subject works (the control:
+    without it a denial could only mean the client cannot reach NATS at all). The
+    CLI's exit code and log lines say whether an operation ran or the server denied
+    it (as verify-deny.sh's nats_probe)."""
     _require_policies(ctx)
     url = ctx.target.need("NATS_URL")[0]
     with probe_pod(ctx, _wstack_ns(ctx)) as (ns, pod):
-        # what is received (stdout) is discarded unread; the CLI's log lines (stderr) say
-        # whether the subscription started or the server denied it
-        script = (
-            f"timeout 3 nats --server {shlex.quote(url)} sub '>' >/dev/null 2>/tmp/o; "
-            "if grep -q 'Permissions Violation' /tmp/o; then echo denied; "
-            "elif grep -q 'Subscribing on' /tmp/o; then echo subscribed; "
-            "else echo \"other: $(head -c 160 /tmp/o)\"; fi; rm -f /tmp/o"
+        # what is received (stdout) is discarded unread; the CLI's exit code and
+        # log lines (stderr) say whether the operation ran or the server denied it
+        probe = (
+            "probe() { timeout 3 nats --server "
+            + shlex.quote(url)
+            + " \"$@\" >/tmp/np 2>&1; rc=$?; "
+            "if grep -q 'Permissions Violation' /tmp/np; then echo denied; "
+            "elif [ $rc -eq 0 ]; then echo allowed; "
+            "elif grep -q 'Subscribing on' /tmp/np; then echo allowed; "
+            "else echo \"other($rc): $(head -c 160 /tmp/np)\"; fi; rm -f /tmp/np; }; "
+            "echo \"sub $(probe sub '>')\"; "
+            "echo \"pub_foreign $(probe pub facis.foreign.probe x)\"; "
+            "echo \"pub_own $(probe pub np.verify.probe x)\""
         )
-        out = ctx.kube.run("-n", ns, "exec", pod, "--", "sh", "-c", script, check=False, timeout=60).strip()
-    if out == "denied":
-        return Outcome.refused("network:nats permissions", None, "subscribing to every subject is denied")
-    if out == "subscribed":
-        return Outcome.accepted(None, "a client of the W-Stack namespace may subscribe to every subject ('>')")
-    raise RuntimeError(f"the NATS probe gave no verdict: {out}")
+        out = ctx.kube.run("-n", ns, "exec", pod, "--", "sh", "-c", probe, check=False, timeout=90).strip()
+    verdicts = dict(ln.split(" ", 1) for ln in out.splitlines() if " " in ln)
+    if set(verdicts) != {"sub", "pub_foreign", "pub_own"}:
+        raise RuntimeError(f"the NATS probe gave no verdict: {out}")
+    if verdicts["pub_own"] != "allowed":
+        raise RuntimeError(f"the control publish from the W-Stack namespace did not succeed ({verdicts['pub_own']}): no verdict")
+    open_ = [
+        "subscribe to every subject ('>')" if op == "sub" else "publish to another client's subject"
+        for op in ("sub", "pub_foreign")
+        if verdicts[op] == "allowed"
+    ]
+    if open_:
+        return Outcome.accepted(None, "a client of the W-Stack namespace may " + " and ".join(open_))
+    if verdicts["sub"] == "denied" and verdicts["pub_foreign"] == "denied":
+        return Outcome.refused(
+            "network:nats permissions",
+            None,
+            "subscribing to every subject ('>') and publishing to another client's subject are denied; the own-subject publish works",
+        )
+    raise RuntimeError(f"the NATS probes were inconclusive: {out}")

@@ -1097,6 +1097,58 @@ class RevocationControlTest(unittest.TestCase):
                 self._revocation(fn, [], state={}, revoked=revoked)
             self.assertEqual(revoked, [], fn.__name__)
 
+    def test_the_verifier_revocation_detail_reads_the_status_list_both_ways(self):
+        from unittest import mock
+
+        from negsuite.areas import guard
+
+        bitstring = bytearray(16)
+        bitstring[1] |= 0x10  # index 11, written most significant first
+        with mock.patch.object(guard, "fetch_status_list", return_value=(bytes(bitstring), 1)):
+            o, _ = self._revocation(
+                guard.verifier_revocation,
+                [guard.Login(state="done", wallet_rc=0), guard.Login(state="refused", wallet_rc=4)],
+            )
+        self.assertEqual(o.answer, "refused")
+        self.assertIn("read both ways", o.detail)
+        self.assertIn("index 11 is revoked most significant first", o.detail)
+        self.assertIn("marks index 12", o.detail)
+
+
+class StatusListBitOrderTest(unittest.TestCase):
+    """NEG-WSTACK-001: the published status list, read both ways."""
+
+    @staticmethod
+    def _lst_with_msb_index(index, size=32):
+        import base64
+        import zlib
+
+        bitstring = bytearray(size)
+        bitstring[index // 8] |= 0x80 >> (index % 8)  # written most significant first
+        return base64.urlsafe_b64encode(zlib.compress(bytes(bitstring))).rstrip(b"=").decode()
+
+    def test_the_lst_claim_round_trips(self):
+        from negsuite.areas import guard
+
+        bitstring = guard.status_list_bytes(self._lst_with_msb_index(72))
+        self.assertEqual(len(bitstring), 32)
+        self.assertEqual(bitstring[9], 0x80)
+
+    def test_read_both_ways_marks_the_mirror_index(self):
+        from negsuite.areas import guard
+
+        both = guard.status_list_read_both_ways(guard.status_list_bytes(self._lst_with_msb_index(72)), 72)
+        self.assertEqual(both["msb"], 1, "the status service writes most significant first")
+        self.assertEqual(both["lsb"], 0, "read least significant first, index 72 itself is valid")
+        self.assertEqual(both["mirror"], 79)
+        self.assertEqual(both["mirror_lsb"], 1, "the least-significant-first reading marks index 79 revoked")
+
+    def test_a_valid_entry_reads_valid_both_ways(self):
+        from negsuite.areas import guard
+
+        both = guard.status_list_read_both_ways(guard.status_list_bytes(self._lst_with_msb_index(72)), 10)
+        self.assertEqual((both["msb"], both["lsb"], both["mirror_lsb"]), (0, 0, 0))
+
 
 class LiveSafetyTest(unittest.TestCase):
     def test_kubectl_needs_an_explicit_context_or_ssh_host(self):
