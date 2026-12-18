@@ -305,18 +305,17 @@ function runSpecSuite() {
                 const fails = rows.filter((r) => r.status === "fail").length;
                 const passes = rows.filter((r) => r.status === "pass").length;
                 const played = passes + fails;
-                row.cluster = { status: played ? (fails ? "fail" : "pass") : "not run", source: "live suite on cluster " + (accept.live.finishedAt || accept.live.at) };
-                row.counts = { pass: passes, fail: fails, todo: rows.filter((r) => r.status === "todo" || r.status === "skip").length };
-                row.matched = rows;
+                row.cluster = { status: played ? (fails ? "fail" : "pass") : "not run", source: "live suite on cluster " + (accept.live.finishedAt || accept.live.at),
+                    counts: { pass: passes, fail: fails, todo: rows.filter((r) => r.status === "todo" || r.status === "skip").length }, matched: rows };
             }
         }
         const e2e = readE2eReport();
         if (e2e && e2e.checks && e2e.checks.length) {
             const e2eRow = contractTests.find((t) => t.id === "TC-SSO-001");
             if (e2eRow) {
-                e2eRow.cluster = { status: e2e.fail ? "fail" : (e2e.pass ? "pass" : "not run"), source: "e2e report " + (e2e.finishedAt || e2e.at) };
-                e2eRow.counts = { pass: e2e.pass, fail: e2e.fail, todo: e2e.skipped };
-                e2eRow.matched = e2e.checks.map((c) => ({ file: "e2e on cluster (" + (e2e.command || "e2e.sh") + ")", name: c.name, status: c.ok ? "pass" : "fail" }));
+                e2eRow.cluster = { status: e2e.fail ? "fail" : (e2e.pass ? "pass" : "not run"), source: "e2e report " + (e2e.finishedAt || e2e.at),
+                    counts: { pass: e2e.pass, fail: e2e.fail, todo: e2e.skipped },
+                    matched: e2e.checks.map((c) => ({ file: "e2e on cluster (" + (e2e.command || "e2e.sh") + ")", name: c.name, status: c.ok ? "pass" : "fail" })) };
             }
         }
         // live probes run with every "Run tests": on this machine they target
@@ -327,9 +326,8 @@ function runSpecSuite() {
             const crit = TARGET_PROBES.find((t) => t.file === pr.file.replace("probe ", "")).criterion;
             const row = contractTests.find((t) => t.id === crit);
             if (!row) continue;
-            row.cluster = { status: pr.status, source: "live probe on " + (os.hostname ? os.hostname() : "this host") + " " + new Date().toISOString() };
-            row.counts = { pass: pr.status === "pass" ? 1 : 0, fail: pr.status === "fail" ? 1 : 0, todo: pr.status === "skip" || pr.status === "todo" ? 1 : 0 };
-            row.matched = [pr];
+            row.cluster = { status: pr.status, source: "live probe on " + (os.hostname ? os.hostname() : "this host") + " " + new Date().toISOString(),
+                counts: { pass: pr.status === "pass" ? 1 : 0, fail: pr.status === "fail" ? 1 : 0, todo: pr.status === "skip" || pr.status === "todo" ? 1 : 0 }, matched: [pr] };
         }
         return {
             startedAt,
@@ -738,6 +736,9 @@ function renderTests(s) {
       var detail = (x.matched && x.matched.length)
         ? x.matched.map(function(m){ return '<div><span class="mono">' + m.file + '</span> - ' + m.name + ' ' + pill(m.status) + '</div>'; }).join('')
         : '<div class="hint">' + (x.reason || 'no automated test mapped to this criterion: it requires a manual review') + '</div>';
+      if (x.cluster && x.cluster.matched && x.cluster.matched.length) {
+        detail += '<div style="margin-top:6px"><b>Cluster run evidence:</b><br>' + x.cluster.matched.map(function(m){ return '<div><span class="mono">' + m.file + '</span> - ' + m.name + ' ' + pill(m.status) + '</div>'; }).join('') + '</div>';
+      }
       if (manual.length) {
         detail += '<div style="margin-top:6px"><b>To validate (manual review):</b><br>' + manual.map(function(d, di){
           var m = d.match(/^([^ ]+)\s*(.*)$/);
@@ -748,7 +749,7 @@ function renderTests(s) {
         }).join('') + '</div>';
       }
       return '<tr class="crit" data-i="' + i + '" onclick="toggleCrit(' + i + ')" style="cursor:pointer">' +
-        '<td class="mono">' + x.id + '</td><td>' + x.name + '</td><td>' + pillWithReason(x) + (x.counts && x.counts.todo ? ' <span class="hint" style="margin:0">(' + x.counts.todo + ' todo)</span>' : '') + '</td><td>' + (x.cluster ? pill(x.cluster.status) + ' <span class="hint" style="margin:0">' + x.cluster.source + '</span>' : '<span class="hint" style="margin:0">-</span>') + '</td><td class="hint" style="margin:0">' + (x.matched ? x.matched.length : 0) + ' test(s)</td></tr>' +
+        '<td class="mono">' + x.id + '</td><td>' + x.name + '</td><td>' + pillWithReason(x) + (x.counts && x.counts.todo ? ' <span class="hint" style="margin:0">(' + x.counts.todo + ' todo)</span>' : '') + '</td><td>' + (x.cluster ? pill(x.cluster.status) + (x.cluster.counts && x.cluster.counts.todo ? ' <span class="hint" style="margin:0">(' + x.cluster.counts.todo + ' todo)</span>' : '') + ' <span class="hint" style="margin:0">' + x.cluster.source + '</span>' : '<span class="hint" style="margin:0">-</span>') + '</td><td class="hint" style="margin:0">' + (x.matched ? x.matched.length : 0) + ' test(s)</td></tr>' +
         '<tr class="crit-detail" id="crit-' + i + '" style="display:none"><td></td><td colspan="3"><div style="padding:6px 0">' + detail + '</div></td></tr>';
     }).join('');
     c.innerHTML = '<table><tr><th>test id</th><th>contractual test</th><th>code tests</th><th>cluster run</th><th></th></tr>' + crows + '</table>';
