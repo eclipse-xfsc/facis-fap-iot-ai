@@ -375,7 +375,7 @@ function renderE2e(rep, trigger) {
       return '<tr><td>' + c.name + '</td><td>' + pill(c.ok ? 'pass' : 'fail') + '</td></tr>';
     }).join('') + '</table>';
   } else if (rep && rep.failures && rep.failures.length) {
-    t.innerHTML = '<pre>' + rep.failures.join('\n') + '</pre>';
+    t.innerHTML = '<pre>' + rep.failures.join('\\n') + '</pre>';
   } else t.innerHTML = '';
 }
 async function loadE2e() {
