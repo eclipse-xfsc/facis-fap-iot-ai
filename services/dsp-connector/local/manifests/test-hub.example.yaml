@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+# Example manifest for deploying the test hub on the validation cluster:
+# the hub pod sits behind a Keycloak login proxy (same ICAM guard as the other
+# FAP GUIs) and a NetworkPolicy restricts ingress to the proxy only.
+# Adapt the hostnames, realm and client IDs to the cluster; this is a starting
+# point, not a complete chart.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: test-hub
+  namespace: facis
+  labels:
+    app: test-hub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: test-hub
+  template:
+    metadata:
+      labels:
+        app: test-hub
+    spec:
+      containers:
+        - name: hub
+          image: facis-test-hub:latest   # image embedding this repo
+          env:
+            - name: PORT
+              value: "8091"
+            - name: HOST
+              value: "0.0.0.0"          # only because the proxy is in front
+            - name: OPA_URL
+              value: "http://test-hub-opa:8181"  # dedicated OPA, see README
+          ports:
+            - containerPort: 8091
+        - name: login-proxy
+          # Keycloak (oauth2-proxy style) sidecar: wallet login as the other
+          # FAP GUIs; only authenticated requests reach the hub container
+          image: quay.io/oauth2-proxy/oauth2-proxy:latest
+          args:
+            - --provider=oidc
+            - --client-id=facis-test-hub
+            - --oidc-issuer-url=https://auth.<domain>/realms/<tenant>
+            - --upstream=http://127.0.0.1:8091
+            - --http-address=0.0.0.0:4180
+            - --cookie-secure=true
+          ports:
+            - containerPort: 4180
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-hub
+  namespace: facis
+spec:
+  selector:
+    app: test-hub
+  ports:
+    - port: 4180
+      targetPort: 4180
+---
+# Ingress goes to the proxy port (4180), never to the hub port directly.
+# Only the proxy may reach the hub pod:
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-hub-allow-proxy-only
+  namespace: facis
+spec:
+  podSelector:
+    matchLabels:
+      app: test-hub
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: test-hub   # the proxy shares the pod, via 127.0.0.1
+      ports:
+        - port: 8091

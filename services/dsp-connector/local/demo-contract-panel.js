@@ -216,9 +216,6 @@ const PANEL = `<html lang="en"><head><meta charset="utf-8"><title>DSP contract d
    --font-mono:'JetBrains Mono','Fira Code','Cascadia Code',monospace;
  }
  body{font-family:var(--font-sans);margin:0;background:var(--color-canvas);color:var(--color-text);line-height:1.5}
- header{padding:20px 28px;background:var(--color-surface);border-bottom:1px solid var(--color-border);box-shadow:var(--shadow-soft)}
- header h1{font-size:20px;margin:0 0 6px;color:var(--color-text)}
- header .sub{font-size:13px;color:var(--color-muted);line-height:1.6}
  main{padding:28px;display:flex;gap:20px;max-width:1360px;margin:0 auto;align-items:flex-start}
  .left{flex:1;display:flex;flex-direction:column;gap:20px;min-width:0}
  aside.journal{width:360px;flex-shrink:0;position:sticky;top:20px}
@@ -247,8 +244,6 @@ const PANEL = `<html lang="en"><head><meta charset="utf-8"><title>DSP contract d
  details pre{margin-top:8px}
  .hint{font-size:12.5px;color:var(--color-muted);margin-top:8px;line-height:1.6}
 </style></head><body>
-<header><h1>DSP contract demo: create / revoke (local)</h1>
-<div class="sub">OPA: <span id="opaStatus">checking...</span> · panel: <span id="self"></span> · Org1 City (data owner): did:web:facis.city.example · Org2 Energy Coop (consumer): did:web:facis.energy-coop.example · dataset: dataset:facis:net-grid-hourly (gold.net_grid_hourly)</div></header>
 <main>
 <div class="left">
 <section class="card">
@@ -294,12 +289,8 @@ var USERS = [
   { label: 'Energy Coop user · operator',     role: 'operator',     org: DEMO_TERMS.orgDid, expect: false },
   { label: 'Mobility Lab user · data_analyst', role: 'data_analyst', org: 'did:web:facis.mobility-lab.example', expect: false }
 ];
-document.getElementById('self').textContent = location.origin;
 renderTerms(DEMO_TERMS);
 loadContracts();
-fetch('/demo/health', {headers:{'x-probe':'1'}}).then(function(r){return r.json()}).then(function(h){
-  document.getElementById('opaStatus').textContent = h.opa;
-}).catch(function(){ document.getElementById('opaStatus').textContent = 'UNREACHABLE'; });
 function show(id, obj, cls) {
   var el = document.getElementById(id);
   el.textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 1);
@@ -315,7 +306,7 @@ async function req(path, opts) {
 // one-line English description of the contract terms; the raw JSON sits
 // collapsed in the <details> block under the gray frame
 function describeTerms(t) {
-  var org = t.assignee || t.orgDid;
+  var org = t.assignee || t.orgDid || 'the counterparty (set at negotiation)';
   var provider = t.assigner || 'City (did:web:facis.city.example)';
   var role = t.roles ? t.roles.join(', ') : t.role;
   var dataset = t.dataset || 'dataset:facis:net-grid-hourly';
