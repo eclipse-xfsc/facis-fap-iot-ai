@@ -83,9 +83,9 @@ kubectl apply -f infrastructure/ingress/facis-ingress-apisix.yaml
    manifest); allow egress to it in the NetworkPolicy.
 3. Pin `apache/apisix` by digest (wstack lock convention); APISIX >= 3.8 for
    the core `opa` plugin.
-4. Point `http-logger` at the real log-stack intake (`facis-log-intake` is a
-   placeholder) and add the gateway's audit events to the same pipeline as
-   the `ai_insight.opa_decision` events.
+4. Install the log stack ([../logging](../logging/README.md)): `http-logger` sends
+   the gateway's audit events to its intake, next to the `ai_insight.opa_decision`
+   events. In another namespace than `logging`, change the URL and the egress rule.
 5. The `opa` plugin (APISIX 3.13) sends `input.request.path` and
    `input.request.headers.authorization`, and reads `allow` at the top of the
    configured policy path — the manifest uses `facis/apisix/result`, which the

@@ -1,0 +1,68 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- $config := tpl (.Files.Get "files/loki.yaml") . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: facis-logs-loki
+  labels: {{- include "logs.labels" . | nindent 4 }}
+data:
+  loki.yaml: |
+    {{- $config | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: facis-logs-loki
+  labels: {{- include "logs.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "logs.selector" . | nindent 4 }}
+    app.kubernetes.io/component: loki
+  ports: [{ name: http, port: 3100, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: facis-logs-loki
+  labels: {{- include "logs.labels" . | nindent 4 }}
+spec:
+  serviceName: facis-logs-loki
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "logs.selector" . | nindent 6 }}
+      app.kubernetes.io/component: loki
+  template:
+    metadata:
+      labels:
+        {{- include "logs.selector" . | nindent 8 }}
+        app.kubernetes.io/component: loki
+      annotations:
+        checksum/config: {{ $config | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: loki
+          image: "{{ .Values.loki.image.repository }}:{{ .Values.loki.image.tag }}"
+          args: [-config.file=/etc/loki/loki.yaml]
+          ports: [{ name: http, containerPort: 3100 }]
+          readinessProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 5 }
+          livenessProbe: { tcpSocket: { port: http }, initialDelaySeconds: 30, periodSeconds: 15 }
+          securityContext: {{- include "logs.container" . | nindent 12 }}
+          resources: {{ toJson .Values.loki.resources }}
+          volumeMounts:
+            - { name: data, mountPath: /loki }
+            - { name: config, mountPath: /etc/loki }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: config, configMap: { name: facis-logs-loki } }
+        - { name: tmp, emptyDir: {} }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.loki.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: { requests: { storage: {{ .Values.loki.persistence.size }} } }

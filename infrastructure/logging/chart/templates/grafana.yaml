@@ -1,0 +1,138 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- $secret := required "grafana.existingSecret is required" .Values.grafana.existingSecret }}
+{{- $host := include "logs.host" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: facis-logs-grafana
+  labels: {{- include "logs.labels" . | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - { name: Loki, uid: loki, type: loki, access: proxy, url: "http://facis-logs-loki:3100", isDefault: true, editable: false }
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - { name: facis, type: file, options: { path: /etc/facis-dashboards } }
+  audit.json: |
+    {{- .Files.Get "files/dashboard-audit.json" | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: facis-logs-grafana
+  labels: {{- include "logs.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "logs.selector" . | nindent 4 }}
+    app.kubernetes.io/component: grafana
+  ports: [{ name: http, port: 3000, targetPort: http }]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: facis-logs-grafana
+  labels: {{- include "logs.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.grafana.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: { requests: { storage: {{ .Values.grafana.persistence.size }} } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: facis-logs-grafana
+  labels: {{- include "logs.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      {{- include "logs.selector" . | nindent 6 }}
+      app.kubernetes.io/component: grafana
+  template:
+    metadata:
+      labels:
+        {{- include "logs.selector" . | nindent 8 }}
+        app.kubernetes.io/component: grafana
+      annotations:
+        checksum/dashboard: {{ .Files.Get "files/dashboard-audit.json" | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 472, runAsGroup: 472, fsGroup: 472, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: grafana
+          image: "{{ .Values.grafana.image.repository }}:{{ .Values.grafana.image.tag }}"
+          env:
+            - { name: GF_SERVER_ROOT_URL, value: {{ .Values.publicUrl | quote }} }
+            - { name: GF_SERVER_DOMAIN, value: {{ $host | quote }} }
+            - { name: GF_SECURITY_COOKIE_SECURE, value: "true" }
+            - { name: GF_SECURITY_DISABLE_GRAVATAR, value: "true" }
+            - { name: GF_USERS_ALLOW_SIGN_UP, value: "false" }
+            - { name: GF_USERS_DEFAULT_THEME, value: light }
+            - { name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /etc/facis-dashboards/audit.json }
+            # nothing is sent to or fetched from grafana.com
+            - { name: GF_ANALYTICS_REPORTING_ENABLED, value: "false" }
+            - { name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false" }
+            - { name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false" }
+            - { name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true" }
+            - { name: GF_NEWS_NEWS_FEED_ENABLED, value: "false" }
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: admin-password } }
+            {{- with .Values.grafana.oidc }}
+            {{- if .enabled }}
+            {{- $issuer := required "grafana.oidc.issuer is required" .issuer | trimSuffix "/" }}
+            - { name: GF_AUTH_GENERIC_OAUTH_ENABLED, value: "true" }
+            - { name: GF_AUTH_GENERIC_OAUTH_NAME, value: {{ .name | quote }} }
+            - { name: GF_AUTH_GENERIC_OAUTH_CLIENT_ID, value: {{ .clientId | quote }} }
+            - name: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: oidc-client-secret } }
+            - { name: GF_AUTH_GENERIC_OAUTH_SCOPES, value: "openid email profile" }
+            - { name: GF_AUTH_GENERIC_OAUTH_USE_PKCE, value: "true" }
+            - { name: GF_AUTH_GENERIC_OAUTH_AUTH_URL, value: "{{ $issuer }}/protocol/openid-connect/auth" }
+            - { name: GF_AUTH_GENERIC_OAUTH_TOKEN_URL, value: "{{ $issuer }}/protocol/openid-connect/token" }
+            - { name: GF_AUTH_GENERIC_OAUTH_API_URL, value: "{{ $issuer }}/protocol/openid-connect/userinfo" }
+            - { name: GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH, value: preferred_username }
+            # without the client role, no access
+            - name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH
+              value: {{ printf "contains(resource_access.%s.roles[*], 'viewer') && 'Viewer'" (.clientId | quote) | quote }}
+            - { name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT, value: "true" }
+            {{- end }}
+            {{- end }}
+          ports: [{ name: http, containerPort: 3000 }]
+          readinessProbe: { httpGet: { path: /api/health, port: http }, periodSeconds: 5, failureThreshold: 30 }
+          securityContext: {{- include "logs.container" . | nindent 12 }}
+          resources: {{ toJson .Values.grafana.resources }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/grafana }
+            - { name: tmp, mountPath: /tmp }
+            - { name: config, mountPath: /etc/grafana/provisioning/datasources/facis.yaml, subPath: datasource.yaml }
+            - { name: config, mountPath: /etc/grafana/provisioning/dashboards/facis.yaml, subPath: dashboards.yaml }
+            - { name: config, mountPath: /etc/facis-dashboards/audit.json, subPath: audit.json }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: facis-logs-grafana } }
+        - { name: tmp, emptyDir: {} }
+        - { name: config, configMap: { name: facis-logs-grafana } }
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: facis-logs
+  labels: {{- include "logs.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls: [{ hosts: [{{ $host }}], secretName: {{ .Values.ingress.tlsSecretName }} }]
+  rules:
+    - host: {{ $host }}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: facis-logs-grafana, port: { number: 3000 } } } }
+{{- end }}
