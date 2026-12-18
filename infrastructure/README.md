@@ -159,9 +159,8 @@ metadata can't recover.
 a POST-capable `wget`, nor `python3`:
 - `discover` (init container, `edenhill/kcat`, pinned by digest): runs
   `kcat -L`, writes the result to a shared `emptyDir`.
-- `watcher` (main container, `badouralix/curl-jq`, pinned by digest — the
-  same image already used by the dsp-connector chart's
-  `orce-flow-deploy-job` for the same reason): reads the discovery output
+- `watcher` (main container, the ORCE image, pinned by digest — the
+  same one as the dsp-connector chart's `orce-flow-deploy-job`): reads the discovery output
   and does all ORCE Admin API + JSON work with `curl`/`jq`.
 
 Inputs: `Secret/facis-kafka-certs`, `Secret/facis-orce-admin`, and
@@ -267,7 +266,7 @@ that don't warrant a full helm upgrade.
 need step 2's full tab-replace logic at all** — just mutate the one node
 in place in the snapshot from step 1 and POST that same snapshot back
 with `nodes` mode. `jq` makes this a one-liner if it's on your PATH (the
-`badouralix/curl-jq` image always has it); if not, sed works too as long
+ORCE image has it); if not, sed works too as long
 as the target id string is unique in the file and the JSON has no nested
 `{`/`}` inside the node object you're patching:
 ```bash

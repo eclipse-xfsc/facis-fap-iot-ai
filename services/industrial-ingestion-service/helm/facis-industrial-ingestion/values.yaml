@@ -15,8 +15,11 @@ orceFlowDeploy:
   adminTokenSecret: facis-orce-admin
   flowsDir: orce-flows
   jobImage:
-    repository: alpine/curl
-    tag: "8.10.1"
+    # The ORCE image: it has the curl and jq the Job needs (alpine/curl has no jq),
+    # and the Job, which holds the ORCE admin token, runs no other publisher's image.
+    # Pinned by digest: a tag can be overwritten.
+    repository: ecofacis/xfsc-orce
+    tag: "2.0.12@sha256:92ca4020ab03c72139e3410a0f234a7a8d1eab309737f1223096291feab77833"
     pullPolicy: IfNotPresent
   preDeploySleepSeconds: 5
 
