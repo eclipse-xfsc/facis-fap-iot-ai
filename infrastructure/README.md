@@ -20,6 +20,8 @@ infrastructure/
 │   ├── facis-ingress-apisix.yaml      nginx Ingress /lakehouse -> APISIX (CR Flow D)
 │   └── facis-ingress-iam-admin-block.yaml  blocks /iam/admin/* on the public ingress (403)
 ├── apisix/                            Apache APISIX REST data gateway (standalone mode)
+├── logging/                           Audit log stack: Loki, Grafana, collector
+│                                      (chart; see its README)
 ├── monitoring/
 │   ├── values-kube-prometheus.yaml    kube-prometheus-stack values
 │   └── alerts/
