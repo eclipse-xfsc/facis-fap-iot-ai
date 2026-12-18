@@ -154,86 +154,121 @@ function readE2eReport() {
 
 const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS test hub</title>
 <style>
- /* Same design tokens as the product UI (services/ai-insight-ui/ui/app/src/styles/tokens.css, shell.css) */
+ /* Mirrors the product UI shell: services/ai-insight-ui App.vue + tokens.css + shell.css */
  :root{
    --color-canvas:#E1E7EF; --color-surface:#FFFFFF; --color-primary:#005FFF; --color-primary-hover:#2563EB;
-   --color-primary-soft:#ECF4FF; --color-text:#1F2937; --color-muted:#6B7280; --color-border:#E5E7EB;
-   --color-success-dark:#15803D; --color-success-soft:#DCFCE7;
+   --color-primary-soft:#ECF4FF; --color-text:#1F2937; --color-muted:#6B7280; --color-text-soft:#9CA3AF;
+   --color-border:#E5E7EB; --color-success-dark:#15803D; --color-success-soft:#DCFCE7;
    --color-danger-dark:#991B1B; --color-danger-soft:#FEF2F2;
    --color-warning-dark:#92400E; --color-warning-light:#FEF3C7;
-   --color-surface-2:#F3F4F6; --radius-shell:16px; --radius-control:8px; --radius-small:6px;
-   --shadow-soft:0 1px 4px rgba(0,0,0,.10); --facis-sidebar-width:260px;
+   --color-surface-2:#F3F4F6; --radius-small:6px; --radius-control:8px;
+   --shadow-soft:0 1px 4px rgba(0,0,0,.10);
+   --facis-sidebar-width:260px; --facis-topbar-height:64px;
+   --facis-primary:var(--color-primary); --facis-primary-light:var(--color-primary-soft);
+   --facis-surface:var(--color-surface); --facis-surface-2:var(--color-surface-2);
+   --facis-text:var(--color-text); --facis-text-secondary:var(--color-muted);
+   --facis-border:var(--color-border); --facis-radius-sm:var(--radius-small);
    --font-sans:-apple-system,BlinkMacSystemFont,'Segoe UI','Roboto','Helvetica Neue',Arial,sans-serif;
    --font-mono:'JetBrains Mono','Fira Code','Cascadia Code',monospace;
  }
- body{font-family:var(--font-sans);margin:0;background:var(--color-canvas);color:var(--color-text);line-height:1.5;min-height:100vh}
- .facis-shell{max-width:1440px;margin:24px auto;background:var(--color-surface);border-radius:var(--radius-shell);overflow:hidden;box-shadow:var(--shadow-soft);min-height:calc(100vh - 48px)}
- .facis-shell-split{display:grid;grid-template-columns:var(--facis-sidebar-width) 1fr;min-height:calc(100vh - 48px)}
- aside.sidebar{border-right:1px solid var(--color-border);padding:20px 12px;background:var(--color-surface)}
- aside.sidebar .brand{font-size:15px;font-weight:700;color:var(--color-text);padding:4px 12px 16px}
- aside.sidebar .brand span{color:var(--color-primary)}
- aside.sidebar button{display:block;width:100%;text-align:left;border:none;background:none;border-radius:var(--radius-small);padding:10px 12px;font-size:13.5px;color:var(--color-muted);cursor:pointer;margin-bottom:2px}
- aside.sidebar button:hover{background:var(--color-surface-2);color:var(--color-text)}
- aside.sidebar button.active{background:var(--color-primary-soft);color:var(--color-primary);font-weight:600}
- main{padding:24px 28px;min-width:0}
+ body{font-family:var(--font-sans);margin:0;background:var(--color-canvas);color:var(--facis-text);line-height:1.5;min-height:100vh}
+ .app-layout{display:flex;min-height:100vh}
+ .app-sidebar{width:var(--facis-sidebar-width);height:100vh;background:var(--facis-surface);border-right:1px solid var(--facis-border);display:flex;flex-direction:column;flex-shrink:0;position:sticky;top:0}
+ .sidebar-logo{display:flex;align-items:center;gap:.75rem;padding:1rem;height:var(--facis-topbar-height);border-bottom:1px solid var(--facis-border);flex-shrink:0;overflow:hidden}
+ .sidebar-logo__img{height:28px;width:auto;flex-shrink:0}
+ .sidebar-logo__text{font-size:15px;font-weight:700;color:var(--facis-text)}
+ .sidebar-nav{flex:1;overflow-y:auto;padding:.75rem .5rem;display:flex;flex-direction:column;gap:2px}
+ .sidebar-item{display:flex;align-items:center;gap:.75rem;padding:.6rem .75rem;border-radius:var(--facis-radius-sm);cursor:pointer;border:none;background:transparent;width:100%;color:var(--facis-text-secondary);font-size:.875rem;font-weight:500;text-align:left;transition:all .12s;white-space:nowrap;overflow:hidden;font-family:var(--font-sans)}
+ .sidebar-item:hover{background:var(--facis-surface-2);color:var(--facis-text)}
+ .sidebar-item--active{background:var(--facis-primary-light);color:var(--facis-primary)}
+ .sidebar-item--active .sidebar-item__icon{color:var(--facis-primary)}
+ .sidebar-item__icon{font-size:1rem;flex-shrink:0;width:20px;text-align:center;display:inline-flex}
+ .app-main{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+ .app-topbar{height:var(--facis-topbar-height);background:var(--facis-surface);border-bottom:1px solid var(--facis-border);display:flex;align-items:center;gap:1rem;padding:0 1.25rem;flex-shrink:0}
+ .app-topbar__title{font-size:1.05rem;font-weight:600;color:var(--facis-text)}
+ .app-topbar__sub{font-size:.8rem;color:var(--facis-text-secondary)}
+ .app-content{padding:1.5rem 1.75rem;flex:1}
  .tab{display:none}
  .tab.active{display:block}
- section.card{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-control);padding:20px 24px;box-shadow:var(--shadow-soft);margin-bottom:20px}
- h2{font-size:12.5px;color:var(--color-muted);text-transform:uppercase;letter-spacing:.05em;margin:0 0 12px;font-weight:600}
- button.action{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:var(--radius-small);padding:8px 14px;cursor:pointer;font-size:13px}
- button.action:hover{border-color:var(--color-primary);color:var(--color-primary)}
- button.action.primary{background:var(--color-primary);border-color:var(--color-primary);color:#fff;font-weight:600}
+ section.card{background:var(--facis-surface);border:1px solid var(--facis-border);border-radius:var(--radius-control);padding:20px 24px;box-shadow:var(--shadow-soft);margin-bottom:20px}
+ h2{font-size:12.5px;color:var(--facis-text-secondary);text-transform:uppercase;letter-spacing:.05em;margin:0 0 12px;font-weight:600}
+ button.action{background:var(--facis-surface);color:var(--facis-text);border:1px solid var(--facis-border);border-radius:var(--facis-radius-sm);padding:8px 14px;cursor:pointer;font-size:13px}
+ button.action:hover{border-color:var(--facis-primary);color:var(--facis-primary)}
+ button.action.primary{background:var(--facis-primary);border-color:var(--facis-primary);color:#fff;font-weight:600}
  button.action.primary:hover{background:var(--color-primary-hover);color:#fff}
- iframe{width:100%;height:calc(100vh - 140px);border:1px solid var(--color-border);border-radius:var(--radius-control);background:#fff}
+ iframe{width:100%;height:calc(100vh - 170px);border:1px solid var(--facis-border);border-radius:var(--radius-control);background:#fff}
  table{border-collapse:collapse;width:100%;font-size:12.5px}
- th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--color-border);vertical-align:top}
- th{color:var(--color-muted);font-weight:600;text-transform:uppercase;font-size:11px;letter-spacing:.04em}
+ th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--facis-border);vertical-align:top}
+ th{color:var(--facis-text-secondary);font-weight:600;text-transform:uppercase;font-size:11px;letter-spacing:.04em}
  .pill{padding:2px 8px;border-radius:20px;font-size:11.5px;font-weight:600;white-space:nowrap}
  .pill.pass{color:var(--color-success-dark);background:var(--color-success-soft)}
  .pill.fail{color:var(--color-danger-dark);background:var(--color-danger-soft)}
  .pill.skip{color:var(--color-warning-dark);background:var(--color-warning-light)}
- .hint{font-size:12.5px;color:var(--color-muted);margin-left:12px;line-height:1.6}
+ .hint{font-size:12.5px;color:var(--facis-text-secondary);margin-left:12px;line-height:1.6}
  .mono{font-family:var(--font-mono);font-size:12px}
- pre{background:var(--color-surface-2);border:1px solid var(--color-border);border-radius:var(--radius-small);padding:12px;max-height:300px;overflow:auto;font-size:12px;white-space:pre-wrap;font-family:var(--font-mono)}
+ pre{background:var(--facis-surface-2);border:1px solid var(--facis-border);border-radius:var(--facis-radius-sm);padding:12px;max-height:300px;overflow:auto;font-size:12px;white-space:pre-wrap;font-family:var(--font-mono)}
 </style></head><body>
-<div class="facis-shell"><div class="facis-shell-split">
-<aside class="sidebar">
-  <div class="brand">FACIS <span>test hub</span></div>
-  <button data-tab="contract" class="active" onclick="showTab('contract')">Contract</button>
-  <button data-tab="tests" onclick="showTab('tests')">CR01 full test</button>
-  <button data-tab="login" onclick="showTab('login')">Login (e2e)</button>
+<div class="app-layout">
+<aside class="app-sidebar">
+  <div class="sidebar-logo">
+    <img src="/facis-logo.svg" alt="FACIS" class="sidebar-logo__img" />
+    <span class="sidebar-logo__text">FACIS Test hub</span>
+  </div>
+  <nav class="sidebar-nav" role="navigation">
+    <button class="sidebar-item sidebar-item--active" data-tab="contract" onclick="showTab('contract')">
+      <span class="sidebar-item__icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 1.5h5.5L13 5v9.5H4z" stroke="currentColor" stroke-width="1.3"/><path d="M9.5 1.5V5H13" stroke="currentColor" stroke-width="1.3"/></svg></span>
+      <span class="sidebar-item__label">Contract</span>
+    </button>
+    <button class="sidebar-item" data-tab="tests" onclick="showTab('tests')">
+      <span class="sidebar-item__icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="1.5" width="13" height="13" rx="2" stroke="currentColor" stroke-width="1.3"/><path d="M5 8.2l2 2 4-4.4" stroke="currentColor" stroke-width="1.3"/></svg></span>
+      <span class="sidebar-item__label">CR01 full test</span>
+    </button>
+    <button class="sidebar-item" data-tab="login" onclick="showTab('login')">
+      <span class="sidebar-item__icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M6 2H3v12h3M9 5l3 3-3 3M12 8H6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <span class="sidebar-item__label">Login (e2e)</span>
+    </button>
+  </nav>
 </aside>
-<main>
- <div id="tab-contract" class="tab active">
-   <iframe src="/panel" title="DSP contract demo panel"></iframe>
- </div>
- <div id="tab-tests" class="tab">
-   <section class="card">
-     <h2>CR01 full test - one row per test case of the contract spec files (orce/tests/flows)</h2>
-     <div>
-       <button class="action primary" onclick="runTests()">Run tests</button>
-       <span id="testsSummary" class="hint">no run yet</span>
-     </div>
-     <div id="testsTable"></div>
-   </section>
- </div>
- <div id="tab-login" class="tab">
-   <section class="card">
-     <h2>Guard login e2e - run by CI on a disposable cluster, this page shows its report</h2>
-     <div>
-       <button class="action primary" onclick="triggerE2e()">Trigger e2e run (CI)</button>
-       <span id="e2eTrigger" class="hint"></span>
-     </div>
-     <div id="e2eStatus" class="hint">loading last report...</div>
-     <div id="e2eTable"></div>
-   </section>
- </div>
-</main>
-</div></div>
+<div class="app-main">
+  <header class="app-topbar">
+    <span class="app-topbar__title" id="topbarTitle">Contract</span>
+    <span class="app-topbar__sub" id="topbarSub">DSP contract lifecycle demo</span>
+  </header>
+  <div class="app-content">
+    <div id="tab-contract" class="tab active">
+      <iframe src="/panel" title="DSP contract demo panel"></iframe>
+    </div>
+    <div id="tab-tests" class="tab">
+      <section class="card">
+        <h2>CR01 full test - one row per test case of the contract spec files (orce/tests/flows)</h2>
+        <div>
+          <button class="action primary" onclick="runTests()">Run tests</button>
+          <span id="testsSummary" class="hint">no run yet</span>
+        </div>
+        <div id="testsTable"></div>
+      </section>
+    </div>
+    <div id="tab-login" class="tab">
+      <section class="card">
+        <h2>Guard login e2e - run by CI on a disposable cluster, this page shows its report</h2>
+        <div>
+          <button class="action primary" onclick="triggerE2e()">Trigger e2e run (CI)</button>
+          <span id="e2eTrigger" class="hint"></span>
+        </div>
+        <div id="e2eStatus" class="hint">loading last report...</div>
+        <div id="e2eTable"></div>
+      </section>
+    </div>
+  </div>
+</div>
+</div>
 <script>
+var TAB_TITLES = { contract: ['Contract', 'DSP contract lifecycle demo'], tests: ['CR01 full test', 'one row per test case of the contract spec files'], login: ['Login (e2e)', 'guard login e2e report published by CI'] };
 function showTab(name) {
-  document.querySelectorAll('aside.sidebar button').forEach(function(b){ b.classList.toggle('active', b.dataset.tab === name); });
+  document.querySelectorAll('.sidebar-item').forEach(function(b){ b.classList.toggle('sidebar-item--active', b.dataset.tab === name); });
   document.querySelectorAll('.tab').forEach(function(t){ t.classList.toggle('active', t.id === 'tab-' + name); });
+  document.getElementById('topbarTitle').textContent = TAB_TITLES[name][0];
+  document.getElementById('topbarSub').textContent = TAB_TITLES[name][1];
 }
 async function req(path, opts) {
   opts = opts || {};
@@ -279,7 +314,7 @@ function renderE2e(rep, trigger) {
       return '<tr><td>' + c.name + '</td><td>' + pill(c.ok ? 'pass' : 'fail') + '</td></tr>';
     }).join('') + '</table>';
   } else if (rep && rep.failures && rep.failures.length) {
-    t.innerHTML = '<pre>' + rep.failures.join('\\n') + '</pre>';
+    t.innerHTML = '<pre>' + rep.failures.join('\n') + '</pre>';
   } else t.innerHTML = '';
 }
 async function loadE2e() {
@@ -292,7 +327,7 @@ async function triggerE2e() {
 }
 loadTestsLast();
 loadE2e();
-</script></body></html>`;
+</script></html>`;
 
 const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
@@ -307,6 +342,12 @@ const server = http.createServer(async (req, res) => {
         if (req.method === "GET" && p === "/panel") {
             res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
             return res.end(PANEL);
+        }
+        if (req.method === "GET" && p === "/facis-logo.svg") {
+            // same logo as the product UI (services/ai-insight-ui/ui/app/public)
+            const logo = path.join(REPO, "services/ai-insight-ui/ui/app/public/facis-logo.svg");
+            res.writeHead(200, { "content-type": "image/svg+xml" });
+            return fs.createReadStream(logo).pipe(res);
         }
         if (req.method === "GET" && p === "/api/tests/last") {
             return send(res, 200, lastTests);
