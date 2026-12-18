@@ -1,80 +1,123 @@
 # SPDX-License-Identifier: Apache-2.0
 # Example manifest for deploying the test hub on the validation cluster:
-# the hub pod sits behind a Keycloak login proxy (same ICAM guard as the other
-# FAP GUIs) and a NetworkPolicy restricts ingress to the proxy only.
-# Adapt the hostnames, realm and client IDs to the cluster; this is a starting
-# point, not a complete chart.
+# an Ingress (TLS) -> login proxy (oauth2-proxy in front of Keycloak, wallet
+# login as the other FAP GUIs) -> hub pod, a dedicated OPA for the contract
+# demo, and a NetworkPolicy so that only the ingress controller can reach the
+# proxy (port 4180), and only the proxy can reach the hub (port 8091).
+# Adapt hostnames, realm and secrets to the cluster; this is a starting point.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: test-hub-proxy
+  namespace: facis
+type: Opaque
+stringData:
+  client-secret: CHANGE_ME        # Keycloak client facis-test-hub secret
+  cookie-secret: CHANGE_ME        # 16/24/32 random bytes, base64
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: test-hub
   namespace: facis
-  labels:
-    app: test-hub
+  labels: { app: test-hub }
 spec:
   replicas: 1
-  selector:
-    matchLabels:
-      app: test-hub
+  selector: { matchLabels: { app: test-hub } }
   template:
     metadata:
-      labels:
-        app: test-hub
+      labels: { app: test-hub }
     spec:
+      serviceAccountName: test-hub
       containers:
         - name: hub
-          image: facis-test-hub:latest   # image embedding this repo
+          image: facis-test-hub:latest   # image embedding this repo, with
+                                         # kubectl, helm and k6 for the probes
           env:
-            - name: PORT
-              value: "8091"
-            - name: HOST
-              value: "0.0.0.0"          # only because the proxy is in front
-            - name: OPA_URL
-              value: "http://test-hub-opa:8181"  # dedicated OPA, see README
-          ports:
-            - containerPort: 8091
+            - { name: PORT, value: "8091" }
+            - { name: HOST, value: "0.0.0.0" }        # only because the proxy is in front
+            - { name: OPA_URL, value: "http://test-hub-opa:8181" }  # dedicated OPA
+          ports: [{ containerPort: 8091 }]
         - name: login-proxy
-          # Keycloak (oauth2-proxy style) sidecar: wallet login as the other
-          # FAP GUIs; only authenticated requests reach the hub container
           image: quay.io/oauth2-proxy/oauth2-proxy:latest
           args:
             - --provider=oidc
             - --client-id=facis-test-hub
+            - --client-secret-file=/secrets/client-secret
+            - --cookie-secret-file=/secrets/cookie-secret
             - --oidc-issuer-url=https://auth.<domain>/realms/<tenant>
+            - --redirect-url=https://test-hub.<domain>/oauth2/callback
             - --upstream=http://127.0.0.1:8091
             - --http-address=0.0.0.0:4180
             - --cookie-secure=true
-          ports:
-            - containerPort: 4180
+            - --email-domain=*
+          volumeMounts:
+            - { name: proxy-secrets, mountPath: /secrets, readOnly: true }
+          ports: [{ containerPort: 4180 }]
+      volumes:
+        - name: proxy-secrets
+          secret: { secretName: test-hub-proxy }
 ---
 apiVersion: v1
 kind: Service
-metadata:
-  name: test-hub
-  namespace: facis
+metadata: { name: test-hub, namespace: facis }
 spec:
-  selector:
-    app: test-hub
+  selector: { app: test-hub }
   ports:
-    - port: 4180
-      targetPort: 4180
+    - { name: proxy, port: 4180, targetPort: 4180 }
+    - { name: hub, port: 8091, targetPort: 8091 }   # only reachable in-pod
 ---
-# Ingress goes to the proxy port (4180), never to the hub port directly.
-# Only the proxy may reach the hub pod:
+# dedicated OPA for the contract demo (the demo writes/deletes contracts in
+# it; never point OPA_URL at the platform policy engine)
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: test-hub-opa, namespace: facis, labels: { app: test-hub-opa } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: test-hub-opa } }
+  template:
+    metadata: { labels: { app: test-hub-opa } }
+    spec:
+      containers:
+        - { name: opa, image: openpolicyagent/opa:latest, args: ["run", "--server", "--addr", ":8181", "/bundle"], ports: [{ containerPort: 8181 }], volumeMounts: [{ name: bundle, mountPath: /bundle, readOnly: true }] }
+      volumes:
+        - { name: bundle, configMap: { name: test-hub-opa-bundle } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: test-hub-opa, namespace: facis }
+spec:
+  selector: { app: test-hub-opa }
+  ports: [{ port: 8181, targetPort: 8181 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: test-hub, namespace: facis, annotations: { cert-manager.io/cluster-issuer: letsencrypt } }
+spec:
+  ingressClassName: nginx
+  tls: [{ hosts: [test-hub.<domain>], secretName: test-hub-tls }]
+  rules:
+    - host: test-hub.<domain>
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: test-hub, port: { number: 4180 } } } }
+---
+# only the ingress controller may reach the proxy (4180); the hub port is
+# reachable only from the proxy within the pod
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata:
-  name: test-hub-allow-proxy-only
-  namespace: facis
+metadata: { name: test-hub-ingress, namespace: facis }
 spec:
-  podSelector:
-    matchLabels:
-      app: test-hub
+  podSelector: { matchLabels: { app: test-hub } }
   policyTypes: [Ingress]
   ingress:
     - from:
-        - podSelector:
-            matchLabels:
-              app: test-hub   # the proxy shares the pod, via 127.0.0.1
-      ports:
-        - port: 8091
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+      ports: [{ port: 4180, protocol: TCP }]
+---
+# the hub's service account, for the read-only probes (and the destructive
+# ones when DESTRUCTIVE_PROBES=1); scope it to what the probes need
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: test-hub, namespace: facis }

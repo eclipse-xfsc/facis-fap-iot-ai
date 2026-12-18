@@ -304,20 +304,19 @@ function runSpecSuite() {
                 if (!row) continue;
                 const fails = rows.filter((r) => r.status === "fail").length;
                 const passes = rows.filter((r) => r.status === "pass").length;
-                row.status = fails ? "fail" : (passes ? "pass" : row.status);
+                const played = passes + fails;
+                row.cluster = { status: played ? (fails ? "fail" : "pass") : "not run", source: "live suite on cluster " + (accept.live.finishedAt || accept.live.at) };
                 row.counts = { pass: passes, fail: fails, todo: rows.filter((r) => r.status === "todo" || r.status === "skip").length };
                 row.matched = rows;
-                row.source = "live probes on cluster " + (accept.live.finishedAt || accept.live.at);
             }
         }
         const e2e = readE2eReport();
         if (e2e && e2e.checks && e2e.checks.length) {
             const e2eRow = contractTests.find((t) => t.id === "TC-SSO-001");
             if (e2eRow) {
-                e2eRow.status = e2e.fail ? "fail" : "pass";
+                e2eRow.cluster = { status: e2e.fail ? "fail" : (e2e.pass ? "pass" : "not run"), source: "e2e report " + (e2e.finishedAt || e2e.at) };
                 e2eRow.counts = { pass: e2e.pass, fail: e2e.fail, todo: e2e.skipped };
                 e2eRow.matched = e2e.checks.map((c) => ({ file: "e2e on cluster (" + (e2e.command || "e2e.sh") + ")", name: c.name, status: c.ok ? "pass" : "fail" }));
-                e2eRow.source = "e2e report " + (e2e.finishedAt || e2e.at);
             }
         }
         // live probes run with every "Run tests": on this machine they target
@@ -328,10 +327,9 @@ function runSpecSuite() {
             const crit = TARGET_PROBES.find((t) => t.file === pr.file.replace("probe ", "")).criterion;
             const row = contractTests.find((t) => t.id === crit);
             if (!row) continue;
-            row.status = pr.status === "pass" ? "pass" : "fail";
-            row.counts = { pass: pr.status === "pass" ? 1 : 0, fail: pr.status === "fail" ? 1 : 0, todo: 0 };
+            row.cluster = { status: pr.status, source: "live probe on " + (os.hostname ? os.hostname() : "this host") + " " + new Date().toISOString() };
+            row.counts = { pass: pr.status === "pass" ? 1 : 0, fail: pr.status === "fail" ? 1 : 0, todo: pr.status === "skip" || pr.status === "todo" ? 1 : 0 };
             row.matched = [pr];
-            row.source = "live probe on " + (os.hostname ? os.hostname() : "this host") + " " + new Date().toISOString();
         }
         return {
             startedAt,
@@ -454,6 +452,7 @@ function runLiveAcceptance() {
         child.stdout.on("data", (c) => { out += c; });
         child.stderr.on("data", (c) => { err += c; });
         const timer = setTimeout(() => { child.kill("SIGTERM"); }, E2E_TIMEOUT_MS);
+        child.on("error", (e) => { clearTimeout(timer); resolve({ skipped: "spawn error: " + e.message }); });
         child.on("close", (code) => {
             clearTimeout(timer);
             let results = [];
@@ -461,7 +460,7 @@ function runLiveAcceptance() {
                 const rep = JSON.parse(fs.readFileSync(path.join(NEG_REPORT_DIR, "results.json"), "utf8"));
                 results = rep.results || [];
             } catch (e) { err += "no results.json: " + e.message; }
-            const verdictStatus = { PASS: "pass", FAILING: "fail", KNOWN_GAP: "todo", SKIP: "skip", NOT_WRITTEN: "not run" };
+            const verdictStatus = require("../../../ops/negative/verdict-map.js").VERDICT_STATUS;
             const byCase = {};
             for (const r of results) {
                 const cid = r.case && (r.case.id || r.case.case_id) || r.id || r.case_id;
@@ -498,13 +497,23 @@ async function runAcceptanceOnCluster() {
 
 // live probes against the endpoints of the machine/cluster the hub runs on;
 // each maps to its acceptance criterion
+// read-only probes, run with every "Run tests" (they only read from the
+// machine/cluster the hub runs on)
 const TARGET_PROBES = [
     { criterion: "NFR-ICAM-01", file: "ops/acceptance/tls-scan.sh", cmd: "bash", args: ["ops/acceptance/tls-scan.sh"], env: { NEG_TARGET } },
     { criterion: "NFR-ICAM-02", file: "perf/k6/vp-verify.js", cmd: "k6", args: ["run", "perf/k6/vp-verify.js"], env: { K6_TARGET: process.env.VP_VERIFY_URL || "", VERIFIER_BASE_URL: process.env.VERIFIER_BASE_URL || "http://127.0.0.1:28083" } },
-    { criterion: "NFR-ICAM-03", file: "ops/acceptance/failover-probe.sh", cmd: "bash", args: ["ops/acceptance/failover-probe.sh"] },
-    { criterion: "TC-ORC-001", file: "ops/acceptance/orce-idempotent.sh", cmd: "bash", args: ["ops/acceptance/orce-idempotent.sh"] },
     { criterion: "TC-PCM-001", file: "ops/acceptance/pcm-onboarding.sh", cmd: "bash", args: ["ops/acceptance/pcm-onboarding.sh"] },
 ];
+// destructive probes (scale the login provider to 0, install a helm release):
+// NEVER in "Run tests"; only via POST /api/probes/destructive/run, which
+// requires DESTRUCTIVE_PROBES=1 and an explicit PROBE_KUBE_CONTEXT, and
+// runs in PROBE_NAMESPACE (default hub-probes) which the scripts clean up
+const DESTRUCTIVE_PROBES = [
+    { criterion: "NFR-ICAM-03", file: "ops/acceptance/failover-probe.sh", cmd: "bash", args: ["ops/acceptance/failover-probe.sh"] },
+    { criterion: "TC-ORC-001", file: "ops/acceptance/orce-idempotent.sh", cmd: "bash", args: ["ops/acceptance/orce-idempotent.sh"] },
+];
+const DESTRUCTIVE_PROBES_ENABLED = process.env.DESTRUCTIVE_PROBES === "1";
+const PROBE_KUBE_CONTEXT = process.env.PROBE_KUBE_CONTEXT || "";
 
 function runProbe(probe) {
     return new Promise((resolve) => {
@@ -520,7 +529,7 @@ function runProbe(probe) {
         });
         child.on("close", (code) => {
             clearTimeout(timer);
-            const status = timedOut ? "fail" : (code === 0 ? "pass" : "fail");
+            const status = timedOut ? "fail" : (code === 0 ? (/^SKIP: /m.test(out) ? "skip" : "pass") : "fail");
             const output = (timedOut ? "TIMEOUT after " + Math.round(PROBE_TIMEOUT_MS / 60000) + " min\n" : "") + out.slice(-500);
             resolve({ file: "probe " + probe.file, name: probe.criterion + " probe", status, output });
         });
@@ -632,7 +641,8 @@ const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS test hub</
         <p class="hint" style="margin-top:2px">Code tests run in this page's process with simulated services (OPA, Trino, Postgres, verifier): the result is the same wherever the hub runs. The acceptance value comes from the runs on the validation cluster; rows sourced from a cluster run or an e2e report show their source next to the status.</p>
         <div>
           <button class="action primary" onclick="runTests()">Run tests</button>
-          <button class="action" onclick="runAcceptance()">Run full acceptance here (e2e + live negative suite; probes already run with "Run tests")</button>
+          <button class="action" onclick="runAcceptance()">Run full acceptance here (e2e + live negative suite; read-only probes already run with "Run tests")</button>
+          ${DESTRUCTIVE_PROBES_ENABLED ? '<button class="action" onclick="runDestructiveProbes()">Run destructive probes (failover + ORCE idempotence) on ' + PROBE_KUBE_CONTEXT + '</button>' : ''}
           <span id="testsSummary" class="hint">no run yet</span>
         </div>
         <div id="contractTable"></div>
@@ -738,10 +748,10 @@ function renderTests(s) {
         }).join('') + '</div>';
       }
       return '<tr class="crit" data-i="' + i + '" onclick="toggleCrit(' + i + ')" style="cursor:pointer">' +
-        '<td class="mono">' + x.id + '</td><td>' + x.name + (x.source ? ' <span class="hint" style="margin:0">' + x.source + '</span>' : '') + '</td><td>' + pillWithReason(x) + (x.counts && x.counts.todo ? ' <span class="hint" style="margin:0">(' + x.counts.todo + ' todo)</span>' : '') + '</td><td class="hint" style="margin:0">' + (x.matched ? x.matched.length : 0) + ' test(s)</td></tr>' +
+        '<td class="mono">' + x.id + '</td><td>' + x.name + '</td><td>' + pillWithReason(x) + (x.counts && x.counts.todo ? ' <span class="hint" style="margin:0">(' + x.counts.todo + ' todo)</span>' : '') + '</td><td>' + (x.cluster ? pill(x.cluster.status) + ' <span class="hint" style="margin:0">' + x.cluster.source + '</span>' : '<span class="hint" style="margin:0">-</span>') + '</td><td class="hint" style="margin:0">' + (x.matched ? x.matched.length : 0) + ' test(s)</td></tr>' +
         '<tr class="crit-detail" id="crit-' + i + '" style="display:none"><td></td><td colspan="3"><div style="padding:6px 0">' + detail + '</div></td></tr>';
     }).join('');
-    c.innerHTML = '<table><tr><th>test id</th><th>contractual test</th><th>code tests</th><th></th></tr>' + crows + '</table>';
+    c.innerHTML = '<table><tr><th>test id</th><th>contractual test</th><th>code tests</th><th>cluster run</th><th></th></tr>' + crows + '</table>';
   }
   // one-line overview of the technical run (per-criterion detail is in the
   // clickable rows above)
@@ -751,6 +761,12 @@ function renderTests(s) {
   s.tests.forEach(function(x){ files[x.file] = true; });
   t.textContent = s.total + ' unit-level checks executed across ' + Object.keys(files).length +
     ' suites (flow specs + negative suite, external dependencies stubbed): ' + s.pass + ' pass, ' + s.fail + ' fail, ' + s.skip + ' skip';
+}
+async function runDestructiveProbes() {
+  document.getElementById('testsSummary').textContent = 'destructive probes in progress (they stop the login provider briefly)...';
+  var r = await req('/api/probes/destructive/run', { method: 'POST' });
+  document.getElementById('testsSummary').textContent = 'destructive probes done: HTTP ' + r.status + ' - reloading criteria...';
+  await runTests();
 }
 async function runAcceptance() {
   document.getElementById('testsSummary').textContent = 'acceptance run on this cluster in progress (can take ~30 min)...';
@@ -871,6 +887,25 @@ const server = http.createServer(async (req, res) => {
             } finally {
                 e2eRunning = false;
             }
+        }
+        if (req.method === "POST" && p === "/api/probes/destructive/run") {
+            if (!DESTRUCTIVE_PROBES_ENABLED || !PROBE_KUBE_CONTEXT) return send(res, 202, { status: "not configured: set DESTRUCTIVE_PROBES=1 and PROBE_KUBE_CONTEXT" });
+            if (e2eRunning) return send(res, 409, { error: "a run is already in progress" });
+            e2eRunning = true;
+            try {
+                const ns = process.env.PROBE_NAMESPACE || "hub-probes";
+                const probes = await Promise.all(DESTRUCTIVE_PROBES.map((pr) => runProbe({ ...pr, env: { ...(pr.env || {}), KUBE_CONTEXT: PROBE_KUBE_CONTEXT, NAMESPACE: ns } })));
+                const rep = readAcceptanceReport() || { at: new Date().toISOString(), live: { criteria: {} } };
+                rep.live = rep.live || {}; rep.live.criteria = rep.live.criteria || {};
+                rep.live.finishedAt = new Date().toISOString();
+                for (const pr of probes) {
+                    const crit = DESTRUCTIVE_PROBES.find((t) => t.file === pr.file.replace("probe ", "")).criterion;
+                    rep.live.criteria[crit] = (rep.live.criteria[crit] || []).concat([pr]);
+                }
+                try { fs.writeFileSync(ACCEPT_REPORT, JSON.stringify(rep, null, 2)); } catch (e) {}
+                lastE2eTrigger = { at: new Date().toISOString(), context: PROBE_KUBE_CONTEXT, namespace: ns, probes };
+                return send(res, 200, lastE2eTrigger);
+            } finally { e2eRunning = false; }
         }
         if (req.method === "GET" && p === "/api/acceptance/last") {
             const rep = readAcceptanceReport();
