@@ -1,2 +1,2 @@
 confluent-kafka>=2.16.2
-trino>=0.328.0
+trino>=0.341.0
