@@ -208,6 +208,26 @@ trino:
   schema: "facis"
 
 # ---------------------------------------------------------------------------
+# TLS: extra CA for the ORCE pod (NEG-AI-041)
+# ---------------------------------------------------------------------------
+tls:
+  # -- PEM bundle of the private CA that signs the Keycloak / Trino
+  #    certificates (Stackable issues its own CA by default). Rendered into
+  #    the ConfigMap <release>-extra-ca, key extra-ca.pem. Leave empty when
+  #    the certificates chain to a public CA.
+  caCert: ""
+  # -- Or read the PEM from an existing Secret instead of tls.caCert:
+  #    {name: <secret>, key: <key>}. The chart then renders no ConfigMap and
+  #    the ORCE deployment mounts this Secret at /etc/facis/extra-ca.pem with
+  #    NODE_EXTRA_CA_CERTS=/etc/facis/extra-ca.pem.
+  existingCaSecret:
+    name: ""
+    key: extra-ca.pem
+  # -- Mount path the ORCE deployment should use for the CA file, so
+  #    NODE_EXTRA_CA_CERTS can point at it.
+  mountPath: /etc/facis/extra-ca.pem
+
+# ---------------------------------------------------------------------------
 # Extra labels applied to all resources created by this chart
 # ---------------------------------------------------------------------------
 extraLabels: {}

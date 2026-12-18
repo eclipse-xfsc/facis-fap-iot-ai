@@ -202,6 +202,8 @@ Stored in `Secret/facis-ai-insight-secrets` (mounted via `envFrom`):
 | `AI_INSIGHT_TRINO__OIDC_VERIFY`         | `false` (Alpine image lacks Stackable CA chain) |
 | `AI_INSIGHT_TRINO__CATALOG`             | `fap-iotai-stackable`                           |
 | `AI_INSIGHT_TRINO__TARGET_SCHEMA`       | `gold`                                          |
+| `AI_INSIGHT_UI__TLS_VERIFY`            | unset = `true`: TLS server certificates are always verified (NEG-AI-041). Set `false` only on a local setup over plain http. Applies to the subflows in `orce/flows/`. |
+| `NODE_EXTRA_CA_CERTS`                   | Path to a PEM bundle of the private CA signing the Keycloak/Trino certificates (Stackable's default CA), e.g. `/etc/facis/extra-ca.pem`. The KPI broadcast's `tls-config` node (`aiinsight-tls-verify`, `verifyservercert: true`, empty `ca`) verifies against the Node default CAs plus this file; without it the KPI broadcast fails against a private-CA Trino. Mount the chart's ConfigMap `<release>-extra-ca` (rendered when `tls.caCert` is set, or point at `tls.existingCaSecret`) and set this variable on the ORCE deployment. |
 | `KEYCLOAK_ADMIN_USER` / `_PASSWORD` / `_URL` / `_REALM` | for `tab_aiui_admin` flow's Keycloak proxy. Must be a master-realm admin. |
 
 Stored in `Secret/facis-dsp-secrets`:

@@ -134,23 +134,36 @@ extraIngress: []
 #    `namespace` empty means wstack.namespace.
 datastores:
   enabled: true
+  # Each store is a list entry: name, namespace, podLabels, port. A store
+  # installed in another namespace than the W-Stack's needs its `namespace`
+  # set: empty means the W-Stack namespace, and a policy created there for
+  # a store that is not selects nothing, silently. Besides the W-Stack
+  # namespace, each store accepts `extraCallers`: a list of {namespace,
+  # podLabels}; without podLabels the whole namespace is allowed.
   stores:
     - name: cassandra
       namespace: ""
       podLabels: { app.kubernetes.io/name: cassandra }
       port: 9042
+      extraCallers: []
     - name: postgresql
       namespace: ""
       podLabels: { app.kubernetes.io/name: postgresql }
       port: 5432
+      extraCallers: []
     - name: redis
       namespace: ""
       podLabels: { app.kubernetes.io/name: redis }
       port: 6379
+      extraCallers: []
     - name: openbao
       namespace: security
       podLabels: { app.kubernetes.io/name: openbao }
       port: 8200
+      # the operator, the provisioner and the Postgres credential
+      # synchronisation job all run in OpenBao's own namespace
+      extraCallers:
+        - namespace: security
 
 nats:
   # -- Restrict who connects to NATS, on its client port. Subjects are not

@@ -547,7 +547,8 @@ metadata:
     app.kubernetes.io/version: "1.0.0"
     app.kubernetes.io/managed-by: Helm
 spec:
-  # The store's pods: only the W-Stack namespace's pods may connect (NEG-NET-003).
+  # The store's pods: the W-Stack namespace's pods, plus the store's extraCallers,
+  # may connect (NEG-NET-003).
   podSelector:
     matchLabels:
       app.kubernetes.io/name: cassandra
@@ -575,7 +576,8 @@ metadata:
     app.kubernetes.io/version: "1.0.0"
     app.kubernetes.io/managed-by: Helm
 spec:
-  # The store's pods: only the W-Stack namespace's pods may connect (NEG-NET-003).
+  # The store's pods: the W-Stack namespace's pods, plus the store's extraCallers,
+  # may connect (NEG-NET-003).
   podSelector:
     matchLabels:
       app.kubernetes.io/name: postgresql
@@ -603,7 +605,8 @@ metadata:
     app.kubernetes.io/version: "1.0.0"
     app.kubernetes.io/managed-by: Helm
 spec:
-  # The store's pods: only the W-Stack namespace's pods may connect (NEG-NET-003).
+  # The store's pods: the W-Stack namespace's pods, plus the store's extraCallers,
+  # may connect (NEG-NET-003).
   podSelector:
     matchLabels:
       app.kubernetes.io/name: redis
@@ -631,7 +634,8 @@ metadata:
     app.kubernetes.io/version: "1.0.0"
     app.kubernetes.io/managed-by: Helm
 spec:
-  # The store's pods: only the W-Stack namespace's pods may connect (NEG-NET-003).
+  # The store's pods: the W-Stack namespace's pods, plus the store's extraCallers,
+  # may connect (NEG-NET-003).
   podSelector:
     matchLabels:
       app.kubernetes.io/name: openbao
@@ -642,6 +646,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: "ocm-wstack"
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "security"
       ports:
         - protocol: TCP
           port: 8200
