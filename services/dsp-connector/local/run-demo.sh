@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
 # One-command local run of the test hub (sidebar menu: Contract, CR01 full
 # test, Login e2e; docs/demo-scenario-contract.md). Starts OPA with the policy
 # bundle and the hub, then prints the URL. Ctrl-C stops both.
