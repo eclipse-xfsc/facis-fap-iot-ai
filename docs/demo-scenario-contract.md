@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Demo scenario: DSP contract lifecycle (create / enforce / revoke)
 
 End-to-end walkthrough of a DSP contract between two organisations, driven by the
