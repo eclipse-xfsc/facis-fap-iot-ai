@@ -95,6 +95,13 @@ dsp:
   # -- HMAC secret for signed-URL generation (REQUIRED when renderSecret).
   #    Generate with: openssl rand -hex 32
   hmacSecret: ""
+  # -- Shared secret for verifying the gateway's X-Facis-Decision-Sig header
+  #    (HMAC over "X-Facis-Row-Predicate\nX-Facis-Columns") sent by facis-apisix.
+  #    Must be the SAME value as FACIS_DECISION_HMAC_SECRET on the APISIX pod
+  #    (Secret/facis-apisix-decision-hmac). The data flow fails closed
+  #    (503 decision_signing_not_configured) when a gateway decision header is
+  #    present but this is unset. Generate with: openssl rand -hex 32
+  decisionHmacSecret: ""
   # -- Base URL for the data API (HTTP-pull endpoint). Must be the live
   # Ingress host — ai-insight.facis.cloud was never wired to any backend
   # (no Ingress rule, no DNS record for that host), which meant every
