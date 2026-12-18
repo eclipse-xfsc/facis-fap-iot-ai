@@ -102,18 +102,18 @@ credential), and the offer is deleted. The answer never contains the credential.
 `test-hub.js` is a single-file local web UI (no build, no dependencies) that
 replaces the former standalone test interfaces:
 
-- **Contract**: the DSP contract demo panel (`demo-contract-panel.js`, embedded
+- **DSP contract demo**: the DSP contract demo panel (`demo-contract-panel.js`, embedded
   at `/panel`), which drives the full contract lifecycle against a local OPA:
   create a contract between two organisations with explicit terms (date window,
   visible columns, admitted role, counterparty DID), verify that a user of the
   other organisation gets exactly the rows and columns the contract names, then
   revoke the contract and verify the access is gone.
-- **CR01 full test**: runs the contract spec suite on demand
+- **CR01 full test run**: runs the contract spec suite on demand
   (`node --test` on `services/dsp-connector/orce/tests/flows`) and shows one row
   per test of the final contractual test file (`CR_TESTS_FILE`, default
   `CR/Specifications/final-tests.md`), with the per-spec-file technical results
   in a collapsed section below.
-- **Login (e2e)**: shows the last guard login e2e report published by CI and can
+- **Guard login e2e (CI)**: shows the last guard login e2e report published by CI and can
   trigger a new run through the CI API (`E2E_TRIGGER_URL`). The e2e suite itself
   is not run from the hub: it needs a disposable kind cluster, kubectl and admin
   secrets, so it stays a CI job on a throwaway cluster.
@@ -139,12 +139,12 @@ is created directly in Keycloak, not by the panel.
 ## Test hub, one command
 
 The same contract lifecycle (City = Org1 data owner, Energy Coop = Org2
-consumer) is the **Contract** menu of the test hub, started with one command:
+consumer) is the **DSP contract demo** menu of the test hub, started with one command:
 
 ```bash
 # from the repository root, one command:
 services/dsp-connector/local/run-demo.sh        # http://localhost:8091/
-# headless check of the Contract menu (no browser):
+# headless check of the DSP contract demo menu (no browser):
 services/dsp-connector/local/demo-contract-panel.test.sh
 ```
 
