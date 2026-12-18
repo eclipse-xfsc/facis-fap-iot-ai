@@ -23,6 +23,7 @@ import json
 import re
 import secrets
 import time
+import zlib
 from dataclasses import dataclass
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
@@ -330,6 +331,62 @@ def revoke(ctx: Ctx, st: dict) -> None:
         raise RuntimeError(f"revoking at the status list service: HTTP {a.status} {a.text[:200]}")
 
 
+def fetch_status_list(ctx: Ctx, st: dict) -> tuple[bytes, int] | None:
+    """The published status list the credential's entry points to, read through a
+    port-forward to the status service at the uri's path (the origin the guard
+    allows). Returns (bitstring, bits per entry), or None when it cannot be read."""
+    t = ctx.target
+    path = urlsplit(st["uri"]).path
+    if not path:
+        list_id = st["uri"].rstrip("/").rsplit("/", 1)[-1]
+        path = f"/status/{quote(t.need('WSTACK_TENANT')[0])}/{quote(list_id)}"
+    try:
+        a = _call_forwarded(ctx, _wstack(ctx), t.get("STATUS_SERVICE", "svc/status-list-service"), 8080, "GET", path)
+    except Exception:
+        return None  # the both-ways probe is best effort: the verdict comes from the verifier's answer
+    if a.status != 200:
+        return None
+    body = (a.text or "").strip()
+    doc = None
+    parts = body.split(".")
+    if len(parts) == 3:
+        try:
+            doc = _b64json(parts[1])
+        except (ValueError, KeyError):
+            doc = None
+    if not isinstance(doc, dict):
+        try:
+            doc = json.loads(body)
+        except ValueError:
+            return None
+    sl = doc.get("status_list") if isinstance(doc, dict) else None
+    lst = (sl or {}).get("lst") if isinstance(sl, dict) else None
+    if not isinstance(lst, str):
+        return None
+    try:
+        return status_list_bytes(lst), int((sl or {}).get("bits", 1))
+    except (ValueError, zlib.error):
+        return None
+
+
+def _both_ways_note(ctx: Ctx, st: dict, idx: int) -> str:
+    """The published status list of ``st``, read both ways (NEG-WSTACK-001): which
+    bit the status service set for ``idx``, and which index the other reading marks."""
+    probe = fetch_status_list(ctx, st)
+    if not probe:
+        return "the published status list could not be read for the both-ways probe"
+    bitstring, bits = probe
+    both = status_list_read_both_ways(bitstring, idx, bits)
+    note = (
+        f"the published status list read both ways: index {idx} is "
+        f"{'revoked' if both['msb'] else 'valid'} most significant first (as the status service writes it) and "
+        f"{'revoked' if both['lsb'] else 'valid'} least significant first (as the IETF format and the verifier's crypto provider read it"
+    )
+    if both["mirror"] is not None:
+        note += f"; that reading marks index {both['mirror']} ({'revoked' if both['mirror_lsb'] else 'valid'})"
+    return note + ")"
+
+
 def ensure_credential(ctx: Ctx, roles: list[str], fresh: bool = False) -> None:
     """A credential with these roles from the trusted issuer, in the test wallet
     (a new one with ``fresh``: the wallet presents the newest that matches)."""
@@ -478,6 +535,32 @@ def _issued_like(ctx: Ctx) -> dict:
 def _status_of(compact: str) -> dict | None:
     st = (_b64json(compact.split("~")[0].split(".")[1]).get("status") or {}).get("status_list")
     return {"idx": st["idx"], "uri": st["uri"]} if st else None
+
+
+def status_list_bytes(lst_b64url: str) -> bytes:
+    """The raw bitstring of an IETF Token Status List ``lst`` claim: base64url(zlib)."""
+    return zlib.decompress(base64.urlsafe_b64decode(lst_b64url + "=" * (-len(lst_b64url) % 4)))
+
+
+def read_status_entry(bitstring: bytes, index: int, bits: int = 1, msb_first: bool = True) -> int:
+    """The entry at ``index``, read most significant bit first (as the W-Stack's
+    status service fills the list) or least significant first (as the IETF Token
+    Status List format, and the verifier's crypto provider, read it)."""
+    pos = index * bits
+    shift = (8 - bits - (pos % 8)) if msb_first else (pos % 8)
+    return (bitstring[pos // 8] >> shift) & ((1 << bits) - 1)
+
+
+def status_list_read_both_ways(bitstring: bytes, index: int, bits: int = 1) -> dict:
+    """The entry at ``index`` read both ways, and the index the other reading marks
+    instead when the bits per entry is 1 (NEG-WSTACK-001)."""
+    mirror = (index // 8) * 8 + 7 - index % 8 if bits == 1 else None
+    return {
+        "msb": read_status_entry(bitstring, index, bits, msb_first=True),
+        "lsb": read_status_entry(bitstring, index, bits, msb_first=False),
+        "mirror": mirror,
+        "mirror_lsb": read_status_entry(bitstring, mirror, bits, msb_first=False) if mirror is not None else None,
+    }
 
 
 # --- lockout housekeeping ---------------------------------------------------------
@@ -1237,7 +1320,9 @@ def verifier_revocation(ctx: Ctx) -> Outcome:
     """The W-Stack's verifier itself refuses a revoked credential (the guard checks
     the status list again; this case looks at the verifier's own answer to the
     wallet). A new credential is revoked and presented until the verifier refuses it
-    or REVOCATION_BUDGET_SECONDS pass (it may cache the status list)."""
+    or REVOCATION_BUDGET_SECONDS pass (it may cache the status list). The published
+    status list is also fetched and read both ways (NEG-WSTACK-001): which bit the
+    status service set, and which index the other reading marks as revoked."""
     _admin(ctx)  # each login the guard refuses counts toward the runner's lockout
     _ready(ctx)
     if "own_addr_key" not in ctx.state:
@@ -1246,6 +1331,8 @@ def verifier_revocation(ctx: Ctx) -> Outcome:
     role = t.get("ROLE_ALLOWED", "data_analyst")
     st = _fresh_accepted(ctx, role, "revoked-at-verifier")
     revoke(ctx, st)
+    idx = int(st["idx"])
+    both = _both_ways_note(ctx, st, idx)
     revoked_at, budget = time.time(), float(t.get("REVOCATION_BUDGET_SECONDS", "300"))
     while True:
         took = time.time() - revoked_at  # when the login was sent, as in guard.revoked
@@ -1255,15 +1342,12 @@ def verifier_revocation(ctx: Ctx) -> Outcome:
             clear_own_lockouts(ctx)
         if r.wallet_rc != 0 or not _poll_again(revoked_at, budget):
             break
-    idx = int(st["idx"])
-    mirror = (idx // 8) * 8 + 7 - idx % 8
     if r.wallet_rc not in (0, 4):
         return Outcome(answer="error", detail=f"the verifier was not asked: {r.state} {r.detail}"[:200])
     if r.wallet_rc == 4:
-        return Outcome.refused("verifier", None, f"the verifier refused the revoked credential (index {idx}, {int(took)} s after)")
+        return Outcome.refused("verifier", None, f"the verifier refused the revoked credential (index {idx}, {int(took)} s after; {both})")
     guard_note = "the guard refused it" if r.state == "refused" else f"guard: {r.state}"
     return Outcome.accepted(
         None,
-        f"the verifier accepted the revoked credential for {int(took)} s (index {idx}; {guard_note}). The status list sets the "
-        f"bit most significant first; read least significant first it marks index {mirror}",
+        f"the verifier accepted the revoked credential for {int(took)} s (index {idx}; {guard_note}). {both}",
     )

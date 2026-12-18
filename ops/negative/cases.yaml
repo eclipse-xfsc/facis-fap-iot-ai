@@ -550,7 +550,7 @@ cases:
     gap:
       reason: "the status list service (v1.5.0) sets a revoked entry's bit most significant first, the verifier's crypto provider (v2.3.9) reads least significant first (as the token status list format says): the verifier accepts the revoked credential and refuses another one in the same byte as revoked. The guard and the connector read most significant first (GUARD_ and DSP_STATUS_LIST_BIT_ORDER msb) and refuse it. Upstream: statuslist-service #18 writes least significant first; then both settings must become lsb"
       owner: W-Stack (upstream)
-    note: Found live on the test host on 14 Dec 2026, from the published status list read both ways.
+    note: "Found live on the test host on 14 Dec 2026, from the published status list read both ways. The live step guard.verifier_revocation now does that read itself on the cluster: after revoking, it fetches the published status list at the entry's uri and reads the entry both ways, reporting which bit the status service set and which index the other reading marks revoked."
 
   # --- authorization server (TB2) --------------------------------------------------
 
@@ -1118,6 +1118,7 @@ cases:
     gap:
       reason: NATS runs without subject permissions (upstream deployment)
       owner: W-Stack deployment (upstream)
+    note: "The live step network.nats_subjects probes from a pod of the W-Stack namespace on the cluster: subscribe to '>' and publish to another client's subject must both be denied, while a publish to the client's own probe subject works (the control, as in verify-deny.sh)."
 
   # --- ai-insight: the API's token check (TB2) -----------------------------------
 
