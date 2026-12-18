@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Headless smoke test of the DSP contract demo panel: plays the whole scenario
-# through the panel API and asserts the expected verdicts, so the demo is
-# reproducible without a browser. Exits non-zero on the first mismatch.
+# Headless smoke test of the Contrat tab of the test hub: plays the whole
+# contract scenario through the panel API (served by test-hub.js) and asserts
+# the expected verdicts, so the demo is reproducible without a browser.
+# Exits non-zero on the first mismatch.
 #
 # Usage (from the repo root):
 #   services/dsp-connector/local/demo-contract-panel.test.sh
-# Starts its own OPA (port 8181) and panel (port 8091) if they are not already
-# running, and leaves them running if they were.
+# Starts its own OPA (port 8181) and test hub (port 8091) if they are not
+# already running, and leaves them running if they were.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -25,7 +26,7 @@ trap cleanup EXIT
 curl -sf --max-time 2 "http://$OPA_ADDR/v1/data/facis/vocabulary/contracts" >/dev/null 2>&1 \
     || { opa run --server --addr "$OPA_ADDR" "$repo/infrastructure/opa/bundle" & started_opa=$!; sleep 1; }
 curl -sf --max-time 2 "$BASE/demo/health" >/dev/null 2>&1 \
-    || { PORT="$PORT" OPA_URL="http://$OPA_ADDR" node "$here/demo-contract-panel.js" & started_panel=$!; sleep 2; }
+    || { PORT="$PORT" OPA_URL="http://$OPA_ADDR" node "$here/test-hub.js" & started_panel=$!; sleep 2; }
 
 api() { # api METHOD PATH [DATA] -> body
     local method="$1" path="$2" data="${3:-}"

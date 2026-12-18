@@ -1,11 +1,14 @@
 # Demo scenario: DSP contract lifecycle (create / enforce / revoke)
 
 End-to-end walkthrough of a DSP contract between two organisations, driven by the
-local demo panel `services/dsp-connector/local/demo-contract-panel.js`. The panel
-shows the contract terms (date window, visible columns, admitted role, counterparty
+**Contrat** tab of the local test hub `services/dsp-connector/local/test-hub.js`
+(logic in `demo-contract-panel.js`, embedded at `/panel`). The tab shows the
+contract terms (date window, visible columns, admitted role, counterparty
 DID) and every access decision is made by the real policy engine (OPA serving
 `infrastructure/opa/bundle`), including the contract's own `columns` term in
-`facis.contract.enforce`.
+`facis.contract.enforce`. The hub also has a **Tests du contrat** tab (per-test
+status of the contract spec suite) and a **Login (e2e)** tab (last guard login
+e2e report published by CI).
 
 ## What is real, what is mocked
 
@@ -20,13 +23,13 @@ DID) and every access decision is made by the real policy engine (OPA serving
 ## Prerequisites and quickstart
 
 1. `opa` and Node.js 20+ on the machine.
-2. From the repository root, one command starts OPA and the panel:
+2. From the repository root, one command starts OPA and the test hub:
    ```bash
-   services/dsp-connector/local/run-demo.sh    # panel on http://localhost:8091/
+   services/dsp-connector/local/run-demo.sh    # hub on http://localhost:8091/
    ```
    (equivalent manual steps: `opa run --server --addr 127.0.0.1:8181
    infrastructure/opa/bundle &` then `node
-   services/dsp-connector/local/demo-contract-panel.js`)
+   services/dsp-connector/local/test-hub.js`; open the Contrat tab)
 3. Headless verification of the whole scenario, no browser needed:
    ```bash
    services/dsp-connector/local/demo-contract-panel.test.sh   # prints ALL OK
@@ -52,8 +55,8 @@ organisation (committed in
 
 ## Workflow
 
-Open `http://localhost:8091/`. The panel has two blocks on the left and a
-discreet decision journal on the right.
+Open `http://localhost:8091/` and pick the **Contrat** tab. It has two blocks on
+the left and a discreet decision journal on the right.
 
 ### Block 1 - create the contract
 
