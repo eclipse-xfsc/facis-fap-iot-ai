@@ -114,7 +114,12 @@ http_req("guard-req-policy", "policy engine: facis.login", "obj", "guard-policy-
 fn("guard-policy-decision", "status: policy, accept login", 2, [["guard-req-accept"], ["guard-refuse"]], 380, 600)
 http_req("guard-req-accept", "authorization server: accept login", "obj", "guard-login-accepted", 650, 600)
 fn("guard-login-accepted", "status: done", 3, [["guard-resp-json"], ["guard-resp-redirect"], ["guard-error-page"]], 380, 660)
-fn("guard-refuse", "status: refused, lockout", 2, [["guard-resp-json"], ["guard-req-session-end"]], 900, 540)
+fn("guard-refuse", "status: refused, lockout", 3, [["guard-resp-json"], ["guard-req-session-end"], ["guard-req-reject"]], 900, 540)
+# the reject call's own reply is not needed: the polling client already has its answer
+nodes.append({"id": "guard-req-reject", "type": "http request", "z": TAB, "name": "authorization server: reject login",
+              "method": "use", "ret": "obj", "paytoqs": "ignore", "url": "", "tls": "", "persist": False, "proxy": "",
+              "insecureHTTPParser": False, "authType": "", "senderr": False, "headers": [],
+              "x": 1110, "y": 580, "wires": [[]]})
 http_resp("guard-resp-json", "JSON", 1080, 480)
 
 # consent and logout

@@ -10,7 +10,10 @@
 // login session is ended, its stored claims dropped, and the authorization
 // starts again, so the user can present a credential (another role, a valid
 // one) instead of being held until the session ends.
-// Outputs: 1 = JSON answer, 2 = end the login session (remembered login).
+// Any refusal of a fresh attempt is also rejected at the authorization server,
+// so the login request does not stay open until it expires.
+// Outputs: 1 = JSON answer, 2 = end the login session (remembered login),
+//          3 = reject the login request at the authorization server.
 const cfg = global.get('guardConfig');
 const g = msg._guard || {};
 const r = g.refusal || { reason: 'refused', countsAsFailure: true };
@@ -30,7 +33,7 @@ if (a && a.remembered) {
     msg.url = (cfg && cfg.hydraAdmin) + '/admin/oauth2/auth/sessions/login?sid=' + encodeURIComponent(a.sessionId || '');
     msg.headers = { accept: 'application/json' };
     msg.payload = '';
-    return [null, msg];
+    return [null, msg, null];
 }
 
 if (a) {
@@ -67,4 +70,15 @@ msg.statusCode = 200;
 msg.headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
 delete msg.cookies;
 msg.payload = { state: 'refused', message: locked ? 'Too many failed attempts. Logins are paused for a while.' : (a ? a.message : 'The login was refused.') };
-return [msg, null];
+
+// the login request of a fresh attempt is rejected at the authorization server
+let reject = null;
+if (cfg && cfg.ok && a && a.challenge) {
+    reject = {
+        method: 'PUT',
+        url: cfg.hydraAdmin + '/admin/oauth2/auth/requests/login/reject?login_challenge=' + encodeURIComponent(a.challenge),
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        payload: JSON.stringify({ error: 'access_denied', error_description: 'The login was refused by the login provider.' })
+    };
+}
+return [msg, null, reject];

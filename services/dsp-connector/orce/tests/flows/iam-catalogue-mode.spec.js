@@ -3,9 +3,9 @@
 //
 // iam-catalogue-mode.spec.js — pure-logic test for the catalogue verification
 // gate. Mirrors the `dsp-cat-mode-check` function node in
-// facis-dsp-catalogue.json. Catalogue verification is OPTIONAL (catalogues
-// are commonly public) — this gate decides whether the request even reaches
-// the shared iam.verify link-call.
+// facis-dsp-catalogue.json. The gate FAILS CLOSED (NEG-DSP-018): only an
+// explicit 'open' opens the catalogue; an unset or unknown value gates, as
+// the chart's default (verified) does.
 //
 
 const test = require('node:test');
@@ -13,20 +13,21 @@ const assert = require('node:assert/strict');
 
 // Mirrors dsp-cat-mode-check's func body exactly.
 function catalogueMode(envValue) {
-    const mode = (envValue || 'open').toLowerCase();
-    return mode === 'verified' ? 'verified' : 'open';
+    const mode = (envValue || 'verified').toLowerCase();
+    return mode === 'open' ? 'open' : 'verified';
 }
 
-test('unset env defaults to open', () => {
-    assert.equal(catalogueMode(undefined), 'open');
+test('unset env defaults to verified (fail closed)', () => {
+    assert.equal(catalogueMode(undefined), 'verified');
 });
 
-test('empty string env defaults to open', () => {
-    assert.equal(catalogueMode(''), 'open');
+test('empty string env defaults to verified (fail closed)', () => {
+    assert.equal(catalogueMode(''), 'verified');
 });
 
 test('explicit "open" stays open', () => {
     assert.equal(catalogueMode('open'), 'open');
+    assert.equal(catalogueMode('OPEN'), 'open');
 });
 
 test('explicit "verified" (any case) requires verification', () => {
@@ -35,6 +36,6 @@ test('explicit "verified" (any case) requires verification', () => {
     assert.equal(catalogueMode('Verified'), 'verified');
 });
 
-test('unrecognized value falls back to open (fail-open by design — catalogues are public by default)', () => {
-    assert.equal(catalogueMode('bogus'), 'open');
+test('unrecognized value falls back to verified (fail closed)', () => {
+    assert.equal(catalogueMode('bogus'), 'verified');
 });

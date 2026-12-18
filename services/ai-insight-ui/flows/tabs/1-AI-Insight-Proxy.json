@@ -55,7 +55,7 @@
     "proxy": "",
     "insecureHTTPParser": false,
     "authType": "",
-    "senderr": true,
+    "senderr": false,
     "headers": [],
     "x": 610,
     "y": 160,
@@ -96,5 +96,22 @@
     "x": 1055,
     "y": 160,
     "wires": []
+  },
+  {
+    "id": "catch-insight-request",
+    "type": "catch",
+    "z": "tab-insight-proxy",
+    "name": "service errors reach the client",
+    "scope": [
+      "http-insight-request"
+    ],
+    "uncaught": false,
+    "x": 700,
+    "y": 300,
+    "wires": [
+      [
+        "format-insight-response"
+      ]
+    ]
   }
 ]

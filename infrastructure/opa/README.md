@@ -65,7 +65,7 @@ deployment. They are not in the bundle: a deployment keeps them in its own direc
     "did:web:issuer.example.org": { "organisations": ["did:web:org-x.example.org"] }
   },
   "clients": {
-    "facis-ai-insight-ui": { "allowed_roles": ["administrator", "data_scientist", "data_analyst"] }
+    "facis-ai-insight-ui": { "allowed_roles": ["administrator", "data_scientist", "data_analyst"], "allowed_purposes": ["analytics", "ai_insight", "operations"] }
   }
 }
 ```

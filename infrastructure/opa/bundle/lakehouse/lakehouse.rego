@@ -111,6 +111,12 @@ allowed_columns(layer, table, roles, requested) := cols if {
 	cols := [c | some c in requested; c in g]
 }
 
+# NEG-AI-049: a non-empty wish list that intersects to nothing is empty
+empty_requested_intersection(layer, table, roles, requested) if {
+	count(requested) > 0
+	allowed_columns(layer, table, roles, requested) == []
+}
+
 # on allow, the decision returns the permitted columns so the caller can
 # project exactly those in its query (F7: "allow with the permitted columns")
 read := {"allow": true, "reason": sprintf("role may read %s.%s", [input.layer, input.table]), "columns": allowed_columns(input.layer, input.table, input.roles, object.get(input, "columns", []))} if {
@@ -120,6 +126,16 @@ read := {"allow": true, "reason": sprintf("role may read %s.%s", [input.layer, i
 	table_unrestricted(input.layer, input.table, input.roles)
 	did_ok
 	not column_policy_conflict(input.layer, input.table, input.roles)
+	# NEG-AI-049: a non-empty wish list that intersects to nothing is a denial,
+	# never an allow with an empty column list (the data plane would read it as
+	# no restriction, SELECT *)
+	not empty_requested_intersection(input.layer, input.table, input.roles, object.get(input, "columns", []))
+} else := {"allow": false, "reason": sprintf("no requested column of %s.%s is granted to this caller (the requested columns do not overlap the granted ones)", [input.layer, input.table])} if {
+	# NEG-AI-049: a non-empty wish list that intersects to nothing is a denial,
+	# never an allow with an empty column list (the data plane would read it as
+	# no restriction, SELECT *)
+	count(object.get(input, "columns", [])) > 0
+	allowed_columns(input.layer, input.table, input.roles, object.get(input, "columns", [])) == []
 } else := {"allow": false, "reason": sprintf("conflicting column-policy entries for %s.%s — fix the configuration", [input.layer, input.table])} if {
 	layer_known(input.layer)
 	column_policy_conflict(input.layer, input.table, input.roles)

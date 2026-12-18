@@ -37,8 +37,8 @@ function token(claims, head, key) {
     return input + '.' + crypto.sign('sha256', Buffer.from(input), key || rsa.privateKey).toString('base64url');
 }
 const cmd = (action, t, extra) => Object.assign({ _req: { type: 'command', action, requestId: 'r1', token: t }, _socketId: 'sock' }, extra);
-async function gate(msg, env, flowCtx) {
-    const r = await runNode(DISPATCHER, 'fn_dispatcher_auth', { msg, env: Object.assign({}, ENV, env), flowCtx: flowCtx || new Map() });
+async function gate(msg, env, flowCtx, globalCtx) {
+    const r = await runNode(DISPATCHER, 'fn_dispatcher_auth', { msg, env: Object.assign({}, ENV, env), flowCtx: flowCtx || new Map(), globalCtx: globalCtx || new Map() });
     assert.deepEqual(r.errors, []);
     for (let i = 0; i < 100 && !r.sent.length && !r.result; i++) await new Promise((ok) => setTimeout(ok, 10));
     const out = r.sent.length ? r.sent[0] : r.result;
@@ -181,14 +181,15 @@ test('the administration checks the certificate of Keycloak', () => {
 
 test('events go to the sockets that sent a verified token, until it expires, and to nobody else', async () => {
     const flowCtx = new Map();
+    const globalCtx = new Map();
     const push = async () => {
-        const r = await runNode(DISPATCHER, 'merge-session-send', { msg: { payload: { type: 'event', event: 'kpi.update', data: 1 } }, env: {}, flowCtx });
+        const r = await runNode(DISPATCHER, 'merge-session-send', { msg: { payload: { type: 'event', event: 'kpi.update', data: 1 } }, env: {}, flowCtx, globalCtx });
         assert.deepEqual(r.errors, []);
         assert.ok(Array.isArray(r.result[0]), 'addressed one by one, never a message without a socket');
         assert.ok(r.result[0].every((m) => m._socketId && m.payload.event === 'kpi.update'));
         return Array.from(r.result[0], (m) => m._socketId).sort();   // the node's arrays come from another context
     };
-    const from = (socket, t, action) => gate(cmd(action || 'alerts.list', t, { _socketId: socket }), {}, flowCtx);
+    const from = (socket, t, action) => gate(cmd(action || 'alerts.list', t, { _socketId: socket }), {}, flowCtx, globalCtx);
     assert.deepEqual(await push(), [], 'nobody is connected with a token');
     await from('anonymous', undefined);
     await from('anonymous', undefined, 'ping');
@@ -201,13 +202,13 @@ test('events go to the sockets that sent a verified token, until it expires, and
     await from('b', token());
     await from('viewer', token({ roles: [] }));
     assert.deepEqual(await push(), ['a', 'b', 'viewer']);
-    assert.equal(flowCtx.get('uiVerifiedSockets').a, exp * 1000);
+    assert.equal(globalCtx.get('uiVerifiedSockets').a, exp * 1000);
     await from('a', undefined);
     assert.deepEqual(await push(), ['a', 'b', 'viewer'], 'a refused message neither adds nor removes');
-    flowCtx.get('uiVerifiedSockets').a = Date.now() - 1;
+    globalCtx.get('uiVerifiedSockets').a = Date.now() - 1;
     assert.deepEqual(await push(), ['b', 'viewer'], 'the token has expired');
     await from('c', token());
-    assert.ok(!('a' in flowCtx.get('uiVerifiedSockets')), 'forgotten');
+    assert.ok(!('a' in globalCtx.get('uiVerifiedSockets')), 'forgotten');
     const spoof = await from('d', token(), 'alerts.list');
     assert.equal(spoof.pass._uiSocket, 'd');
 });
@@ -300,9 +301,14 @@ test('the socket is the one uibuilder reports, never the one the client names', 
 });
 
 test('the connections endpoint returns a count, nothing about the connections', async () => {
+    // NEG-AI-038: behind the internal bearer token; without it, 401
+    const denied = await runNode(TAB('4-Session-Context.json'), 'fn_internal_connections', { msg: { req: { headers: {} } }, env: {}, flowCtx: new Map() });
+    assert.equal(denied.result.statusCode, 401);
     for (const ids of [[], ['a', 'b']]) {
         const flowCtx = new Map([['sessions', Object.fromEntries(ids.map((id) => [id, { connectedAt: 1, messageCount: 0 }]))]]);
-        const r = await runNode(TAB('4-Session-Context.json'), 'fn_internal_connections', { msg: {}, env: {}, flowCtx });
+        const r = await runNode(TAB('4-Session-Context.json'), 'fn_internal_connections', {
+            msg: { req: { headers: { authorization: 'Bearer internal-token' } } },
+            env: { FACIS_INTERNAL_API_TOKEN: 'internal-token' }, flowCtx });
         assert.deepEqual(r.errors, []);
         assert.equal(JSON.stringify(r.result.payload), JSON.stringify({ count: ids.length }));
     }

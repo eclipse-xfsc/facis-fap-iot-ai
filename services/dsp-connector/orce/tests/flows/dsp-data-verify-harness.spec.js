@@ -100,3 +100,25 @@ test('verify: missing DSP_HMAC_SECRET → 503 signing_not_configured', async () 
     assert.equal(r.result[0].statusCode, 503);
     assert.equal(r.result[0].payload['dspace:code'], 'signing_not_configured');
 });
+
+test('verify: a pull URL whose agreement is terminated is refused (NEG-DSP-021), an active one passes', async () => {
+    const assetId = 'dataset:facis:net-grid-hourly';
+    const expiresAt = futureIso(3600);
+    const query = { token: sign(assetId, '', '', expiresAt, 'agr-1', ''), expiresAt, from: '', to: '', agreementId: 'agr-1', roles: '' };
+    const mk = (state) => new Map([['transfers', { 'tx-1': { id: 'tx-1', agreementId: 'agr-1', assetId, state } }]]);
+    for (const state of ['TERMINATED', 'ERROR']) {
+        const r = await runNode(DATA_FLOW, 'dsp-data-verify-fn', {
+            env: { DSP_HMAC_SECRET: SECRET }, globalCtx: mk(state),
+            msg: { req: { params: { assetId }, query } }
+        });
+        assert.equal(r.result[0].statusCode, 403, state);
+        assert.equal(r.result[0].payload['dspace:code'], 'agreement_terminated', state);
+    }
+    for (const state of ['REQUESTED', 'STARTED', 'COMPLETED', 'SUSPENDED']) {
+        const r = await runNode(DATA_FLOW, 'dsp-data-verify-fn', {
+            env: { DSP_HMAC_SECRET: SECRET }, globalCtx: mk(state),
+            msg: { req: { params: { assetId }, query } }
+        });
+        assert.equal(r.result[0], null, state + ': passes through');
+    }
+});

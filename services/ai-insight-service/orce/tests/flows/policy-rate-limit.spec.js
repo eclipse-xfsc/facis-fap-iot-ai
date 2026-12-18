@@ -113,10 +113,11 @@ test("rate limit is keyed by verified subject, not by spoofable headers", async 
     assert.equal(limited.statusCode, 429);
     assert.match(limited.refused.headers["Retry-After"], /^[1-9][0-9]*$/);
     assert.match(limited.detail, /rate limit exceeded/);
-    // the bucket key is sub|agreement: a different verified subject has its
-    // own window — one caller cannot exhaust another caller's bucket
+    // the bucket key is the verified subject alone (NEG-AI-023: the caller's
+    // x-agreement-id header cannot open a new window): a different verified
+    // subject has its own window — one caller cannot exhaust another's bucket
     const buckets = shared.get("aiInsightRateLimitBuckets");
-    assert.ok(Object.keys(buckets).every((k) => k.startsWith("svc-account-facis-orce|")));
+    assert.deepEqual(Object.keys(buckets), ["svc-account-facis-orce"]);
 
     const otherCaller = await gate({ env, shared, identity: { sub: "another-subject", roles: ["data_analyst"] } });
     assert.equal(otherCaller.decision, "ok");
@@ -127,7 +128,7 @@ test("rate limit window resets after 60s", async () => {
     const env = { AI_INSIGHT_RATE_LIMIT__REQUESTS_PER_MINUTE: "1" };
     // pre-seed an expired window for this caller
     shared.set("aiInsightRateLimitBuckets", {
-        "svc-account-facis-orce|agreement-1": { windowStart: Date.now() - 61000, count: 5 },
+        "svc-account-facis-orce": { windowStart: Date.now() - 61000, count: 5 },
     });
     assert.equal((await gate({ env, shared })).decision, "ok");
     assert.equal((await gate({ env, shared })).decision, "rate_limited");
