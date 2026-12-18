@@ -36,12 +36,19 @@ for url in "${urls[@]}"; do
     port="${url#https://}"; port="${port%%/*}"
     case "$port" in *:*) port="${port##*:}" ;; *) port=443 ;; esac
     https_count=$((https_count + 1))
-    t13="$(echo | openssl s_client -connect "$host:$port" -tls1_3 2>/dev/null | grep -c 'TLSv1.3')"
-    t12="$(echo | openssl s_client -connect "$host:$port" -tls1_2 2>/dev/null | grep -c 'TLSv1.2')"
-    if [ "$t13" -ge 1 ] && [ "$t12" -eq 0 ]; then
+    # a negotiated session prints "New, TLSv1.x"; a refused handshake prints
+    # "New, (NONE)"; an unreachable host prints no "New," line at all
+    out13="$(echo | openssl s_client -connect "$host:$port" -servername "$host" -tls1_3 2>&1)"
+    out12="$(echo | openssl s_client -connect "$host:$port" -servername "$host" -tls1_2 2>&1)"
+    t13="$(printf '%s' "$out13" | grep -cE '^New, TLSv1\.3')"
+    t12="$(printf '%s' "$out12" | grep -cE '^New, TLSv1\.2')"
+    if printf '%s' "$out13" | grep -qE 'Connection refused|timed out|No route|network is unreachable'; then
+        echo "FAIL  $host:$port unreachable"
+        fail=1
+    elif [ "$t13" -ge 1 ] && [ "$t12" -eq 0 ]; then
         echo "ok    $host:$port TLS 1.3 enforced (1.2 refused)"
     else
-        echo "FAIL  $host:$port TLS 1.3 not enforced (1.3 accepted: $t13, 1.2 accepted: $t12)"
+        echo "FAIL  $host:$port TLS 1.3 not enforced (1.3 negotiated: $t13, 1.2 negotiated: $t12)"
         fail=1
     fi
 done
