@@ -83,13 +83,16 @@ Expect `21 passed, 1 skipped`. It runs real OAuth2 logins through Hydra and the 
 - the lockout after five refusals, and an administrator lifting it;
 - that the admin APIs aren't routed.
 
-The skipped case is the remembered login (single sign-on), off by default. To play it, install
-with it on, then run the check again; expect `27 passed`:
+The remembered login (single sign-on) case is on in the local values (`rememberForSeconds: 900`
+in `values-local.yaml`), so the suite plays it; expect `27 passed`:
 
 ```bash
-EXTRA_VALUES=services/guard/local/values-remember.yaml services/guard/local/up.sh
+services/guard/local/up.sh
 services/guard/local/e2e.sh
 ```
+
+To run without it, override with `--set loginProvider.rememberForSeconds=0` (or an
+`EXTRA_VALUES` file); the case is then reported as skipped.
 
 It checks that a second application logs in without a presentation, with the claims of the first
 login; that a role the second application refuses, or a credential revoked since the first login,
