@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Smart City Data Models
 
 from src.models.smart_city.event import CityEventReading, EventType, Severity

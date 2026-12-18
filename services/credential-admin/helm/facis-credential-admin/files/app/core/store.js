@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The app's records: one JSON file on a persistent volume, written atomically
 // (temporary file, then rename). Enough for one replica and a few thousand
 // people; a database would replace it for more.

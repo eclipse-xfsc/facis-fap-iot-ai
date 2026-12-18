@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Stub Service + Endpoints in the orce ns of the IONOS cluster that points
 # at the Stackable cluster's Superset LoadBalancer. Required because
 # nginx-ingress backends must resolve to a real IP via the Service →

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # NF-10: Helm deploy / idempotent redeploy / uninstall evidence for every
 # ORCE flow chart, plus zero-touch flow-deploy Job logs (machine-readable
 # status lines). Emits evidence/nf10-<stamp>/ with logs + verdicts.jsonl.

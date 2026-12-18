@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FACIS FAP IoT & AI - AI Insight UI Documentation
 
 This directory contains the technical documentation for the AI Insight UI in the

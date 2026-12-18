@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Replays the decision fixtures against the policy bundle with `opa eval`,
 # without a server. Each fixture names a query (data path), an input and the
 # expected verdict ("allow" or "deny"). Exits non-zero if any fixture gets

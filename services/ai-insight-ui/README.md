@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FACIS AI Insight Dashboard
 
 Vue.js + UIBUILDER frontend for AI-powered interaction with FACIS IoT & Smart City data.

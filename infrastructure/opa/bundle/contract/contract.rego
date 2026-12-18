@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # contract.rego: package facis.contract, enforcement of DSP-negotiated ODRL
 # contracts (CR Flow D / TC-GOV-001). The contracts themselves live in
 # data.facis.vocabulary.contracts, keyed by contract type (the odrl:Agreement

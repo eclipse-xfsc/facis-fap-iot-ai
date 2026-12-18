@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Deletes the local W-Stack's kind cluster (up.sh). The local CA and the
 # patched chart copies in WSTACK_STATE_DIR are kept unless --purge is given.
 #

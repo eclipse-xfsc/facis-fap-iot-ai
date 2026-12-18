@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FACIS AI Insight Service
 
 Governed AI insight generation from energy and IoT datasets. This service is

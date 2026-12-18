@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 package facis.contract
 
 # vocabulary contracts (data.facis.vocabulary.contracts):

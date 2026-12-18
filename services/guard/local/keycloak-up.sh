@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Keycloak as token issuer, locally (docs/keycloak-broker.md): runs a Keycloak in
 # the guard's namespace, at http://localhost:8181 (port-forward), and sets up its
 # realm "facis-wallet" (wallet logins only) with the guard as identity provider (../keycloak/setup-broker.sh)

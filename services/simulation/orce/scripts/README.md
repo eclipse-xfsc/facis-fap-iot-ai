@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # `services/simulation/orce/scripts/` — Flow Renderers and Operational Scripts
 
 Deterministic generators for the ORCE flow JSON, plus the watcher script

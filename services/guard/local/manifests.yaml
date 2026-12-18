@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Local test setup only (applied by up.sh): the stub verifier, and an edge
 # proxy that puts the authorization server and the login pages on one origin,
 # as the ingress does in a deployment. The ConfigMap guard-stub-verifier-code

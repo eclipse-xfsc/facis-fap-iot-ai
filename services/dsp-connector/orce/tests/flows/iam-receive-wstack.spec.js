@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // iam-receive-wstack.spec.js — POST /iam/credentials/offers: the connector

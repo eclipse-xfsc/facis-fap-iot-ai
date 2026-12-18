@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Verified-Token Authorization (NF-6)
 
 Closure of QA follow-up **NF-6** ("the policy layer reads agreement ID, asset

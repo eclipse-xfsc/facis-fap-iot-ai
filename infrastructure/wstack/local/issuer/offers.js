@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Offers of the local W-Stack's test issuer (issuer.js), and the checks on its API
 // token: no network, no cluster, so that they can be tested alone
 // (offers.test.js). Local tests only.

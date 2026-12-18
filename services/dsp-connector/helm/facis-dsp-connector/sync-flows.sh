@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Copy ORCE flow + dataset config files into the chart's files/ directory so
 # Helm can bundle them into the orce-flows + orce-datasets ConfigMaps at
 # render time.

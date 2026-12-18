@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Level 2 of the guard's local test, W-Stack side: exposes the
 # credential verifier's internal API (create a presentation request, read the
 # stored presentation) to the FAP cluster's node only.

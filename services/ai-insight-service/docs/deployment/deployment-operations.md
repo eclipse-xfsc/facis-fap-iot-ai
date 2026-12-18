@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Deployment & Operations Guide
 
 **Service:** FACIS FAP IoT & AI — AI Insight Service

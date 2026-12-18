@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # The local W-Stack's test issuer (issuer.js). Applied by deploy.sh, which also
 # creates the ConfigMaps. Local tests only.
 apiVersion: apps/v1

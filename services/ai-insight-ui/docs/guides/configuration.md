@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Configuration Reference
 
 **Project:** FACIS FAP IoT & AI — AI Insight UI

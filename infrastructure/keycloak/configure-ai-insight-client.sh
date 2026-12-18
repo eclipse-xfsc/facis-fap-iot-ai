@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Idempotently add the production redirect URI + web origin for the Vue
 # UI served from ORCE/uibuilder at https://fap-iotai.facis.cloud/aiInsight/.
 #

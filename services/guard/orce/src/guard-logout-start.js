@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // GET /guard/logout?logout_challenge=... — ends the guard session: the
 // logout request is accepted without a page. Tokens already issued expire on
 // their own (5 minutes).

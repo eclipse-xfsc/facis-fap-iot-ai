@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # The test issuer's page on http://localhost:8086 (Ctrl-C to stop): choose a
 # credential, receive it in a wallet, see it issued.
 # Usage: infrastructure/wstack/local/issuer/ui.sh

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* The canonical FAP §14 token block now lives in tokens.css. The legacy
  * --facis-* aliases are defined there as forwarders to the canonical
  * --color-* / --radius-* / --space-* primitives. This file keeps only the

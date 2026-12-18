@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Organisation credential administration for the FAP IoT & AI.
 //
 // People sign in with their account in the FACIS Keycloak realm. An

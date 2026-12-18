@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Playwright spec covering the 16 views restored in Phase 5 PR-5.
 //
 // For each restored route we assert:

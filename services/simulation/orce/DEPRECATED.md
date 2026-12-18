@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Deprecated artefacts — scheduled for removal
 
 The files below were superseded by the ORCE-native runtime introduced on

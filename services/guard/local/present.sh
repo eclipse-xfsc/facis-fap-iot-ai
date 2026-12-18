@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Presents a test role credential, through the stub verifier, for the login
 # that is waiting in a browser (the guard's login page shows the QR code and
 # polls): stands in for a wallet in the local test setup.

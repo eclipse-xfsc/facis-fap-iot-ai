@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // rng.spec.js — property-based tests for the FACIS RNG subflow.

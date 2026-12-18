@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // What a signed-in person may do, and what a grant may hold. Pure functions:
 // no I/O, so the rules are tested on their own (tests/policy.spec.js).
 'use strict';

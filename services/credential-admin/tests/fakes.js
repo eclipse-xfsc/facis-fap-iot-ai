@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 // Fakes of the services the app calls, recording what they were asked.
 const ORG = 'did:web:acme.example';

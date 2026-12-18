@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Runs the organisation credential administration app on this machine, against
 # the local Keycloak (realm facis) and the local W-Stack on kind: the test
 # issuer and the status list service are reached by port-forward. Ctrl-C stops

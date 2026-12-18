@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # API Schemas
 
 from src.api.rest.schemas.common import (

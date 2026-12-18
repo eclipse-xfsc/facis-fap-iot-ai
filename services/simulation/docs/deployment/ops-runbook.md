@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Operations Runbook
 
 **Service:** FACIS FAP IoT & AI — Simulation Service

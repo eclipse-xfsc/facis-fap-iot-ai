@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Generates the FACIS local test PKI on THIS machine, into certs/generated/
 # (git-ignored: keys, certificates and keystores are never committed), and loads
 # the NiFi keystore/truststore into the nifi-tls Secret of the local cluster.

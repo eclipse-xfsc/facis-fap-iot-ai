@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // negotiation-odrl-agreement.spec.js: CR Flow D / TC-GOV-001, finalizing a

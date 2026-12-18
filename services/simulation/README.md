@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FACIS FAP IoT & AI Simulation Service
 
 A deterministic simulation service for the FACIS IoT & AI demonstrator. Generates 9 correlated time-series feeds (5 Smart Energy + 4 Smart City) with reproducible output for testing, BDD scenarios, and demonstration.

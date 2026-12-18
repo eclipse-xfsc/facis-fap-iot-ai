@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # AI Insight UI — ORCE-native Operations Runbook
 
 **Service:** FACIS AI Insight UI (Vue 3 SPA)

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Request object fetched: records the login attempt (single use, expires
 // after GUARD_ATTEMPT_TTL_SECONDS) and serves the login page. The page shows
 // the request as a QR code (mobile wallet), as a link (wallet on the same

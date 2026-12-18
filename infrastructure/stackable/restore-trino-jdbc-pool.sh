@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Repoint the NiFi "Trino JDBC Pool" controller service from the Maven URL
 # (or stale /tmp/ path) to the file:// path provided by the
 # nifi-jdbc-podoverride.yaml mount.

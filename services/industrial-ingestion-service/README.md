@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # FACIS Industrial Ingestion Service
 
 Reference implementation of the **Industrial Ingestion Pattern**: how real

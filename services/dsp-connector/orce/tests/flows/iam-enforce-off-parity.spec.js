@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // iam-enforce-off-parity.spec.js — proves DSP_IAM_ENFORCE=off preserves the

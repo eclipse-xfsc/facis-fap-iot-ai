@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Energy Meter Simulator
 
 from src.simulators.energy_meter.ieee754 import (

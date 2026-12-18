@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The services this app calls:
 // - Keycloak's admin API, as this app's service account, to list the members of
 //   the administrator's organisation (the group whose attribute org_did is the

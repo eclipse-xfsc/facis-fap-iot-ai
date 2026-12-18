@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 "use strict";
 
 // NF-6 negative evidence (QA tests 14/15/29): authorization decisions must

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Tests of offers.js: node --test infrastructure/wstack/local/issuer/offers.test.js
 'use strict';
 const test = require('node:test');

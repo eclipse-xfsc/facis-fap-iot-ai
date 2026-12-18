@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # common.rego — shared helpers for the FACIS policy bundle.
 # Design rules:
 #   (i)  no business knowledge in the rego — roles/purposes/layers live in

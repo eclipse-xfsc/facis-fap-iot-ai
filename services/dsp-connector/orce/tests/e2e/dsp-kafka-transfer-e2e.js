@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
 // dsp-kafka-transfer-e2e.js — live verification of NF-3 (FR-DP-002):
 //   negotiate -> POST /dsp/transfers (kafka-streaming) -> GET transfer must be
 //   STARTED with a real topic + bootstrap and NO credential material ->

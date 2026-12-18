@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Build the OID4VCI credential_configurations_supported entries for the three credentials.
 
 Reads the *.schema.json files and writes generated/issuer-credential-configurations.json in

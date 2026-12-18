@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Playwright visual regression spec for the FAP-aligned visual system.
 // Captures snapshot baselines for the 5 most-viewed routes; future PRs that
 // drift away from FAP §13–§16 styling fail the visual-snapshot diff.

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # facis-credential-admin
 
 Helm chart for the organisation credential administration app

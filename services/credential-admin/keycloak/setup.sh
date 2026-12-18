@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Sets up a Keycloak realm (the FACIS realm) for the organisation credential
 # administration app. Idempotent: run it again after changing a setting.
 #

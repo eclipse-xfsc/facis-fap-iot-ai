@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // iam-verify-wstack.spec.js — inbound presentations (iam.verify). The

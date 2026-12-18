@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
 // Smoke test: WebSocket round-trip via UIBUILDER, send a FAP §9 ping command,
 // assert the matching result arrives within 5s. Used as the post-deploy CI
 // gate for the AI Insight UI.

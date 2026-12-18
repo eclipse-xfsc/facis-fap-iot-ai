@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /* eslint-disable */
 //
 // state-persistence.spec.js — verify that the JSON serialisation /
