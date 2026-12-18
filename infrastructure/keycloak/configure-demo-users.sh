@@ -111,6 +111,10 @@ if [ -z "$UI_UUID" ]; then
 fi
 
 add_mapper "$UI_UUID" "audience" '{"name":"audience","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.client.audience":"'$UI_CLIENT'","id.token.claim":"false","access.token.claim":"true"}}'
+# the APISIX /lakehouse/data route checks aud against its own client_id
+# (claim_validator match_with_client_id), so demo tokens must also carry
+# aud facis-lakehouse-api or the gateway answers 401
+add_mapper "$UI_UUID" "audience-lakehouse" '{"name":"audience-lakehouse","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.client.audience":"facis-lakehouse-api","id.token.claim":"false","access.token.claim":"true"}}'
 add_mapper "$UI_UUID" "purpose-claim" '{"name":"purpose-claim","protocol":"openid-connect","protocolMapper":"oidc-usermodel-attribute-mapper","config":{"user.attribute":"purpose","claim.name":"purpose","jsonType.label":"String","multivalued":"true","id.token.claim":"false","access.token.claim":"true"}}'
 add_mapper "$UI_UUID" "org-did-claim" '{"name":"org-did-claim","protocol":"openid-connect","protocolMapper":"oidc-usermodel-attribute-mapper","config":{"user.attribute":"org_did","claim.name":"org_did","jsonType.label":"String","id.token.claim":"false","access.token.claim":"true"}}'
 

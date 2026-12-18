@@ -455,6 +455,17 @@ chart network-policies infrastructure/networkpolicy/chart
 lint   network-policies -f "${root}/infrastructure/networkpolicy/values-local.yaml"
 render network-policies -f "${root}/infrastructure/networkpolicy/values-local.yaml"
 
+# --- audit log stack (no store mode: an existingSecret) ----------------------------
+chart logging infrastructure/logging/chart
+logging=(--set publicUrl=https://logs.example.org --set grafana.existingSecret=facis-logs)
+lint   logging "${logging[@]}"
+render logging "${logging[@]}" && read_by_workload logging facis-logs
+render logging-oidc "${logging[@]}" --set grafana.oidc.enabled=true --set grafana.oidc.issuer=https://identity.example.org/realms/facis
+refused logging-http "publicUrl must be https" --set publicUrl=http://logs.example.org --set grafana.existingSecret=facis-logs
+refused logging-no-secret "grafana.existingSecret is required" --set publicUrl=https://logs.example.org
+refused logging-no-issuer "grafana.oidc.issuer is required" "${logging[@]}" --set grafana.oidc.enabled=true
+refused logging-no-namespace "collect.namespaces is empty" "${logging[@]}" --set-json 'collect.namespaces=[]'
+
 # --- every chart of the repository has a section above ---------------------------
 for found in "${root}"/services/*/helm/*/Chart.yaml "${root}"/infrastructure/*/chart/Chart.yaml; do
   [ -f "${found}" ] || continue

@@ -137,3 +137,13 @@ test('a flood of unfinished sign-ins drops the oldest one, and never stops a sig
     const signedIn = sessions.create(res(), { p: { sub: 'did:example:ada' } });   // finishing a sign-in still works
     assert.ok(sessions.map.has(signedIn.id));
 });
+
+test('audit: the events of one request share a correlation id, and a credential keeps the one of its offer', async () => {
+    const { correlate, correlationId } = require('../app/core/store');
+    const store = new Store(null);
+    const [a, b] = await correlate(async () => { const x = store.record({ action: 'a' }); await null; return [x, store.record({ action: 'b' })]; });
+    assert.match(a.correlationId, /^[0-9a-f-]{36}$/);
+    assert.strictEqual(a.correlationId, b.correlationId);
+    assert.notStrictEqual(await correlate(async () => correlationId()), a.correlationId);
+    assert.strictEqual(store.record({ action: 'c', correlationId: 'of-the-offer' }).correlationId, 'of-the-offer');
+});

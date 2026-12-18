@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Mock W-Stack CVS (cvs-1.3 internal API shape) for smoke-testing perf/k6/vp-verify.js.
 // NOT a verifier: it serves the same paths vp-verify.js calls and checks the
 // presentation's key-binding JWT (nonce issued for that state, RFC 9901

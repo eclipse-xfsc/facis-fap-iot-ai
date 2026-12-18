@@ -41,7 +41,7 @@ if (msg.statusCode === 409 && msg.payload && typeof msg.payload === 'object' && 
 }
 if (cfg.verifier.pendingCodes.includes(msg.statusCode)) return answer(200, { state: 'pending' });
 if (msg.statusCode !== 200 || !msg.payload || typeof msg.payload !== 'object') {
-    node.log(JSON.stringify({ event: 'guard.verifier.error', step: 'record', http: msg.statusCode }));
+    node.log(JSON.stringify({ event: 'guard.verifier.error', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, step: 'record', http: msg.statusCode }));
     return answer(200, { state: 'pending' });
 }
 const rec = msg.payload;

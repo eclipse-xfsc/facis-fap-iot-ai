@@ -1,0 +1,30 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- /* Loki has no login: only the collector writes to it and only Grafana reads it. */ -}}
+{{- define "logs.netpol" }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: facis-logs-{{ .component }}
+  labels: {{- include "logs.labels" .root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "logs.selector" .root | nindent 6 }}
+      app.kubernetes.io/component: {{ .component }}
+  policyTypes: [Ingress]
+  ingress:
+    {{- if .from }}
+    - from: {{- toYaml .from | nindent 8 }}
+      ports: [{ port: {{ .port }} }]
+    {{- else }} []
+    {{- end }}
+{{- end }}
+{{- $peer := list }}
+{{- range list "collector" "grafana" }}
+{{- $peer = append $peer (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "facis-logs" "app.kubernetes.io/instance" $.Release.Name "app.kubernetes.io/component" .))) }}
+{{- end }}
+{{- include "logs.netpol" (dict "root" . "component" "loki" "from" $peer "port" 3100) }}
+---
+{{- include "logs.netpol" (dict "root" . "component" "collector" "from" .Values.intake.from "port" 3500) }}
+---
+{{- include "logs.netpol" (dict "root" . "component" "grafana" "from" (list (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .Values.ingress.controllerNamespace)))) "port" 3000) }}

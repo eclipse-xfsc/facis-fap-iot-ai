@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+// Reads the pods' output through the Kubernetes API (no host access), keeps the
+// audit events only, and sends them to Loki.
+logging { level = "warn" }
+
+discovery.kubernetes "pods" {
+  role = "pod"
+  namespaces { names = {{ toJson .Values.collect.namespaces }} }
+}
+
+discovery.relabel "pods" {
+  targets = discovery.kubernetes.pods.targets
+  rule {
+    source_labels = ["__meta_kubernetes_pod_phase"]
+    regex         = "Pending|Succeeded|Failed|Unknown"
+    action        = "drop"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_init"]
+    regex         = "true"
+    action        = "drop"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+  // the workload: the pod's name without the suffixes Kubernetes adds
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    regex         = "(.+?)(-[0-9a-f]{6,10})?(-[a-z0-9]{5}|-[0-9]+)?"
+    target_label  = "app"
+  }
+}
+
+loki.source.kubernetes "pods" {
+  targets    = discovery.relabel.pods.output
+  forward_to = [loki.process.audit.receiver]
+}
+
+// the intake: one JSON event per line on /loki/api/v1/raw
+loki.source.api "intake" {
+  http {
+    listen_address = "0.0.0.0"
+    listen_port    = 3500
+  }
+  labels     = { namespace = "intake", app = "intake" }
+  forward_to = [loki.process.audit.receiver]
+}
+
+loki.process "audit" {
+  // everything that is not an audit event stays out
+  stage.match {
+    selector = "{namespace=~\".+\"} !~ \"\\\"event\\\": ?\\\"|\\\"msg\\\":\\\"Decision Log\\\"\""
+    action   = "drop"
+  }
+  // ORCE writes a prefix before the JSON
+  stage.regex { expression = "(?P<json>\\{.*\\})" }
+  stage.json {
+    source      = "json"
+    expressions = {
+      event         = "event",
+      correlationId = "correlationId",
+      msg           = "msg",
+      policyCid     = "input.correlation_id",
+      gatewayCid    = "input.request.headers.\"x-correlation-id\"",
+    }
+  }
+  stage.template {
+    source   = "event"
+    template = "{{ `{{ if eq (printf \"%v\" .msg) \"Decision Log\" }}opa.decision{{ else }}{{ .Value }}{{ end }}` }}"
+  }
+  stage.template {
+    source   = "correlationId"
+    template = "{{ `{{ if .Value }}{{ .Value }}{{ else if .policyCid }}{{ .policyCid }}{{ else if .gatewayCid }}{{ .gatewayCid }}{{ end }}` }}"
+  }
+  // an event name, not free text: it becomes a label
+  stage.drop {
+    source     = "event"
+    expression = "(?s)^([^a-z].*|.*[^A-Za-z0-9_.-].*|.{64,}|)$"
+  }
+  stage.labels { values = { event = "" } }
+  stage.structured_metadata { values = { correlationId = "" } }
+  stage.static_labels { values = { job = "facis-audit" } }
+  stage.output { source = "json" }
+  // a token must never be in an event; if one is, it is not stored
+  stage.replace {
+    expression = "(eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_.~-]+)"
+    replace    = "[token removed]"
+  }
+  forward_to = [loki.write.store.receiver]
+}
+
+loki.write "store" {
+  endpoint { url = "http://facis-logs-loki:3100/loki/api/v1/push" }
+}

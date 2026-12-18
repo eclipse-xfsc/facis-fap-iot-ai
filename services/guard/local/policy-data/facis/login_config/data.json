@@ -1,9 +1,10 @@
 {
-  "comment": "Deployment data of the local test setup: the stub issuer vouches for one test organisation. facis-local-test is a second client, only here, which accepts any role, so the end-to-end check can also mint tokens that an application must refuse. facis-keycloak-broker is Keycloak brokering the wallet login (docs/keycloak-broker.md): the roles allowed through Keycloak, here those of the AI Insight UI, the only application behind it locally.",
+  "comment": "Deployment data of the local test setup: the stub issuer vouches for the test organisations, including Energy Coop (did:web:facis.energy-coop.example), the consumer of the DSP contract demo (docs/demo-scenario-contract.md). facis-local-test is a second client, only here, which accepts any role, so the end-to-end check can also mint tokens that an application must refuse. facis-keycloak-broker is Keycloak brokering the wallet login (docs/keycloak-broker.md): the roles allowed through Keycloak, here those of the AI Insight UI, the only application behind it locally.",
   "trusted_issuers": {
     "did:web:guard-stub-verifier%3A8080": {
       "organisations": [
-        "did:web:org-a.local.test"
+        "did:web:org-a.local.test",
+        "did:web:facis.energy-coop.example"
       ]
     }
   },

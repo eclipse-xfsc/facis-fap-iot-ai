@@ -15,6 +15,9 @@ DSP_PARTICIPANT_VCT: {{ .Values.dsp.iam.participantVct | quote }}
 DSP_IAM_VP_TTL_SECONDS: {{ .Values.dsp.iam.vpTtlSeconds | quote }}
 DSP_STATUS_LIST_BIT_ORDER: {{ .Values.dsp.iam.statusListBitOrder | quote }}
 DSP_IAM_DISCLOSE: {{ .Values.dsp.iam.disclose | quote }}
+IAM_ISSUER_URL: {{ .Values.dsp.iam.issuerUrl | quote }}
+IAM_STATUS_URL: {{ .Values.dsp.iam.statusUrl | quote }}
+DSP_ROLE_ISSUER: {{ .Values.dsp.iam.roleIssuer | quote }}
 OCM_POLICY_URL: {{ .Values.dsp.iam.policyUrl | quote }}
 OCM_CRYPTO_URL: {{ .Values.dsp.iam.wallet.cryptoUrl | quote }}
 OCM_STORAGE_URL: {{ .Values.dsp.iam.wallet.storageUrl | quote }}
@@ -26,9 +29,6 @@ OCM_COUNTRY: {{ .Values.dsp.iam.wallet.country | quote }}
 OCM_KEY_NAMESPACE: {{ .Values.dsp.iam.wallet.keyNamespace | quote }}
 OCM_KEY_GROUP: {{ .Values.dsp.iam.wallet.keyGroup | quote }}
 OCM_KEY: {{ .Values.dsp.iam.wallet.key | quote }}
-IAM_ISSUER_URL: {{ .Values.dsp.iam.issuerUrl | quote }}
-IAM_STATUS_URL: {{ .Values.dsp.iam.statusUrl | quote }}
-DSP_ROLE_ISSUER: {{ .Values.dsp.iam.roleIssuer | quote }}
 DSP_IAM_DID_CACHE_TTL_SECONDS: {{ .Values.dsp.iam.didCacheTtlSeconds | quote }}
 DSP_IAM_CATALOGUE: {{ .Values.dsp.iam.catalogueMode | quote }}
 DSP_TRINO_URL: {{ .Values.dsp.trino.url | quote }}
