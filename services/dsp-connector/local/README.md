@@ -110,10 +110,10 @@ replaces the former standalone test interfaces:
   revoke the contract and verify the access is gone.
 - **CR01 full test run**: runs the contract spec suite on demand
   (`node --test` on `services/dsp-connector/orce/tests/flows`) and shows one row
-  per test of the final contractual test file (`CR_TESTS_FILE`; by default the client's final acceptance test file
-  `../CR/Specifications/Final_CR01_Acceptance_Tests_FR_NFR.xlsx` when present,
-  else `docs/traceability-matrix.md`), with the per-spec-file technical results
-  in a collapsed section below.
+  per test of the final contractual test file (the 18 CR01 acceptance criteria of
+  `../CR/Specifications/Final_CR01_Acceptance_Tests_FR_NFR.xlsx`, hardcoded in
+  `test-hub.js` as `CR_TESTS`, one row each, with the status computed from the
+  run), with the per-spec-file technical results in a collapsed section below.
 - **Guard login e2e (CI)**: shows the last guard login e2e report published by CI and can
   trigger a new run through the CI API (`E2E_TRIGGER_URL`). The e2e suite itself
   is not run from the hub: it needs a disposable kind cluster, kubectl and admin
