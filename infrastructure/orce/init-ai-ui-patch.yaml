@@ -31,7 +31,7 @@
 #     differ (or the marker is missing), re-extracts the tarball into
 #     /mnt/orce-data/uibuilder/aiInsight/src/, otherwise skips.
 #   - First boot: creates the directory and extracts.
-#   - chowns the result to 1000:1000 (the Node-RED runtime user).
+#   - chowns the uibuilder tree to 1000:1000 (the Node-RED runtime user).
 #
 # Apply:
 #   kubectl patch deployment orce -n orce \
@@ -95,7 +95,10 @@ spec:
               fi
 
               echo "$NEW_SHA" > "$MARK"
-              chown -R 1000:1000 "$DST" 2>/dev/null || true
+              # the whole tree, not only src/: on an empty volume mkdir -p above creates
+              # uibuilder/ and uibuilder/aiInsight/ as root, and uibuilder (uid 1000) then
+              # refuses the instance ("Local custom folder ERROR")
+              chown -R 1000:1000 /mnt/orce-data/uibuilder 2>/dev/null || true
               echo "[init-ai-ui] done — bundle extracted to $DST"
           volumeMounts:
             - mountPath: /mnt/orce-data
