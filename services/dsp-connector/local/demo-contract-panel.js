@@ -424,7 +424,7 @@ async function pollEvents() {
 pollEvents();
 </script></body></html>`;
 
-const server = http.createServer(async (req, res) => {
+async function panelHandler(req, res) {
     const url = new URL(req.url, "http://x");
     const path = url.pathname;
     const correlationId = req.headers["x-correlation-id"] || crypto.randomUUID();
@@ -589,9 +589,18 @@ const server = http.createServer(async (req, res) => {
         log("demo.error", { error: e.message, path, correlationId });
         return send(res, 500, { error: e.message });
     }
-});
+}
 
-server.listen(PORT, () => {
-    process.stdout.write(JSON.stringify({ event: "demo.panel.start", at: new Date().toISOString(), port: PORT, opaUrl: OPA_URL }) + "\n");
-    console.log(`DSP contract demo panel: http://localhost:${PORT}/  (OPA ${OPA_URL})`);
-});
+function createPanelServer() {
+    return http.createServer(panelHandler);
+}
+
+module.exports = { createPanelServer, panelHandler, PANEL, PORT, OPA_URL };
+
+if (require.main === module) {
+    const server = createPanelServer();
+    server.listen(PORT, () => {
+        process.stdout.write(JSON.stringify({ event: "demo.panel.start", at: new Date().toISOString(), port: PORT, opaUrl: OPA_URL }) + "\n");
+        console.log(`DSP contract demo panel: http://localhost:${PORT}/  (OPA ${OPA_URL})`);
+    });
+}

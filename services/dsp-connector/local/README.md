@@ -97,21 +97,32 @@ curl -X POST https://<connector>/iam/credentials/offers \
 `201` means stored. `403` means refused (the issuer isn't trusted, or it isn't a participant
 credential), and the offer is deleted. The answer never contains the credential.
 
-## Demo panel: DSP contract lifecycle (create / enforce / revoke)
+## Test hub: one local web interface with three tabs
 
-`demo-contract-panel.js` is a single-file local demo UI (no build, no
-dependencies) that drives the full contract lifecycle against a local OPA:
-create a contract between two organisations with explicit terms (date window,
-visible columns, admitted role, counterparty DID), verify that a user of the
-other organisation gets exactly the rows and columns the contract names, then
-revoke the contract and verify the access is gone. See
-[docs/demo-scenario-contract.md](../../../docs/demo-scenario-contract.md) for
+`test-hub.js` is a single-file local web UI (no build, no dependencies) that
+replaces the former standalone test interfaces:
+
+- **Contrat**: the DSP contract demo panel (`demo-contract-panel.js`, embedded
+  at `/panel`), which drives the full contract lifecycle against a local OPA:
+  create a contract between two organisations with explicit terms (date window,
+  visible columns, admitted role, counterparty DID), verify that a user of the
+  other organisation gets exactly the rows and columns the contract names, then
+  revoke the contract and verify the access is gone.
+- **Tests du contrat**: runs the contract spec suite on demand
+  (`node --test` on `services/dsp-connector/orce/tests/flows`) and shows the
+  per-test pass/fail status.
+- **Login (e2e)**: shows the last guard login e2e report published by CI and can
+  trigger a new run through the CI API (`E2E_TRIGGER_URL`). The e2e suite itself
+  is not run from the hub: it needs a disposable kind cluster, kubectl and admin
+  secrets, so it stays a CI job on a throwaway cluster.
+
+See [docs/demo-scenario-contract.md](../../../docs/demo-scenario-contract.md) for
 the step-by-step scenario.
 
 ```bash
 # from the repository root
 opa run --server --addr 127.0.0.1:8181 infrastructure/opa/bundle &
-node services/dsp-connector/local/demo-contract-panel.js   # http://localhost:8091/
+node services/dsp-connector/local/test-hub.js   # http://localhost:8091/
 ```
 
 All decisions go through the real policy bundle (`facis.contract.enforce`,
@@ -119,22 +130,15 @@ including the contract `columns` term); only the Trino rows and the connector
 HTTP endpoints are mocked. The Keycloak user of the counterparty organisation
 is created directly in Keycloak, not by the panel.
 
-## Demo panel: DSP contract lifecycle (create / revoke)
+## Test hub, one command
 
-`demo-contract-panel.js` is a single-file local demo UI (no build, no
-dependencies) that drives the full contract lifecycle against a local OPA:
-create a contract between City (Org1, data owner) and Energy Coop (Org2,
-consumer) with explicit terms (date window, visible columns, role, assignee
-DID), list the active contracts, test that a user of Energy Coop gets exactly
-the rows and columns the contract names (and that other users/orgs are
-denied), then revoke a contract and verify the access is gone. See
-[docs/demo-scenario-contract.md](../../../docs/demo-scenario-contract.md) for
-the step-by-step scenario.
+The same contract lifecycle (City = Org1 data owner, Energy Coop = Org2
+consumer) is the **Contrat** tab of the test hub, started with one command:
 
 ```bash
 # from the repository root, one command:
 services/dsp-connector/local/run-demo.sh        # http://localhost:8091/
-# headless check of the whole scenario (no browser):
+# headless check of the Contrat tab (no browser):
 services/dsp-connector/local/demo-contract-panel.test.sh
 ```
 
