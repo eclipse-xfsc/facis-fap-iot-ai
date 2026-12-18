@@ -186,17 +186,27 @@ data:
                     if type(result.columns) == "table" then
                         cols_hdr = string.gsub(cjson.encode(result.columns), "[\r\n]+", "")
                     end
+                    -- empty header values are DROPPED when proxying, so send
+                    -- explicit no-restriction sentinels instead: predicate "1=1"
+                    -- (ANDed with the data plane's own predicate, harmless) and
+                    -- columns "[]" (no column restriction)
+                    if predicate == "" then predicate = "1=1" end
+                    if cols_hdr == "" then cols_hdr = "[]" end
                     -- /api/data is ALSO public through the ingress (bypassing this
                     -- gateway), so the decision headers must be unforgeable:
                     -- sign "predicate\ncolumns" with the shared secret; the DSP
                     -- connector verifies X-Facis-Decision-Sig before applying them
-                    -- (and fails closed on a bad signature)
+                    -- (and fails closed on a bad signature). ngx.hmac_sha256 does
+                    -- NOT exist in OpenResty: use resty.openssl.hmac (ships in the
+                    -- APISIX image)
                     local sig_secret = os.getenv("FACIS_DECISION_HMAC_SECRET")
                     if not sig_secret or sig_secret == "" then
                         return 503, "FACIS_DECISION_HMAC_SECRET is not configured"
                     end
+                    local hmac = require("resty.openssl.hmac")
                     local str = require("resty.string")
-                    local sig = str.to_hex(ngx.hmac_sha256(sig_secret, predicate .. "\n" .. cols_hdr))
+                    local h = hmac:new(sig_secret, "sha256")
+                    local sig = str.to_hex(h:final(predicate .. "\n" .. cols_hdr))
                     ngx.req.set_header("X-Facis-Gateway", "facis-apisix")
                     ngx.req.set_header("X-Facis-Row-Predicate", predicate)
                     ngx.req.set_header("X-Facis-Columns", cols_hdr)

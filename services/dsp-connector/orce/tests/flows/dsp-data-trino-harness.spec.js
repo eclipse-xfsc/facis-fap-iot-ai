@@ -671,6 +671,33 @@ test('gateway: unsigned X-Facis-Row-Predicate WITHOUT the marker is ignored (dir
     }
 });
 
+test('gateway: sentinel values for no restriction (predicate "1=1", columns "[]") verify and narrow nothing', async () => {
+    // the gateway sends "1=1" / "[]" because empty header values are dropped
+    // when proxying; the signature is computed over exactly those values
+    const captured = {};
+    const server = stubOpaAndTrino(
+        { allow: true, reason: 'ok', predicate: "hour >= TIMESTAMP '2026-01-01 00:00:00'", columns: ['hour', 'net_grid_kw'] },
+        { columns: [{ name: 'hour' }, { name: 'net_grid_kw' }], data: [] },
+        captured
+    );
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const r = await runNode(DATA_FLOW, 'dsp-data-trino-fn', {
+            env: { DSP_TRINO_URL: 'http://127.0.0.1:' + server.address().port, OCM_POLICY_URL: 'http://127.0.0.1:' + server.address().port, FACIS_DECISION_HMAC_SECRET: GW_SECRET },
+            msg: {
+                req: { headers: gwHeaders({ 'x-facis-row-predicate': '1=1', 'x-facis-columns': '[]' }) },
+                _dspDataWindow: baseWindow({ schema: 'gold', table: 'net_grid_hourly', timeColumn: 'hour', roles: 'data_analyst' })
+            }
+        });
+        assert.equal(r.sent[0].statusCode, 200);
+        // "1=1" is ANDed in (harmless) and "[]" means no column restriction
+        assert.ok(captured.sql.includes("(hour >= TIMESTAMP '2026-01-01 00:00:00') AND (1=1)"), captured.sql);
+        assert.ok(captured.sql.startsWith('SELECT "hour", "net_grid_kw" FROM'), captured.sql);
+    } finally {
+        server.close();
+    }
+});
+
 test('gateway: malformed columns header -> 502 invalid_gateway_columns, Trino never called', async () => {
     let trinoHits = 0;
     const server = http.createServer((req, res) => {
