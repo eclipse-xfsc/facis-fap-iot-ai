@@ -211,7 +211,7 @@ function mapContractTests(tests) {
             status = matched.some((t) => t.status === "fail") ? "fail"
                 : matched.every((t) => t.status === "pass") ? "pass" : "skip";
         }
-        return { id: ct.id, name: ct.name, status, matched: matched.length };
+        return { id: ct.id, name: ct.name, status, matched: matched.map((t) => ({ file: t.file, name: t.name, status: t.status })) };
     });
 }
 
@@ -311,7 +311,7 @@ const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS test hub</
     </div>
     <div id="tab-tests" class="tab">
       <section class="card">
-        <h2>CR01 full test run - one row per test of the final test file</h2>
+        <h2>CR01 acceptance criteria - status after the test run</h2>
         <div>
           <button class="action primary" onclick="runTests()">Run tests</button>
           <span id="testsSummary" class="hint">no run yet</span>
@@ -338,7 +338,7 @@ const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS test hub</
 </div>
 </div>
 <script>
-var TAB_TITLES = { contract: ['DSP contract demo', 'create, test and revoke a DSP contract between two organisations'], tests: ['CR01 full test run', 'one row per test of the final test file (CR/Specifications)'], login: ['Guard login e2e (CI)', 'guard login e2e report published by the CI job on a disposable cluster'] };
+var TAB_TITLES = { contract: ['DSP contract demo', 'create, test and revoke a DSP contract between two organisations'], tests: ['CR01 full test run', 'CR01 acceptance criteria, validated by the automated test run'], login: ['Guard login e2e (CI)', 'guard login e2e report published by the CI job on a disposable cluster'] };
 function showTab(name) {
   document.querySelectorAll('.sidebar-item').forEach(function(b){ b.classList.toggle('sidebar-item--active', b.dataset.tab === name); });
   document.querySelectorAll('.tab').forEach(function(t){ t.classList.toggle('active', t.id === 'tab-' + name); });
@@ -350,6 +350,10 @@ async function req(path, opts) {
   var r = await fetch(path, opts);
   var body = await r.json().catch(function(){ return null; });
   return { status: r.status, body: body };
+}
+function toggleCrit(i) {
+  var el = document.getElementById('crit-' + i);
+  if (el) el.style.display = el.style.display === 'none' ? '' : 'none';
 }
 function pill(status) {
   var cls = status === 'pass' ? 'pass' : (status === 'fail' ? 'fail' : 'skip');
@@ -365,8 +369,13 @@ function renderTests(s) {
   if (!s.contract || !s.contract.tests.length) {
     c.innerHTML = '';
   } else {
-    var crows = s.contract.tests.map(function(x){
-      return '<tr><td class="mono">' + x.id + '</td><td>' + x.name + '</td><td>' + pill(x.status) + '</td><td class="hint" style="margin:0">' + x.matched + ' mapped</td></tr>';
+    var crows = s.contract.tests.map(function(x, i){
+      var detail = (x.matched && x.matched.length)
+        ? x.matched.map(function(m){ return '<div><span class="mono">' + m.file + '</span> - ' + m.name + ' ' + pill(m.status) + '</div>'; }).join('')
+        : '<div class="hint">no automated test mapped to this criterion: it requires the validation cluster or a manual review (see the traceability matrix)</div>';
+      return '<tr class="crit" data-i="' + i + '" onclick="toggleCrit(' + i + ')" style="cursor:pointer">' +
+        '<td class="mono">' + x.id + '</td><td>' + x.name + '</td><td>' + pill(x.status) + '</td><td class="hint" style="margin:0">' + (x.matched ? x.matched.length : 0) + ' test(s)</td></tr>' +
+        '<tr class="crit-detail" id="crit-' + i + '" style="display:none"><td></td><td colspan="3"><div style="padding:6px 0">' + detail + '</div></td></tr>';
     }).join('');
     c.innerHTML = '<table><tr><th>test id</th><th>contractual test</th><th>status</th><th></th></tr>' + crows + '</table>';
   }
