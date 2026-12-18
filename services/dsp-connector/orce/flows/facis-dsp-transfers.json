@@ -145,7 +145,7 @@
     "y": 160,
     "wires": [
       [
-        "dsp-tx-get"
+        "dsp-tx-get-iam-call"
       ]
     ]
   },
@@ -237,7 +237,7 @@
     "type": "function",
     "z": "tab-dsp-transfers",
     "name": "list all",
-    "func": "const transfers = global.get('transfers') || {};\nconst all = Object.values(transfers);\nlet visible = all;\nif (msg._iamMode === 'enforce' || msg._iamMode === 'warn') {\n    const negs = global.get('negotiations') || {};\n    const myDid = msg.identity && msg.identity.did;\n    visible = all.filter(t => {\n        const neg = Object.values(negs).find(n => n.agreementId === t.agreementId);\n        return myDid && neg && neg.counterparty === myDid;\n    });\n}\nmsg.payload = visible;\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.statusCode = 200;\nreturn msg;\n",
+    "func": "const transfers = global.get('transfers') || {};\nconst all = Object.values(transfers);\nlet visible = all;\n// NEG-DSP-018: fail closed \u2014 only the explicit evidence mode ('off') lists\n// every transfer; 'enforce', 'warn' and any unknown value list the caller's own.\nif (msg._iamMode !== 'off') {\n    const negs = global.get('negotiations') || {};\n    const myDid = msg.identity && msg.identity.did;\n    visible = all.filter(t => {\n        const neg = Object.values(negs).find(n => n.agreementId === t.agreementId);\n        return myDid && neg && neg.counterparty === myDid;\n    });\n}\nmsg.payload = visible;\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.statusCode = 200;\nreturn msg;\n",
     "outputs": 1,
     "timeout": "",
     "noerr": 0,
@@ -665,6 +665,52 @@
       ],
       [
         "dsp-tx-response"
+      ]
+    ]
+  },
+  {
+    "id": "dsp-tx-get-iam-call",
+    "type": "link call",
+    "z": "tab-dsp-transfers",
+    "name": "iam.verify",
+    "links": [
+      "dsp-iam-verify-in"
+    ],
+    "timeout": "5",
+    "x": 300,
+    "y": 120,
+    "wires": [
+      [
+        "dsp-tx-get-iam-branch"
+      ]
+    ]
+  },
+  {
+    "id": "dsp-tx-get-iam-branch",
+    "type": "switch",
+    "z": "tab-dsp-transfers",
+    "name": "iamRejected?",
+    "property": "iamRejected",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "true"
+      },
+      {
+        "t": "false"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 2,
+    "x": 520,
+    "y": 120,
+    "wires": [
+      [
+        "dsp-tx-response"
+      ],
+      [
+        "dsp-tx-get"
       ]
     ]
   }

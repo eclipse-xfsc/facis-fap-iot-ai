@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v2
+name: facis-logging
+description: Audit log stack of the FAP (FR-IAM-010), one small Loki with Grafana and a collector
+type: application
+version: 0.1.0
+appVersion: "3.7.11"

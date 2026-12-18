@@ -34,7 +34,7 @@ if (msg.statusCode !== 200 || !lr || typeof lr !== 'object') {
 }
 const clientId = lr.client && typeof lr.client.client_id === 'string' ? lr.client.client_id : '';
 if (!cfg.firstPartyClients.includes(clientId)) {
-    node.log(JSON.stringify({ event: 'guard.login.refused', reason: 'client not allowed', client_id: clientId }));
+    node.log(JSON.stringify({ event: 'guard.login.refused', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, reason: 'client not allowed', client_id: clientId }));
     return fail(403, 'Application not allowed', 'This application may not use the wallet login.');
 }
 
@@ -64,7 +64,7 @@ if (lr.skip === true) {
             restart = null;
         }
         if (!sid || !restart) return fail(502, 'Login unavailable', 'Start the login again from the application.');
-        node.log(JSON.stringify({ event: 'guard.session.restart', client_id: clientId,
+        node.log(JSON.stringify({ event: 'guard.session.restart', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, client_id: clientId,
             reason: cfg.rememberFor <= 0 ? 'remembering off' : (locked ? 'holder locked out' : (s ? 'session expired or another subject' : 'session unknown')) }));
         msg._guard.restartUrl = restart;
         msg.method = 'DELETE';
@@ -79,6 +79,7 @@ if (lr.skip === true) {
     const id = crypto.randomBytes(32).toString('hex');
     attempts[id] = {
         challenge: msg._guard.challenge,
+        cid: msg._guard.cid,
         appClient: clientId,
         addr: msg._guard.addr,
         sessionId: sid,

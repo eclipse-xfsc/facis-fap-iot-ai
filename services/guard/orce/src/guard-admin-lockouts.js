@@ -20,6 +20,7 @@ const a = crypto.createHash('sha256').update(given).digest();
 const b = crypto.createHash('sha256').update(token).digest();
 if (!given || !crypto.timingSafeEqual(a, b)) return answer(401, { error: 'admin token required' });
 
+const cid = crypto.randomUUID();
 const now = Date.now();
 const locks = flow.get('guardLockouts') || {};
 if (msg.req.method === 'DELETE') {
@@ -28,11 +29,11 @@ if (msg.req.method === 'DELETE') {
     const existed = Object.prototype.hasOwnProperty.call(locks, key);
     delete locks[key];
     flow.set('guardLockouts', locks);
-    node.log(JSON.stringify({ event: 'guard.lockout.lifted', key, existed }));
+    node.log(JSON.stringify({ event: 'guard.lockout.lifted', at: new Date().toISOString(), correlationId: cid, key, existed }));
     return answer(200, { lifted: existed, key });
 }
 const active = Object.entries(locks)
     .filter(([, l]) => l.until > now)
     .map(([key, l]) => ({ key, until: new Date(l.until).toISOString() }));
-node.log(JSON.stringify({ event: 'guard.lockout.listed', count: active.length }));
+node.log(JSON.stringify({ event: 'guard.lockout.listed', at: new Date().toISOString(), correlationId: cid, count: active.length }));
 return answer(200, { lockouts: active });

@@ -1,5 +1,5 @@
 {
-  "comment": "Example deployment data for the fixture replay: who may vouch for which organisation, and the roles allowed per application. A deployment keeps its own copy outside the bundle and builds it in (see ../../README.md, Deployment data).",
+  "comment": "Example deployment data for the fixture replay: who may vouch for which organisation, and the roles and purposes allowed per application. A deployment keeps its own copy outside the bundle and builds it in (see ../../README.md, Deployment data).",
   "trusted_issuers": {
     "did:web:issuer.example.org": {
       "organisations": [
@@ -13,6 +13,11 @@
         "administrator",
         "data_scientist",
         "data_analyst"
+      ],
+      "allowed_purposes": [
+        "analytics",
+        "ai_insight",
+        "operations"
       ]
     },
     "facis-superset": {
@@ -20,12 +25,20 @@
         "administrator",
         "data_scientist",
         "data_analyst"
+      ],
+      "allowed_purposes": [
+        "analytics",
+        "operations"
       ]
     },
     "facis-nifi": {
       "allowed_roles": [
         "administrator",
         "operator"
+      ],
+      "allowed_purposes": [
+        "operations",
+        "maintenance"
       ]
     }
   }

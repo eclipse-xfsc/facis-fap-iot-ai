@@ -12,6 +12,14 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const { AsyncLocalStorage } = require('async_hooks');
+
+// The correlation id of what is being done: one per HTTP request or background run
+// (server.js). What happens to a credential later keeps the id of its offer (service.js).
+const correlation = new AsyncLocalStorage();
+const correlate = (fn) => correlation.run(crypto.randomUUID(), fn);
+const correlationId = () => correlation.getStore() || crypto.randomUUID();
 
 // The history is capped per organisation, so that one organisation's records
 // never push out another's; the overall cap only bounds the file.
@@ -40,7 +48,7 @@ class Store {
     putGrant(g) { this.data.grants[Store.key(g.orgDid, g.sub)] = g; }
     // An audit record. Never holds offers, codes, credentials or tokens.
     record(event) {
-        const e = Object.assign({ at: new Date().toISOString() }, event);
+        const e = Object.assign({ at: new Date().toISOString(), correlationId: correlationId() }, event);
         const h = this.data.history;
         h.unshift(e);
         let n = 0;
@@ -55,4 +63,4 @@ class Store {
     historyOf(orgDid, limit) { return this.data.history.filter((e) => e.orgDid === orgDid).slice(0, limit || 200); }
 }
 
-module.exports = { Store, HISTORY_PER_ORG };
+module.exports = { Store, HISTORY_PER_ORG, correlate, correlationId };

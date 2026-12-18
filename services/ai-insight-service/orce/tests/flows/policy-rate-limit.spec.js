@@ -113,10 +113,11 @@ test("rate limit is keyed by verified subject, not by spoofable headers", async 
     assert.equal(limited.statusCode, 429);
     assert.match(limited.refused.headers["Retry-After"], /^[1-9][0-9]*$/);
     assert.match(limited.detail, /rate limit exceeded/);
-    // the bucket key is sub|agreement: a different verified subject has its
-    // own window — one caller cannot exhaust another caller's bucket
+    // the bucket key is the verified subject alone (NEG-AI-023: the caller's
+    // x-agreement-id header cannot open a new window): a different verified
+    // subject has its own window — one caller cannot exhaust another's bucket
     const buckets = shared.get("aiInsightRateLimitBuckets");
-    assert.ok(Object.keys(buckets).every((k) => k.startsWith("svc-account-facis-orce|")));
+    assert.deepEqual(Object.keys(buckets), ["svc-account-facis-orce"]);
 
     const otherCaller = await gate({ env, shared, identity: { sub: "another-subject", roles: ["data_analyst"] } });
     assert.equal(otherCaller.decision, "ok");
@@ -127,7 +128,7 @@ test("rate limit window resets after 60s", async () => {
     const env = { AI_INSIGHT_RATE_LIMIT__REQUESTS_PER_MINUTE: "1" };
     // pre-seed an expired window for this caller
     shared.set("aiInsightRateLimitBuckets", {
-        "svc-account-facis-orce|agreement-1": { windowStart: Date.now() - 61000, count: 5 },
+        "svc-account-facis-orce": { windowStart: Date.now() - 61000, count: 5 },
     });
     assert.equal((await gate({ env, shared })).decision, "ok");
     assert.equal((await gate({ env, shared })).decision, "rate_limited");
@@ -166,4 +167,41 @@ test("required roles: configured list replaces the default", async () => {
     const env = { AI_INSIGHT_POLICY__REQUIRED_ROLES: '["ai_insight_consumer"]' };
     assert.equal((await gate({ env, identity: { sub: "a", roles: ["ai_insight_consumer"] } })).decision, "ok");
     assert.equal((await gate({ env, identity: { sub: "b", roles: ["data_analyst"] } })).decision, "forbidden");
+});
+
+// Review point 6: the gate must use facis.lakehouse/enforce (predicate +
+// columns), propagate them in msg._lakehousePolicy for the Trino prepare node,
+// and deny (never allow with zero columns) when the policy intersects the
+// requested columns to nothing.
+
+test("gate calls facis/lakehouse/enforce and propagates columns+predicate in msg._lakehousePolicy", async () => {
+    const calls = [];
+    const opa = async (p, b) => {
+        calls.push(p);
+        return { status: 200, body: { result: { allow: true, reason: "ok", columns: ["hour", "net_grid_kw"], predicate: "hour >= TIMESTAMP '2026-01-01 00:00:00'" } } };
+    };
+    const r = await gate({ opa });
+    assert.equal(r.decision, "ok");
+    assert.ok(calls.includes("/v1/data/facis/lakehouse/enforce"), "gate must call lakehouse/enforce");
+    assert.ok(!calls.includes("/v1/data/facis/lakehouse/read"), "gate must not use the read-only path anymore");
+    assert.equal(JSON.stringify(r.msg._lakehousePolicy), JSON.stringify([
+        { layer: "gold", table: "net_grid_hourly", columns: ["hour", "net_grid_kw"], predicate: "hour >= TIMESTAMP '2026-01-01 00:00:00'" },
+    ]));
+});
+
+test("lakehouse deny still yields 403", async () => {
+    const opa = async (p) => p.includes("lakehouse")
+        ? { status: 200, body: { result: { allow: false, reason: "no caller role may read layer gold", predicate: "", columns: [] } } }
+        : { status: 200, body: { result: { allow: true, reason: "ok" } } };
+    const r = await gate({ opa });
+    assert.equal(r.decision, "forbidden");
+    assert.equal(r.statusCode, 403);
+    assert.match(r.detail, /denied lakehouse read gold\.net_grid_hourly/);
+});
+
+test("requested columns intersecting to nothing is a 403, not an allow with zero columns", async () => {
+    const opa = async (p, b) => ({ status: 200, body: { result: { allow: true, reason: "ok", columns: [], predicate: "" } } });
+    const r = await gate({ opa });
+    assert.equal(r.statusCode, 403);
+    assert.match(r.detail, /granted no columns/);
 });

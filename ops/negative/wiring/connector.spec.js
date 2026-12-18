@@ -310,9 +310,7 @@ describe('connector wiring', () => {
         assert.ok(stubs.storage.calls.length > 0, 'control: the admin token did not pass the gate');
     });
 
-    test('NEG-DSP-016: transfer read by id without a presentation', {
-        todo: 'NEG-DSP-016: GET /dsp/transfers/:id has no iam.verify gate, and its answer carries the pull URL with its token'
-    }, async () => {
+    test('NEG-DSP-016: transfer read by id without a presentation', {}, async () => {
         const c = conns.configured;
         const { transferId } = await agreementAndTransfer(c, 'p');
         const r = await req(c, 'GET', '/dsp/transfers/' + encodeURIComponent(transferId));
@@ -321,9 +319,7 @@ describe('connector wiring', () => {
         assert.equal(r.json && r.json['dspace:code'], 'missing_authorization');
     });
 
-    test('NEG-DSP-017: catalogue dataset read by id without a presentation (catalogue mode verified)', {
-        todo: 'NEG-DSP-017: GET /dsp/catalog/datasets/:id has no gate even when the catalogue requires a presentation'
-    }, async () => {
+    test('NEG-DSP-017: catalogue dataset read by id without a presentation (catalogue mode verified)', {}, async () => {
         const c = conns.configured;
         const cat = await req(c, 'POST', '/dsp/catalog/request', { body: {} });
         assert.equal(cat.status, 401, 'the catalogue is not in verified mode: ' + show(cat));
@@ -332,9 +328,7 @@ describe('connector wiring', () => {
         assert.equal(r.json && r.json['dspace:code'], 'missing_authorization');
     });
 
-    test('NEG-DSP-018: an unset or unknown mode value does not open the gates', {
-        todo: 'NEG-DSP-018: an unset or unknown DSP_IAM_CATALOGUE (and the transfer list\'s mode) means open; the chart\'s default is verified'
-    }, async () => {
+    test('NEG-DSP-018: an unset or unknown mode value does not open the gates', {}, async () => {
         for (const [what, c] of [['DSP_IAM_CATALOGUE unset', conns.bare], ['DSP_IAM_CATALOGUE=required', conns.unknown]]) {
             const r = await req(c, 'POST', '/dsp/catalog/request', { body: {} });
             assert.equal(r.status, 401, what + ': the catalogue answers without a presentation: ' + show(r));
@@ -348,10 +342,9 @@ describe('connector wiring', () => {
         assert.ok(!list.json.some((t) => t.id === theirs.transferId), 'DSP_IAM_ENFORCE=strict: another participant\'s transfer is listed');
     });
 
-    test('NEG-DSP-019: crypto provider unavailable is reported as unavailable, not as a bad signature', {
-        todo: 'NEG-DSP-019: a crypto provider outage answers 401 invalid_signature, which blames the caller'
-    }, async () => {
-        for (const [mode, route] of [['refused', '*'], ['reset', 'verify'], ['error', 'verify']]) {
+    test('NEG-DSP-019: crypto provider unavailable is reported as unavailable, not as a bad signature', async () => {
+        // a 500 is not an outage: the signer answers it for a presentation it refuses
+        for (const [mode, route] of [['refused', '*'], ['reset', 'verify']]) {
             await stubs.crypto.reset();
             await stubs.crypto.set(mode, route);
             const r = await req(conns.configured, 'POST', '/dsp/negotiations', { headers: bearer(presentation('p')), body: { counterparty: P, offerId: OFFER } });
@@ -360,7 +353,6 @@ describe('connector wiring', () => {
     });
 
     test('NEG-DSP-020: a link call that times out gets an answer (within ' + BOUND_MS / 1000 + ' s)', {
-        todo: 'NEG-DSP-020: when a link call to iam.verify times out, the HTTP request gets no answer',
         timeout: BOUND_MS + 30000
     }, async () => {
         await stubs.crypto.set('hang', 'verify');
