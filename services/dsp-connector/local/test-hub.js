@@ -6,11 +6,11 @@
 // test dashboard). Layout and design tokens follow the product UI
 // (services/ai-insight-ui: shell.css split layout, tokens.css).
 //
-//   Menu "Contract"        the DSP contract demo panel, embedded at /panel
+//   Menu "DSP contract demo" the DSP contract demo panel, embedded at /panel
 //                          (logic lives in demo-contract-panel.js, served here)
-//   Menu "CR01 full test"  runs the contract spec suite on demand and shows one
+//   Menu "CR01 full test run" runs the contract spec suite on demand and shows one
 //                          row per test case (node --test on orce/tests/flows)
-//   Menu "Login (e2e)"     shows the last e2e guard login report published by CI
+//   Menu "Guard login e2e (CI)" shows the last e2e guard login report published by CI
 //                          and can trigger a new e2e run through the CI API
 //
 // The spec suite is hermetic (OPA/Trino/pg are stubbed inside the specs), so
@@ -261,21 +261,21 @@ const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS test hub</
   <nav class="sidebar-nav" role="navigation">
     <button class="sidebar-item sidebar-item--active" data-tab="contract" onclick="showTab('contract')">
       <span class="sidebar-item__icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 1.5h5.5L13 5v9.5H4z" stroke="currentColor" stroke-width="1.3"/><path d="M9.5 1.5V5H13" stroke="currentColor" stroke-width="1.3"/></svg></span>
-      <span class="sidebar-item__label">Contract</span>
+      <span class="sidebar-item__label">DSP contract demo</span>
     </button>
     <button class="sidebar-item" data-tab="tests" onclick="showTab('tests')">
       <span class="sidebar-item__icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="1.5" width="13" height="13" rx="2" stroke="currentColor" stroke-width="1.3"/><path d="M5 8.2l2 2 4-4.4" stroke="currentColor" stroke-width="1.3"/></svg></span>
-      <span class="sidebar-item__label">CR01 full test</span>
+      <span class="sidebar-item__label">CR01 full test run</span>
     </button>
     <button class="sidebar-item" data-tab="login" onclick="showTab('login')">
       <span class="sidebar-item__icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M6 2H3v12h3M9 5l3 3-3 3M12 8H6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-      <span class="sidebar-item__label">Login (e2e)</span>
+      <span class="sidebar-item__label">Guard login e2e (CI)</span>
     </button>
   </nav>
 </aside>
 <div class="app-main">
   <header class="app-topbar">
-    <span class="app-topbar__title" id="topbarTitle">Contract</span>
+    <span class="app-topbar__title" id="topbarTitle">DSP contract demo</span>
     <span class="app-topbar__sub" id="topbarSub">DSP contract lifecycle demo</span>
   </header>
   <div class="app-content">
@@ -284,7 +284,7 @@ const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS test hub</
     </div>
     <div id="tab-tests" class="tab">
       <section class="card">
-        <h2>CR01 full test - one row per test of the final test file</h2>
+        <h2>CR01 full test run - one row per test of the final test file</h2>
         <div>
           <button class="action primary" onclick="runTests()">Run tests</button>
           <span id="testsSummary" class="hint">no run yet</span>
@@ -311,7 +311,7 @@ const HUB = `<html lang="en"><head><meta charset="utf-8"><title>FACIS test hub</
 </div>
 </div>
 <script>
-var TAB_TITLES = { contract: ['Contract', 'DSP contract lifecycle demo'], tests: ['CR01 full test', 'one row per test of the final test file'], login: ['Login (e2e)', 'guard login e2e report published by CI'] };
+var TAB_TITLES = { contract: ['DSP contract demo', 'create, test and revoke a DSP contract between two organisations'], tests: ['CR01 full test run', 'one row per test of the final test file (CR/Specifications)'], login: ['Guard login e2e (CI)', 'guard login e2e report published by the CI job on a disposable cluster'] };
 function showTab(name) {
   document.querySelectorAll('.sidebar-item').forEach(function(b){ b.classList.toggle('sidebar-item--active', b.dataset.tab === name); });
   document.querySelectorAll('.tab').forEach(function(t){ t.classList.toggle('active', t.id === 'tab-' + name); });
