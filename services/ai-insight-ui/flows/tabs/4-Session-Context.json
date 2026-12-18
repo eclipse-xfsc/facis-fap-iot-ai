@@ -1,183 +1,140 @@
 [
-  {
-    "id": "tab-session",
-    "type": "tab",
-    "label": "Session Context",
-    "disabled": false,
-    "info": "Per-client session lifecycle implemented per FAP §11 (refresh recovery rule). Receives UIBUILDER control events ('client connect' / 'client disconnect' / 'ready') via link-from-uib-control and maintains flow.context().get('sessions') keyed by _socketId. Each entry tracks connectedAt, conversationHistory (last 20 messages), and preferences.\n\nAlso implements:\n  - bootstrap.session FAP action — returns initial view-model on first command after connect.\n  - GET /api/v1/_internal/connections — operator endpoint reporting the live connection count. Used by smoke-browser-console.mjs and surfaced as the reviewer's 'real connection count' gate.\n  - 5-minute watchdog interval — prunes any session entry older than 1h (failsafe against missed disconnect events).\n\nFAP Guideline reference: §8 (sessionId state block), §11 (refresh and recovery), §19 (Refresh recovery works)."
-  },
-  {
-    "id": "link-from-uib-control",
-    "type": "link in",
-    "z": "tab-session",
-    "name": "← UIBUILDER control",
-    "links": [
-      "link-to-session-control"
-    ],
-    "x": 130,
-    "y": 100,
-    "wires": [
-      [
-        "fn_session_lifecycle"
-      ]
-    ]
-  },
-  {
-    "id": "fn_session_lifecycle",
-    "type": "function",
-    "z": "tab-session",
-    "name": "session lifecycle",
-    "func": "// Cap on concurrent sessions — failsafe against missed disconnect events.\nconst MAX_SESSIONS = 1000;\nconst sessions = flow.get('sessions') || {};\n\nconst evt = msg && msg.uibuilderCtrl;\nconst sid = msg && msg._socketId;\nif (!sid) return null;\n\nif (evt === 'client connect') {\n    // NEG-AI-037: the cap counts only sessions that actually used the\n    // application (a conversation); bare connections without a token never\n    // evict another user's session.\n    const real = Object.entries(sessions).filter(([, s]) => s && ((s.messageCount || 0) > 0 || (s.conversationHistory || []).length > 0 || s.authenticated));\n    if (real.length >= MAX_SESSIONS) {\n        // Prune oldest 10% of the real sessions to make room.\n        const entries = real.sort((a, b) => (a[1].connectedAt || 0) - (b[1].connectedAt || 0));\n        const drop = entries.slice(0, Math.ceil(MAX_SESSIONS * 0.1));\n        for (const [k] of drop) delete sessions[k];\n        node.warn('sessions cap hit; pruned oldest ' + drop.length);\n    }\n    sessions[sid] = {\n        connectedAt: Date.now(),\n        conversationHistory: [],\n        messageCount: 0,\n        preferences: {}\n    };\n    flow.set('sessions', sessions);\n    node.log('session connect: ' + sid + ' (n=' + Object.keys(sessions).length + ')');\n} else if (evt === 'client disconnect') {\n    if (sessions[sid]) {\n        delete sessions[sid];\n        flow.set('sessions', sessions);\n        node.log('session disconnect: ' + sid);\n    }\n    // NEG-AI-036: the socket stops receiving events as soon as its client is\n    // gone, not when its token expires (the list is in the global context,\n    // shared with the dispatcher tab)\n    const vs = global.get('uiVerifiedSockets') || {};\n    if (vs[sid]) { delete vs[sid]; global.set('uiVerifiedSockets', vs); }\n}\n// 'ready' and other control events are no-ops here.\nreturn null;\n",
-    "outputs": 1,
-    "noerr": 0,
-    "initialize": "if (!flow.get('sessions')) flow.set('sessions', {});\n",
-    "finalize": "",
-    "libs": [],
-    "x": 380,
-    "y": 100,
-    "wires": [
-      []
-    ]
-  },
-  {
-    "id": "link-from-ui-bootstrap",
-    "type": "link in",
-    "z": "tab-session",
-    "name": "← from UI (bootstrap)",
-    "links": [
-      "link-to-bootstrap"
-    ],
-    "x": 140,
-    "y": 200,
-    "wires": [
-      [
-        "fn_session_bootstrap"
-      ]
-    ]
-  },
-  {
-    "id": "fn_session_bootstrap",
-    "type": "function",
-    "z": "tab-session",
-    "name": "bootstrap.session",
-    "func": "const action = msg._req && msg._req.action;\nif (action !== 'bootstrap.session') {\n    msg._result = { ok: false, errors: { action: 'bootstrap: unknown action: ' + action } };\n    return msg;\n}\n\nconst sid = msg._socketId;\nconst sessions = flow.get('sessions') || {};\nconst entry = sid && sessions[sid];\n\n// Build initial view-model. Pulls latest known KPI snapshot, recent alerts,\n// and conversation history. Phase 5 expands this with smart-city / data-products\n// initial summaries. Returns a sessionId so the client persists it (FAP §11).\nconst alerts = (global.get('alerts') || []).slice(-20).reverse();\nconst engine = global.get('engine') || {};\n\nmsg._sessionId = sid;\nmsg._result = {\n    ok: true,\n    next: { step: 'dashboard' },\n    data: {\n        sessionId: sid,\n        connectedAt: entry ? entry.connectedAt : Date.now(),\n        engine_state: engine.state || 'unknown',\n        recent_alerts: alerts,\n        conversation_history: entry ? entry.conversationHistory : []\n    }\n};\nreturn msg;\n",
-    "outputs": 1,
-    "noerr": 0,
-    "initialize": "",
-    "finalize": "",
-    "libs": [],
-    "x": 380,
-    "y": 200,
-    "wires": [
-      [
-        "link-response-bootstrap"
-      ]
-    ]
-  },
-  {
-    "id": "link-response-bootstrap",
-    "type": "link out",
-    "z": "tab-session",
-    "name": "→ Response (bootstrap)",
-    "mode": "link",
-    "links": [
-      "link-from-response"
-    ],
-    "x": 660,
-    "y": 200,
-    "wires": []
-  },
-  {
-    "id": "node_internal_connections_get",
-    "type": "http in",
-    "z": "tab-session",
-    "name": "GET /api/v1/_internal/connections",
-    "url": "/api/v1/_internal/connections",
-    "method": "get",
-    "upload": false,
-    "x": 200,
-    "y": 320,
-    "wires": [
-      [
-        "fn_internal_connections"
-      ]
-    ]
-  },
-  {
-    "id": "fn_internal_connections",
-    "type": "function",
-    "z": "tab-session",
-    "name": "build connections count",
-    "func": "// NEG-AI-038: an internal endpoint, not a public one: a bearer token is\n// required (the deploy token), fail closed when none is configured.\nconst expected = env.get('FACIS_INTERNAL_API_TOKEN') || env.get('FACIS_DEPLOY_TOKEN') || '';\nconst h = (msg.req && msg.req.headers && msg.req.headers.authorization) || '';\nconst presented = h.startsWith('Bearer ') ? h.slice(7) : '';\nconst ok = expected && presented.length === Buffer.byteLength(expected) &&\n    crypto.timingSafeEqual(Buffer.from(presented), Buffer.from(expected));\nif (!ok) {\n    msg.statusCode = 401;\n    msg.headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };\n    msg.payload = { error: 'unauthorized' };\n    return msg;\n}\nconst sessions = flow.get('sessions') || {};\nmsg.statusCode = 200;\nmsg.headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };\nmsg.payload = { count: Object.keys(sessions).length };\nreturn msg;\n",
-    "outputs": 1,
-    "noerr": 0,
-    "initialize": "",
-    "finalize": "",
-    "libs": [
-      {
-        "var": "crypto",
-        "module": "crypto"
-      }
-    ],
-    "x": 540,
-    "y": 320,
-    "wires": [
-      [
-        "node_internal_connections_resp"
-      ]
-    ]
-  },
-  {
-    "id": "node_internal_connections_resp",
-    "type": "http response",
-    "z": "tab-session",
-    "name": "200 JSON",
-    "statusCode": "",
-    "headers": {},
-    "x": 850,
-    "y": 320,
-    "wires": []
-  },
-  {
-    "id": "inject_session_watchdog",
-    "type": "inject",
-    "z": "tab-session",
-    "name": "every 5 min",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "300",
-    "crontab": "",
-    "once": false,
-    "onceDelay": "",
-    "topic": "",
-    "payload": "",
-    "payloadType": "date",
-    "x": 160,
-    "y": 420,
-    "wires": [
-      [
-        "fn_session_watchdog"
-      ]
-    ]
-  },
-  {
-    "id": "fn_session_watchdog",
-    "type": "function",
-    "z": "tab-session",
-    "name": "prune stale sessions (>1h)",
-    "func": "const sessions = flow.get('sessions') || {};\nconst cutoff = Date.now() - 60 * 60 * 1000;  // 1h\nconst before = Object.keys(sessions).length;\nfor (const [sid, s] of Object.entries(sessions)) {\n    if (!s.connectedAt || s.connectedAt < cutoff) delete sessions[sid];\n}\nconst after = Object.keys(sessions).length;\nif (after < before) {\n    flow.set('sessions', sessions);\n    node.log('watchdog: pruned ' + (before - after) + ' stale sessions; ' + after + ' remain');\n}\nreturn null;\n",
-    "outputs": 1,
-    "noerr": 0,
-    "initialize": "",
-    "finalize": "",
-    "libs": [],
-    "x": 470,
-    "y": 420,
-    "wires": [
-      []
-    ]
-  }
+    {
+        "id": "tab-session",
+        "type": "tab",
+        "label": "Session Context",
+        "disabled": false,
+        "info": "Per-client session lifecycle implemented per FAP §11 (refresh recovery rule). Receives UIBUILDER control events ('client connect' / 'client disconnect' / 'ready') via link-from-uib-control and maintains flow.context().get('sessions') keyed by _socketId. Each entry tracks connectedAt, conversationHistory (last 20 messages), and preferences.\n\nAlso implements:\n  - bootstrap.session FAP action — returns initial view-model on first command after connect.\n  - GET /api/v1/_internal/connections — operator endpoint reporting the live connection count. Used by smoke-browser-console.mjs and surfaced as the reviewer's 'real connection count' gate.\n  - 5-minute watchdog interval — prunes any session entry older than 1h (failsafe against missed disconnect events).\n\nFAP Guideline reference: §8 (sessionId state block), §11 (refresh and recovery), §19 (Refresh recovery works)."
+    },
+    {
+        "id": "link-from-uib-control",
+        "type": "link in",
+        "z": "tab-session",
+        "name": "← UIBUILDER control",
+        "links": ["link-to-session-control"],
+        "x": 130,
+        "y": 100,
+        "wires": [["fn_session_lifecycle"]]
+    },
+    {
+        "id": "fn_session_lifecycle",
+        "type": "function",
+        "z": "tab-session",
+        "name": "session lifecycle",
+        "func": "// Cap on concurrent sessions — failsafe against missed disconnect events.\nconst MAX_SESSIONS = 1000;\nconst sessions = flow.get('sessions') || {};\n\nconst evt = msg && msg.uibuilderCtrl;\nconst sid = msg && msg._socketId;\nif (!sid) return null;\n\nif (evt === 'client connect') {\n    // NEG-AI-037: the cap counts only sessions that actually used the\n    // application; bare connections without a token never evict another user's session.\n    const real = Object.entries(sessions).filter(([, s]) => s && ((s.messageCount || 0) > 0 || (s.conversationHistory || []).length > 0 || s.authenticated));\n    if (real.length >= MAX_SESSIONS) {\n        // Prune oldest 10% of the real sessions to make room.\n        const entries = real.sort((a, b) => (a[1].connectedAt || 0) - (b[1].connectedAt || 0));\n        const drop = entries.slice(0, Math.ceil(MAX_SESSIONS * 0.1));\n        for (const [k] of drop) delete sessions[k];\n        node.warn('sessions cap hit; pruned oldest ' + drop.length);\n    }\n    sessions[sid] = {\n        connectedAt: Date.now(),\n        conversationHistory: [],\n        messageCount: 0,\n        preferences: {}\n    };\n    flow.set('sessions', sessions);\n    node.log('session connect: ' + sid + ' (n=' + Object.keys(sessions).length + ')');\n} else if (evt === 'client disconnect') {\n    if (sessions[sid]) {\n        delete sessions[sid];\n        flow.set('sessions', sessions);\n        node.log('session disconnect: ' + sid);\n    }\n    // NEG-AI-036: the socket stops receiving events as soon as its client is\n    // gone, not when its token expires (the list is in the global context,\n    // shared with the dispatcher tab)\n    const vs = global.get('uiVerifiedSockets') || {};\n    if (vs[sid]) { delete vs[sid]; global.set('uiVerifiedSockets', vs); }\n}\n// 'ready' and other control events are no-ops here.\nreturn null;\n",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "if (!flow.get('sessions')) flow.set('sessions', {});\n",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 100,
+        "wires": [[]]
+    },
+    {
+        "id": "link-from-ui-bootstrap",
+        "type": "link in",
+        "z": "tab-session",
+        "name": "← from UI (bootstrap)",
+        "links": ["link-to-bootstrap"],
+        "x": 140,
+        "y": 200,
+        "wires": [["fn_session_bootstrap"]]
+    },
+    {
+        "id": "fn_session_bootstrap",
+        "type": "function",
+        "z": "tab-session",
+        "name": "bootstrap.session",
+        "func": "const action = msg._req && msg._req.action;\nif (action !== 'bootstrap.session') {\n    msg._result = { ok: false, errors: { action: 'bootstrap: unknown action: ' + action } };\n    return msg;\n}\n\nconst sid = msg._socketId;\nconst sessions = flow.get('sessions') || {};\nconst entry = sid && sessions[sid];\n\n// Build initial view-model. Pulls latest known KPI snapshot, recent alerts,\n// and conversation history. Phase 5 expands this with smart-city / data-products\n// initial summaries. Returns a sessionId so the client persists it (FAP §11).\nconst alerts = (global.get('alerts') || []).slice(-20).reverse();\nconst engine = global.get('engine') || {};\n\nmsg._sessionId = sid;\nmsg._result = {\n    ok: true,\n    next: { step: 'dashboard' },\n    data: {\n        sessionId: sid,\n        connectedAt: entry ? entry.connectedAt : Date.now(),\n        engine_state: engine.state || 'unknown',\n        recent_alerts: alerts,\n        conversation_history: entry ? entry.conversationHistory : []\n    }\n};\nreturn msg;\n",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 200,
+        "wires": [["link-response-bootstrap"]]
+    },
+    {
+        "id": "link-response-bootstrap",
+        "type": "link out",
+        "z": "tab-session",
+        "name": "→ Response (bootstrap)",
+        "mode": "link",
+        "links": ["link-from-response"],
+        "x": 660,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "node_internal_connections_get",
+        "type": "http in",
+        "z": "tab-session",
+        "name": "GET /api/v1/_internal/connections",
+        "url": "/api/v1/_internal/connections",
+        "method": "get",
+        "upload": false,
+        "x": 200,
+        "y": 320,
+        "wires": [["fn_internal_connections"]]
+    },
+    {
+        "id": "fn_internal_connections",
+        "type": "function",
+        "z": "tab-session",
+        "name": "build connections count",
+        "func": "// NEG-AI-038: an internal endpoint, not a public one: a bearer token is\n// required (the deploy token), fail closed when none is configured.\nconst expected = env.get('FACIS_INTERNAL_API_TOKEN') || env.get('FACIS_DEPLOY_TOKEN') || '';\nconst h = (msg.req && msg.req.headers && msg.req.headers.authorization) || '';\nconst presented = h.startsWith('Bearer ') ? h.slice(7) : '';\nconst ok = expected && presented.length === Buffer.byteLength(expected) &&\n    crypto.timingSafeEqual(Buffer.from(presented), Buffer.from(expected));\nif (!ok) {\n    msg.statusCode = 401;\n    msg.headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };\n    msg.payload = { error: 'unauthorized' };\n    return msg;\n}\nconst sessions = flow.get('sessions') || {};\nmsg.statusCode = 200;\nmsg.headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };\nmsg.payload = { count: Object.keys(sessions).length };\nreturn msg;\n",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "libs": [{"var": "crypto", "module": "crypto"}],"x": 540,
+        "y": 320,
+        "wires": [["node_internal_connections_resp"]]
+    },
+    {
+        "id": "node_internal_connections_resp",
+        "type": "http response",
+        "z": "tab-session",
+        "name": "200 JSON",
+        "statusCode": "",
+        "headers": {},
+        "x": 850,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "inject_session_watchdog",
+        "type": "inject",
+        "z": "tab-session",
+        "name": "every 5 min",
+        "props": [{"p":"payload"}],
+        "repeat": "300",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 160,
+        "y": 420,
+        "wires": [["fn_session_watchdog"]]
+    },
+    {
+        "id": "fn_session_watchdog",
+        "type": "function",
+        "z": "tab-session",
+        "name": "prune stale sessions (>1h)",
+        "func": "const sessions = flow.get('sessions') || {};\nconst cutoff = Date.now() - 60 * 60 * 1000;  // 1h\nconst before = Object.keys(sessions).length;\nfor (const [sid, s] of Object.entries(sessions)) {\n    if (!s.connectedAt || s.connectedAt < cutoff) delete sessions[sid];\n}\nconst after = Object.keys(sessions).length;\nif (after < before) {\n    flow.set('sessions', sessions);\n    node.log('watchdog: pruned ' + (before - after) + ' stale sessions; ' + after + ' remain');\n}\nreturn null;\n",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 470,
+        "y": 420,
+        "wires": [[]]
+    }
 ]
