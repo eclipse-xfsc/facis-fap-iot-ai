@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# One-command local run of the test hub (three tabs: Contrat, Tests du contrat,
-# Login e2e; docs/demo-scenario-contract.md). Starts OPA with the policy bundle
-# and the hub, then prints the URL. Ctrl-C stops both.
+# One-command local run of the test hub (sidebar menu: Contract, CR01 full
+# test, Login e2e; docs/demo-scenario-contract.md). Starts OPA with the policy
+# bundle and the hub, then prints the URL. Ctrl-C stops both.
 #
 # Usage (from the repo root):  services/dsp-connector/local/run-demo.sh
 # Env: PORT=8091, OPA_ADDR=127.0.0.1:8181, KC_URL (optional, for /demo/auth),

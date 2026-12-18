@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Headless smoke test of the Contrat tab of the test hub: plays the whole
+# Headless smoke test of the Contract menu of the test hub: plays the whole
 # contract scenario through the panel API (served by test-hub.js) and asserts
 # the expected verdicts, so the demo is reproducible without a browser.
 # Exits non-zero on the first mismatch.
