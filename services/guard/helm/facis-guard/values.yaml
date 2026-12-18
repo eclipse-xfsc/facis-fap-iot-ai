@@ -146,10 +146,11 @@ clients: []
 #    confidential: true
 
 clientRegistration:
-  # Image with curl and jq (the DSP connector chart uses the same one).
+  # Image with curl and jq: the ORCE image, as in the DSP connector chart. The Job
+  # holds the clients' secrets. Pinned by digest: a tag can be overwritten.
   image:
-    repository: badouralix/curl-jq
-    tag: "alpine@sha256:e1f1e84c4c23c24d665cd9243dcf7fa531965a0b37b89a64cabca847d834dd62"
+    repository: ecofacis/xfsc-orce
+    tag: "2.0.12@sha256:92ca4020ab03c72139e3410a0f234a7a8d1eab309737f1223096291feab77833"
     pullPolicy: IfNotPresent
 
 # -----------------------------------------------------------------------------
