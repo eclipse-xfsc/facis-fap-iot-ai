@@ -1049,9 +1049,6 @@ cases:
       - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
         test: "crypto provider unavailable: refused as 503 unavailable, not as a bad signature"
     wiring: connector.crypto_provider_down
-    gap:
-      reason: a crypto provider outage answers 401 invalid_signature, which blames the caller
-      owner: dsp-connector
 
   - id: NEG-DSP-020
     title: A link call that times out gets an answer
@@ -1062,7 +1059,7 @@ cases:
     expect: [connector]
     wiring: connector.link_call_timeout
     gap:
-      reason: "a link call that times out (5 s) does not end the request: it is answered only when the dependency call itself gives up (120 s, Node-RED's default), and then as 401 invalid_signature; the negotiation link calls have no explicit timeout (30 s default)"
+      reason: "a link call that times out (5 s) does not end the request: it is answered only when the dependency call itself gives up (120 s, Node-RED's default), and then as 503 unavailable; the negotiation link calls have no explicit timeout (30 s default)"
       owner: dsp-connector
 
   - id: NEG-DSP-021
@@ -1089,9 +1086,6 @@ cases:
     unit:
       - file: services/dsp-connector/orce/tests/flows/negotiation-permit.spec.js
         test: "check-permit: a refused negotiation records its decision event, with the request correlation id"
-    gap:
-      reason: the negotiation policy check logs no decision event, for a denied negotiation or an allowed one
-      owner: dsp-connector
 
   - id: NEG-DSP-023
     title: Ingest admin check skipped when the identity check is off
