@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // QA test NFR-ICAM-02: VP verification p95 < 500 ms at 50 concurrent requests.
 // Target: the OCM W-Stack credential verifier (cvs-1.3 API) used by the guard
 // login and the DSP negotiation gate.

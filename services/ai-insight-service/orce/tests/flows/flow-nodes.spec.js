@@ -9,6 +9,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const fs = require("node:fs");
 const jose = require("jose");
 const { runNode } = require("../../../../dsp-connector/orce/tests/harness/run-node.js");
 
@@ -204,5 +205,25 @@ for (const [file, id] of GATES) {
         assert.equal(no.result, "denied");
         assert.match(no.code, /required roles/);
         assert.deepEqual(await run({ authRejected: true, identity: null, statusCode: 401, payload: { detail: "x" } }), []);
+    });
+}
+
+// Review point 9: every endpoint flow's catch node must cover the auth and
+// policy link calls (5 s timeout each: a slow OPA/auth must be answered, not
+// hang the request), and must not reference removed node ids.
+for (const f of ["ai-insight-anomaly.json", "ai-insight-city-status.json", "ai-insight-energy-summary.json"]) {
+    test(`catch scope of ${f} covers the link calls and has no stale ids`, () => {
+        const flow = JSON.parse(fs.readFileSync(path.join(FLOWS, f), "utf8"));
+        const ids = new Set(flow.map((n) => n.id));
+        const catchNode = flow.find((n) => n.type === "catch");
+        assert.ok(catchNode, "catch node present");
+        const scope = catchNode.scope || [];
+        const authLink = flow.find((n) => n.type === "link call" && /auth/i.test(n.name || ""));
+        const policyLink = flow.find((n) => n.type === "link call" && /policy/i.test(n.name || ""));
+        assert.ok(authLink && policyLink, "auth + policy link calls exist");
+        assert.ok(scope.includes(authLink.id), `catch scope covers ${authLink.id}`);
+        assert.ok(scope.includes(policyLink.id), `catch scope covers ${policyLink.id}`);
+        const stale = scope.filter((id) => !ids.has(id));
+        assert.deepEqual(stale, [], "no stale node ids in the catch scope");
     });
 }

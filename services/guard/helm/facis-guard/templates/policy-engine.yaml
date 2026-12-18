@@ -36,6 +36,9 @@ spec:
             - --server
             - --addr=0.0.0.0:8181
             - --log-level=info
+            {{- if .Values.policyEngine.decisionLog }}
+            - --set=decision_logs.console=true
+            {{- end }}
             - --bundle
             - /bundle/bundle.tar.gz
           ports:

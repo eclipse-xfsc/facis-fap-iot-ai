@@ -1,0 +1,92 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- if not .Values.collect.namespaces }}{{ fail "collect.namespaces is empty: nothing would be collected" }}{{ end }}
+{{- $config := tpl (.Files.Get "files/collector.alloy") . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: facis-logs-collector
+  labels: {{- include "logs.labels" . | nindent 4 }}
+{{- range .Values.collect.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: facis-logs-collector
+  namespace: {{ . }}
+  labels: {{- include "logs.labels" $ | nindent 4 }}
+rules:
+  - { apiGroups: [""], resources: [pods], verbs: [get, list, watch] }
+  - { apiGroups: [""], resources: [pods/log], verbs: [get] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: facis-logs-collector
+  namespace: {{ . }}
+  labels: {{- include "logs.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: facis-logs-collector }
+subjects:
+  - { kind: ServiceAccount, name: facis-logs-collector, namespace: {{ $.Release.Namespace }} }
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: facis-logs-collector
+  labels: {{- include "logs.labels" . | nindent 4 }}
+data:
+  config.alloy: |
+    {{- $config | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: facis-logs-collector
+  labels: {{- include "logs.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "logs.selector" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+  ports: [{ name: intake, port: 3500, targetPort: intake }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: facis-logs-collector
+  labels: {{- include "logs.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # two collectors would send each event twice
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      {{- include "logs.selector" . | nindent 6 }}
+      app.kubernetes.io/component: collector
+  template:
+    metadata:
+      labels:
+        {{- include "logs.selector" . | nindent 8 }}
+        app.kubernetes.io/component: collector
+      annotations:
+        checksum/config: {{ $config | sha256sum }}
+    spec:
+      serviceAccountName: facis-logs-collector
+      securityContext: { runAsNonRoot: true, runAsUser: 473, runAsGroup: 473, fsGroup: 473, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: alloy
+          image: "{{ .Values.collector.image.repository }}:{{ .Values.collector.image.tag }}"
+          args: [run, /etc/alloy/config.alloy, --storage.path=/var/lib/alloy, --server.http.listen-addr=0.0.0.0:12345, --disable-reporting]
+          ports:
+            - { name: http, containerPort: 12345 }
+            - { name: intake, containerPort: 3500 }
+          readinessProbe: { httpGet: { path: /-/ready, port: http }, periodSeconds: 5 }
+          securityContext: {{- include "logs.container" . | nindent 12 }}
+          resources: {{ toJson .Values.collector.resources }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/alloy }
+            - { name: state, mountPath: /var/lib/alloy }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: config, configMap: { name: facis-logs-collector } }
+        - { name: state, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }

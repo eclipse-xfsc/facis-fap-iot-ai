@@ -20,8 +20,7 @@
 #   - init container (edenhill/kcat, pinned by digest): runs `kcat -L` and
 #     hands the discovered broker list to the main container via a shared
 #     emptyDir (`/shared/live-brokers.txt`).
-#   - main container (badouralix/curl-jq, pinned by digest — the SAME image
-#     already vetted and pinned for the same reason by
+#   - main container (the ORCE image, pinned by digest — the SAME image as
 #     services/dsp-connector/helm/.../orce-flow-deploy-job.yaml): does all
 #     ORCE Admin API + JSON work with curl and jq.
 #
@@ -141,11 +140,11 @@ spec:
                   drop: [ALL]
           containers:
             - name: watcher
-              # badouralix/curl-jq — the same image already used and pinned
-              # by services/dsp-connector/helm/.../orce-flow-deploy-job.yaml
-              # (has both curl and jq, works fine read-only-root-fs). Reused
-              # here rather than re-vetting a second image for the same need.
-              image: badouralix/curl-jq@sha256:e1f1e84c4c23c24d665cd9243dcf7fa531965a0b37b89a64cabca847d834dd62
+              # The ORCE image, as in services/dsp-connector/helm/.../
+              # orce-flow-deploy-job.yaml: it has both curl and jq, works on a
+              # read-only root filesystem, and this container, which holds the
+              # ORCE admin token, runs no other publisher's image.
+              image: ecofacis/xfsc-orce:2.0.12@sha256:92ca4020ab03c72139e3410a0f234a7a8d1eab309737f1223096291feab77833
               command: ["sh", "/scripts/watch.sh"]
               env:
                 - name: ORCE_ADMIN_URL

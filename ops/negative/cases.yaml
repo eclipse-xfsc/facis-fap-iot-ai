@@ -1049,9 +1049,6 @@ cases:
       - file: services/dsp-connector/orce/tests/flows/iam-verify-wstack.spec.js
         test: "crypto provider unavailable: refused as 503 unavailable, not as a bad signature"
     wiring: connector.crypto_provider_down
-    gap:
-      reason: a crypto provider outage answers 401 invalid_signature, which blames the caller
-      owner: dsp-connector
 
   - id: NEG-DSP-020
     title: A link call that times out gets an answer
@@ -1062,7 +1059,7 @@ cases:
     expect: [connector]
     wiring: connector.link_call_timeout
     gap:
-      reason: "a link call that times out (5 s) does not end the request: it is answered only when the dependency call itself gives up (120 s, Node-RED's default), and then as 401 invalid_signature; the negotiation link calls have no explicit timeout (30 s default)"
+      reason: "a link call that times out (5 s) does not end the request: it is answered only when the dependency call itself gives up (120 s, Node-RED's default), and then as 503 unavailable; the negotiation link calls have no explicit timeout (30 s default)"
       owner: dsp-connector
 
   - id: NEG-DSP-021
@@ -1089,9 +1086,6 @@ cases:
     unit:
       - file: services/dsp-connector/orce/tests/flows/negotiation-permit.spec.js
         test: "check-permit: a refused negotiation records its decision event, with the request correlation id"
-    gap:
-      reason: the negotiation policy check logs no decision event, for a denied negotiation or an allowed one
-      owner: dsp-connector
 
   - id: NEG-DSP-023
     title: Ingest admin check skipped when the identity check is off
@@ -1957,11 +1951,11 @@ cases:
     expect: [opa]
     unit:
       - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
-        test: test_neg_ai_049_only_columns_outside_contract_allowed_with_none
+        test: test_neg_ai_049_only_columns_outside_contract_denied
       - file: infrastructure/opa/bundle/lakehouse/lakehouse_negative_test.rego
         test: test_neg_ai_049_read_only_columns_not_granted_allowed_with_none
     gap:
-      reason: facis.contract.enforce (and lakehouse.read) answer allow with columns [] instead of a denial; the data plane takes an empty list as no column restriction (SELECT *), so a caller that forwards the client's columns would serve every column (not reachable today, the data plane always asks with [])
+      reason: facis.lakehouse.read still answers allow with columns [] instead of a denial when no requested column is granted; the data plane takes an empty list as no column restriction (SELECT *), so a caller that forwards the client's columns would serve every column (not reachable today, the data plane always asks with []). facis.contract.enforce denies in that case (NEG-AI-049 closed for it).
       owner: opa
 
   - id: NEG-AI-050
