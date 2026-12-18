@@ -44,12 +44,11 @@ test_neg_columns_outside_allow_list_not_granted if {
 	d.columns == ["hour"]
 }
 
-# known gap NEG-AI-049: asked only for columns the caller is not granted, read
-# allows with an empty column list, which the data plane reads as every column.
-# This test asserts today's answer, so it fails when the gap closes: then invert
-# it (allow == false), drop this comment and remove the gap from cases.yaml.
-test_neg_ai_049_read_only_columns_not_granted_allowed_with_none if {
+# NEG-AI-049 (closed): asked only for columns the caller is not granted, read
+# denies instead of allowing with an empty column list (which the data plane
+# would read as no restriction, SELECT *).
+test_neg_ai_049_read_only_columns_not_granted_denied if {
 	d := read with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly", "columns": ["consumer_id"]}
-	d.allow == true
-	d.columns == []
+	d.allow == false
+	contains(d.reason, "do not overlap")
 }

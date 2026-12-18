@@ -538,6 +538,118 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: facis-wstack-datastore-cassandra
+  namespace: ocm-wstack
+  labels:
+    helm.sh/chart: facis-wstack-network-policies-0.1.0
+    app.kubernetes.io/name: facis-wstack-network-policies
+    app.kubernetes.io/instance: wstack-policies
+    app.kubernetes.io/version: "1.0.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  # The store's pods: only the W-Stack namespace's pods may connect (NEG-NET-003).
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: cassandra
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "ocm-wstack"
+      ports:
+        - protocol: TCP
+          port: 9042
+---
+# Source: facis-wstack-network-policies/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: facis-wstack-datastore-postgresql
+  namespace: ocm-wstack
+  labels:
+    helm.sh/chart: facis-wstack-network-policies-0.1.0
+    app.kubernetes.io/name: facis-wstack-network-policies
+    app.kubernetes.io/instance: wstack-policies
+    app.kubernetes.io/version: "1.0.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  # The store's pods: only the W-Stack namespace's pods may connect (NEG-NET-003).
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgresql
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "ocm-wstack"
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+# Source: facis-wstack-network-policies/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: facis-wstack-datastore-redis
+  namespace: ocm-wstack
+  labels:
+    helm.sh/chart: facis-wstack-network-policies-0.1.0
+    app.kubernetes.io/name: facis-wstack-network-policies
+    app.kubernetes.io/instance: wstack-policies
+    app.kubernetes.io/version: "1.0.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  # The store's pods: only the W-Stack namespace's pods may connect (NEG-NET-003).
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "ocm-wstack"
+      ports:
+        - protocol: TCP
+          port: 6379
+---
+# Source: facis-wstack-network-policies/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: facis-wstack-datastore-openbao
+  namespace: security
+  labels:
+    helm.sh/chart: facis-wstack-network-policies-0.1.0
+    app.kubernetes.io/name: facis-wstack-network-policies
+    app.kubernetes.io/instance: wstack-policies
+    app.kubernetes.io/version: "1.0.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  # The store's pods: only the W-Stack namespace's pods may connect (NEG-NET-003).
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: openbao
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "ocm-wstack"
+      ports:
+        - protocol: TCP
+          port: 8200
+---
+# Source: facis-wstack-network-policies/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: facis-wstack-nats-clients
   namespace: infrastructure
   labels:

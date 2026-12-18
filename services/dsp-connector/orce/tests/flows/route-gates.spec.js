@@ -52,7 +52,7 @@ test('route gates: the walk reaches iam.verify on routes known to be gated', asy
     assert.deepEqual([w.gated, w.at], [true, 'dsp-cat-iam-call']);
 });
 
-test('route gates: refused — transfer read by id without a presentation', { todo: 'NEG-DSP-016: GET /dsp/transfers/:id has no iam.verify gate, and its answer carries the pull URL with its token' }, async () => {
+test('route gates: refused — transfer read by id without a presentation', async () => {
     const globalCtx = new Map();
     const created = await runNode(path.join(FLOWS, 'facis-dsp-transfers.json'), 'dsp-tx-create', {
         msg: { payload: { agreementId: 'agr-1', assetId: 'dataset:facis:net-grid-hourly' } }, env: { DSP_HMAC_SECRET: 's' }, globalCtx });
@@ -62,7 +62,7 @@ test('route gates: refused — transfer read by id without a presentation', { to
     assert.ok(w.gated, 'answered at ' + w.at + ' without a presentation: HTTP ' + (w.answer && w.answer.statusCode));
 });
 
-test('route gates: refused — catalogue dataset read by id without a presentation (catalogue mode verified)', { todo: 'NEG-DSP-017: GET /dsp/catalog/datasets/:id has no gate even when the catalogue requires a presentation' }, async () => {
+test('route gates: refused — catalogue dataset read by id without a presentation (catalogue mode verified)', async () => {
     const flowCtx = new Map([['catalogue', [{ id: 'dataset:facis:net-grid-hourly', metadata: { title: 'T' }, offers: [] }]]]);
     const w = await walk('facis-dsp-catalogue.json', 'dsp-cat-in-dataset', {
         msg: req({ id: 'dataset:facis:net-grid-hourly' }), env: { DSP_IAM_CATALOGUE: 'verified' }, flowCtx });

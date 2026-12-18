@@ -76,10 +76,31 @@ spec:
               const path = '/mnt/orce-data/settings.js';
               const MARKER = 'FACIS:dynamicsrc-patch';
               const IAM_MARKER = 'FACIS:iam-verify-patch';
+              const TIMEOUT_MARKER = 'FACIS:http-request-timeout-patch';
               let src = fs.readFileSync(path, 'utf8');
-              if (src.includes(MARKER) && src.includes(IAM_MARKER)) {
+              if (src.includes(MARKER) && src.includes(IAM_MARKER) && src.includes(TIMEOUT_MARKER)) {
                 console.log('[init-orce-settings] already applied');
                 process.exit(0);
+              }
+
+              // 1c. Bound every outgoing HTTP call (NEG-GUARD-037 / NEG-DSP-020):
+              //     a dependency that never answers must not hold a request for the
+              //     runtime's 120 s default.
+              if (!src.includes(TIMEOUT_MARKER)) {
+                const tBefore = /httpRequestTimeout\s*:\s*[0-9]+/;
+                if (tBefore.test(src)) {
+                  src = src.replace(tBefore, "httpRequestTimeout: 10000, // FACIS:http-request-timeout-patch");
+                } else {
+                  const re = /^\s*\};\s*$/gm;
+                  let lastBraceIdx = -1;
+                  let m;
+                  while ((m = re.exec(src)) !== null) lastBraceIdx = m.index;
+                  if (lastBraceIdx === -1) {
+                    console.error('[init-orce-settings] FAIL: closing `};` not found');
+                    process.exit(1);
+                  }
+                  src = src.slice(0, lastBraceIdx) + "    httpRequestTimeout: 10000, // FACIS:http-request-timeout-patch\n" + src.slice(lastBraceIdx);
+                }
               }
 
               // 1. Expand `httpStatic: '/data',` to an array form that also
