@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
 "use strict";
 
 // Local demo panel for the DSP contract lifecycle (create -> enforce ->

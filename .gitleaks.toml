@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# gitleaks config. CI runs `gitleaks detect` without --config from the repo
+# root, so this file is picked up automatically.
+#
+# Allowlist: local test fixtures only, never real secrets.
+# - services/simulation/k8s/nifi/certs/: the local NiFi test PKI is generated
+#   per machine and never committed at HEAD (fix/tc-sso-001); older commits in
+#   a PR range still contain it, the scan must not flag them.
+# - the fake JWT in infrastructure/logging/tests/pipeline.sh (a test token
+#   with a placeholder signature, already marked #gitleaks:allow in the file).
+title = "gitleaks config"
+
+[allowlist]
+  description = "Local test fixtures, never real secrets"
+  paths = [
+    '''services/simulation/k8s/nifi/certs/''',
+  ]
+  regexes = [
+    '''eyJhbGciOiJFUzI1NiJ9\.eyJzdWIiOiJ0ZXN0In0\.c2lnbmF0dXJl''',
+  ]

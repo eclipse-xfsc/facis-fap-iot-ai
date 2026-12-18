@@ -126,6 +126,7 @@ read := {"allow": true, "reason": sprintf("role may read %s.%s", [input.layer, i
 	table_unrestricted(input.layer, input.table, input.roles)
 	did_ok
 	not column_policy_conflict(input.layer, input.table, input.roles)
+
 	# NEG-AI-049: a non-empty wish list that intersects to nothing is a denial,
 	# never an allow with an empty column list (the data plane would read it as
 	# no restriction, SELECT *)

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Headless smoke test of the Contract menu of the test hub: plays the whole
 # contract scenario through the panel API (served by test-hub.js) and asserts
 # the expected verdicts, so the demo is reproducible without a browser.
