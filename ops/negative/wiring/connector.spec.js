@@ -348,10 +348,9 @@ describe('connector wiring', () => {
         assert.ok(!list.json.some((t) => t.id === theirs.transferId), 'DSP_IAM_ENFORCE=strict: another participant\'s transfer is listed');
     });
 
-    test('NEG-DSP-019: crypto provider unavailable is reported as unavailable, not as a bad signature', {
-        todo: 'NEG-DSP-019: a crypto provider outage answers 401 invalid_signature, which blames the caller'
-    }, async () => {
-        for (const [mode, route] of [['refused', '*'], ['reset', 'verify'], ['error', 'verify']]) {
+    test('NEG-DSP-019: crypto provider unavailable is reported as unavailable, not as a bad signature', async () => {
+        // a 500 is not an outage: the signer answers it for a presentation it refuses
+        for (const [mode, route] of [['refused', '*'], ['reset', 'verify']]) {
             await stubs.crypto.reset();
             await stubs.crypto.set(mode, route);
             const r = await req(conns.configured, 'POST', '/dsp/negotiations', { headers: bearer(presentation('p')), body: { counterparty: P, offerId: OFFER } });

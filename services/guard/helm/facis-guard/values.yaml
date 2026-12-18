@@ -260,6 +260,10 @@ policyEngine:
   #      opa build infrastructure/opa/bundle <deployment-data-dir> -o bundle.tar.gz
   #      kubectl create configmap facis-policy-bundle --from-file=bundle.tar.gz
   bundleConfigMap: facis-policy-bundle
+  # -- Logs every decision as JSON on the container's output (FR-IAM-010): policy, input
+  #    and result. The bundle's facis log mask takes the request headers (tokens) and the
+  #    query of signed links out: keep it in the bundle.
+  decisionLog: true
   # -- Used when enabled is false: the data API URL of the login decision.
   url: ""
   resources:

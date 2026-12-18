@@ -23,12 +23,13 @@ if (msg.statusCode !== 200 || !cr || typeof cr !== 'object') {
 const challenge = msg._guard.consentChallenge;
 const clientId = cr.client && typeof cr.client.client_id === 'string' ? cr.client.client_id : '';
 const ctx = cr.context && typeof cr.context === 'object' ? cr.context : {};
+const cid = typeof ctx.correlationId === 'string' ? ctx.correlationId : undefined;   // set at the login
 const claims = ctx.claims && typeof ctx.claims === 'object' ? ctx.claims : null;
 
 msg.method = 'PUT';
 msg.headers = { 'content-type': 'application/json', accept: 'application/json' };
 if (!cfg.firstPartyClients.includes(clientId) || !claims) {
-    node.log(JSON.stringify({ event: 'guard.consent.rejected', client_id: clientId, reason: claims ? 'client not first-party' : 'no verified claims' }));
+    node.log(JSON.stringify({ event: 'guard.consent.rejected', at: new Date().toISOString(), correlationId: cid, client_id: clientId, reason: claims ? 'client not first-party' : 'no verified claims' }));
     msg.url = cfg.hydraAdmin + '/admin/oauth2/auth/requests/consent/reject?consent_challenge=' + encodeURIComponent(challenge);
     msg.payload = JSON.stringify({ error: 'access_denied', error_description: 'The wallet login is limited to the platform applications.' });
     return [msg, null];
