@@ -206,12 +206,14 @@ function mapContractTests(tests) {
     return CR_TESTS.map((ct) => {
         const evFiles = CR_EVIDENCE[ct.id] || [];
         const matched = tests.filter((t) => (t.ids && t.ids.includes(ct.id)) || t.name.includes(ct.id) || evFiles.includes(t.file));
+        const counts = {
+            pass: matched.filter((t) => t.status === "pass").length,
+            fail: matched.filter((t) => t.status === "fail").length,
+            todo: matched.filter((t) => t.status === "todo" || t.status === "skip").length,
+        };
         let status = "not run";
-        if (matched.length) {
-            status = matched.some((t) => t.status === "fail") ? "fail"
-                : matched.every((t) => t.status === "pass") ? "pass" : "skip";
-        }
-        return { id: ct.id, name: ct.name, status, matched: matched.map((t) => ({ file: t.file, name: t.name, status: t.status })) };
+        if (matched.length) status = counts.fail ? "fail" : (counts.pass ? "pass" : "todo");
+        return { id: ct.id, name: ct.name, status, counts, matched: matched.map((t) => ({ file: t.file, name: t.name, status: t.status })) };
     });
 }
 
@@ -374,7 +376,7 @@ function renderTests(s) {
         ? x.matched.map(function(m){ return '<div><span class="mono">' + m.file + '</span> - ' + m.name + ' ' + pill(m.status) + '</div>'; }).join('')
         : '<div class="hint">no automated test mapped to this criterion: it requires the validation cluster or a manual review (see the traceability matrix)</div>';
       return '<tr class="crit" data-i="' + i + '" onclick="toggleCrit(' + i + ')" style="cursor:pointer">' +
-        '<td class="mono">' + x.id + '</td><td>' + x.name + '</td><td>' + pill(x.status) + '</td><td class="hint" style="margin:0">' + (x.matched ? x.matched.length : 0) + ' test(s)</td></tr>' +
+        '<td class="mono">' + x.id + '</td><td>' + x.name + '</td><td>' + pill(x.status) + (x.counts && x.counts.todo ? ' <span class="hint" style="margin:0">(' + x.counts.todo + ' todo)</span>' : '') + '</td><td class="hint" style="margin:0">' + (x.matched ? x.matched.length : 0) + ' test(s)</td></tr>' +
         '<tr class="crit-detail" id="crit-' + i + '" style="display:none"><td></td><td colspan="3"><div style="padding:6px 0">' + detail + '</div></td></tr>';
     }).join('');
     c.innerHTML = '<table><tr><th>test id</th><th>contractual test</th><th>status</th><th></th></tr>' + crows + '</table>';
