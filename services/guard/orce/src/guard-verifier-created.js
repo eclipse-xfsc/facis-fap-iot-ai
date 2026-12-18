@@ -14,7 +14,7 @@ const str = (x) => typeof x === 'string' && x.length > 0 && x.length < 4096;
 if ((msg.statusCode !== 201 && msg.statusCode !== 200) || !p || typeof p !== 'object' ||
     !str(p.presentationId) || !str(p.requestId) || !str(p.authorizationUrl) ||
     !p.authorizationUrl.startsWith('openid4vp://')) {
-    node.log(JSON.stringify({ event: 'guard.verifier.error', step: 'create', http: msg.statusCode }));
+    node.log(JSON.stringify({ event: 'guard.verifier.error', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, step: 'create', http: msg.statusCode }));
     return fail(502, 'Login unavailable', 'The credential verifier could not create the request. Try again later.');
 }
 

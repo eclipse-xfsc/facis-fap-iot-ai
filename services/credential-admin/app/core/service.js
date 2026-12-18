@@ -4,6 +4,7 @@
 // stays inside the principal's organisation.
 'use strict';
 const P = require('./policy');
+const { correlationId } = require('./store');
 
 const OFFER_TTL_MS = 3600000;          // the issuer keeps an offer for an hour
 const FOLLOW_MS = 2 * 3600000;         // an offer is followed at the issuer for two hours at most
@@ -141,7 +142,7 @@ class Service {
         if (open >= OPEN_OFFERS_MAX) throw new Invalid('you already have ' + open + ' offers waiting: use one, or wait an hour');
         const o = await this.issuer.offer(g.roles, P.credentialClaims(p, g));
         if (!o || typeof o.id !== 'string' || typeof o.offer !== 'string') throw new Error('the issuer returned no offer');
-        g.credentials.push({ offerId: o.id, state: 'offered', created: this.now(), roles: g.roles });
+        g.credentials.push({ offerId: o.id, state: 'offered', created: this.now(), roles: g.roles, correlationId: correlationId() });
         this.store.record({ action: 'offer.created', orgDid: p.orgDid, actor: p.sub, subject: p.sub, credential: o.id, roles: g.roles });
         this.store.save();
         return { id: o.id, offer: o.offer, qr: o.qr, title: o.title };
@@ -175,7 +176,7 @@ class Service {
                 if (P.statusEntry(s.status, this.issuerOrigin)) c.status = s.status;
                 else c.statusError = 'issued without a usable status list entry: it cannot be revoked here';
                 this.store.record({ action: 'credential.issued', orgDid: g.orgDid, actor: g.sub, subject: g.sub, credential: c.offerId,
-                    revocable: !!c.status });
+                    revocable: !!c.status, correlationId: c.correlationId || correlationId() });
                 // redeemed after the grant changed or was withdrawn: revoke at once
                 if (wasWithdrawn || g.withdrawn || JSON.stringify(c.roles) !== JSON.stringify(g.roles)) await this.revoke(g, c, null, 'redeemed after the grant changed');
                 changed = true;

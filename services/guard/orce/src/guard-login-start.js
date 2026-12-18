@@ -3,7 +3,9 @@
 // browser here. Checks the challenge, the configuration and the lockout of
 // the client address, then asks the authorization server's admin API for the
 // login request.
-// Outputs: 1 = admin API request, 2 = error page.
+// The login gets its correlation id here: every event of this login, the
+// policy engine's decision included, carries it (FR-IAM-010).
+// libs: crypto. Outputs: 1 = admin API request, 2 = error page.
 const cfg = global.get('guardConfig');
 const fail = (code, title, text) => {
     msg._guardError = { code, title, text };
@@ -29,15 +31,16 @@ const addr = (cfg.proxyHops > 0 && xff.length >= cfg.proxyHops)
     ? xff[xff.length - cfg.proxyHops]
     : (msg.req.ip || 'unknown');
 
+const cid = crypto.randomUUID();
 const now = Date.now();
 const locks = flow.get('guardLockouts') || {};
 const lock = locks['addr:' + addr];
 if (lock && lock.until > now) {
-    node.log(JSON.stringify({ event: 'guard.login.locked', key: 'addr', until: new Date(lock.until).toISOString() }));
+    node.log(JSON.stringify({ event: 'guard.login.locked', at: new Date().toISOString(), correlationId: cid, key: 'addr', until: new Date(lock.until).toISOString() }));
     return fail(429, 'Too many failed attempts', 'Logins from this address are paused for a while. Try again later or contact the platform administrator.');
 }
 
-msg._guard = { challenge, addr };
+msg._guard = { challenge, addr, cid };
 msg.method = 'GET';
 msg.url = cfg.hydraAdmin + '/admin/oauth2/auth/requests/login?login_challenge=' + encodeURIComponent(challenge);
 msg.headers = { accept: 'application/json' };

@@ -14,7 +14,7 @@ try {
     restart = null;
 }
 if (msg.statusCode !== 204 || !restart) {
-    node.log(JSON.stringify({ event: 'guard.session.error', step: 'end', http: msg.statusCode }));
+    node.log(JSON.stringify({ event: 'guard.session.error', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, step: 'end', http: msg.statusCode }));
     msg._guardError = { code: 502, title: 'Login unavailable', text: 'Start the login again from the application.' };
     return [null, msg];
 }
