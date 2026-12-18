@@ -31,7 +31,8 @@ clients:
     # up.sh), sent as client_secret_basic
     confidential: true
     redirectUris: [https://localhost:8443/nifi-api/access/oidc/callback, https://127.0.0.1:8443/nifi-api/access/oidc/callback]
-    postLogoutRedirectUris: [https://localhost:8443/nifi/, https://127.0.0.1:8443/nifi/]
+    # NiFi's logout returns to /nifi/logout-complete (matched exactly)
+    postLogoutRedirectUris: [https://localhost:8443/nifi/logout-complete, https://127.0.0.1:8443/nifi/logout-complete]
     audience: [facis-nifi]
     # NiFi requests the standard OIDC scopes openid + email (hardcoded in its
     # client registration), so the client must allow both

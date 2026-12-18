@@ -137,7 +137,12 @@ clients: []
 #    name: NiFi
 #    # NiFi OIDC callback (see services/simulation/k8s/nifi/nifi-oidc-patch.yaml)
 #    redirectUris: [https://<nifi-host>:8443/nifi-api/access/oidc/callback]
-#    postLogoutRedirectUris: [https://<nifi-host>:8443/nifi/]
+#    # NiFi 2.x asks to come back to /nifi/logout-complete after logout. It
+#    # always writes the port (443 included) and puts a proxy path prefix in
+#    # both this address and its callback, so register both the same way. The
+#    # login provider matches it exactly and refuses the logout otherwise, so
+#    # the login session is not ended.
+#    postLogoutRedirectUris: [https://<nifi-host>:8443/nifi/logout-complete]
 #    audience: [facis-nifi]
 #    # NiFi hardcodes the scopes openid + email in its OIDC client registration
 #    scope: "openid email"

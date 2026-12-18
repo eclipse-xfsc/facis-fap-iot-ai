@@ -17,10 +17,14 @@
 # alone grants nothing.
 #
 # The OAuth2 client `facis-nifi` must be registered on the guard
-# (services/guard/helm/facis-guard/values.yaml): confidential, redirect URI
-# https://<nifi-host>:8443/nifi-api/access/oidc/callback, scope "openid email"
-# (NiFi requests openid + email hardcoded). Allowed roles in the login policy
-# deployment data: administrator/operator.
+# (services/guard/helm/facis-guard/values.yaml): confidential, scope "openid
+# email" (NiFi requests openid + email hardcoded), redirect URI
+# https://<nifi-host>:<port>/nifi-api/access/oidc/callback and post-logout
+# redirect URI https://<nifi-host>:<port>/nifi/logout-complete. NiFi always
+# writes the port, 443 included: behind the cluster ingress <port> is 443
+# (https://<nifi-host>:443/...), and a proxy path prefix goes into both. The
+# guard matches both exactly. Allowed roles in the login policy deployment
+# data: administrator/operator.
 #
 # Apply:
 #   kubectl apply -f infrastructure/stackable/guard-oidc-authenticationclass.yaml

@@ -184,6 +184,11 @@ with the kind gateway; on Docker Desktop/macOS the extra address is refused).
    See [`services/simulation/k8s/nifi/README.md`](../../simulation/k8s/nifi/README.md) for
    the per-machine settings and the wallet DID.
 
+   Then log out from NiFi's user menu: the logout goes through the guard and comes back
+   to NiFi's logout page (`https://localhost:8443/nifi/logout-complete`). A guard page with
+   `invalid_request` about `post_logout_redirect_uri` means the `facis-nifi` client's
+   `postLogoutRedirectUris` does not match the address NiFi sent.
+
 Gotchas:
 
 - Port-forwards die with the shell that started them, and the NiFi one also stops after a
