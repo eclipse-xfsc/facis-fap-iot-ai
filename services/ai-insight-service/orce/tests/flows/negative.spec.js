@@ -282,6 +282,42 @@ test("jwks: an unknown kid does not refetch the keys on every request", async ()
         assert.ok(ctx.fetches - before <= 1, `fetched ${ctx.fetches - before} times for 5 requests`);
     });
 
+test("jwks: a key rotation is picked up by one throttled refetch, then unknown kids stay bounded", async () => {
+    // the issuer rotates: a second key, published in the JWKS after the rotation
+    const pair2 = await jose.generateKeyPair("RS256", { extractable: true });
+    const jwk2 = await jose.exportJWK(pair2.publicKey);
+    const jwksAfter = { keys: [...jwks.keys, Object.assign(jwk2, { kid: "k2", alg: "RS256", use: "sig" })] };
+    const ctx = { global: new Map() };
+    let answer = { status: 200, body: jwks };
+    ctx.jwks = () => answer;
+    // warm the cache with a valid token
+    let r = await play(...ANOMALY, Object.assign(ctx, { authorization: bearer(await token()), opa: opaRecorder().client }));
+    assert.equal(r.status, "passed");
+    const afterWarm = ctx.fetches;
+    // rotation: the JWKS now serves k2, a token signed with k2 arrives
+    answer = { status: 200, body: jwksAfter };
+    r = await play(...ANOMALY, Object.assign(ctx, { authorization: bearer(await token({}, { kid: "k2", signer: pair2.privateKey })), opa: opaRecorder().client }));
+    assert.equal(r.status, "passed", "the rotated key is accepted after one refetch, not after the whole TTL");
+    assert.equal(ctx.fetches, afterWarm + 1, "exactly one refetch for the rotation");
+    // a flood of unknown kids within the throttle window: no more fetches, all 401
+    for (let i = 0; i < 5; i++) {
+        r = await play(...ANOMALY, Object.assign(ctx, { authorization: bearer(await token({}, { kid: "zz" + i })) }));
+        assert.equal(r.status, 401);
+    }
+    assert.equal(ctx.fetches, afterWarm + 1, "no refetch per unknown kid inside the window");
+});
+
+test("jwks: after the throttle window an unknown kid refetches again", async () => {
+    const ctx = { global: new Map() };
+    await play(...ANOMALY, Object.assign(ctx, { authorization: bearer(await token()), opa: opaRecorder().client }));
+    const before = ctx.fetches;
+    // pretend the last forced refetch was 31 s ago (default window: 30 s)
+    ctx.global.get("aiInsightAuthJwksCache").forcedAt = Date.now() - 31 * 1000;
+    const r = await play(...ANOMALY, Object.assign(ctx, { authorization: bearer(await token({}, { kid: "later" })) }));
+    assert.equal(r.status, 401, "the JWKS still has no such key");
+    assert.equal(ctx.fetches, before + 1, "the refetch happened once the window had passed");
+});
+
 test("jwks: a failed fetch reaches the verifier, which answers 503", () => {
         const nodes = readFlow("ai-insight-auth.json");
         const fetch = nodes.find((n) => n.id === "http_jwks_fetch");
