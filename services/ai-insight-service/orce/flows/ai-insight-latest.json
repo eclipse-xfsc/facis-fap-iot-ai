@@ -228,6 +228,22 @@
         "http_resp_latest_auth_json"
       ],
       [
+        "fn_lakehouse_reads_latest"
+      ]
+    ]
+  },
+  {
+    "id": "fn_lakehouse_reads_latest",
+    "type": "function",
+    "z": "tab_ai_insight_latest",
+    "name": "Declare no lakehouse reads",
+    "func": "// This endpoint reads no lakehouse table: it says so explicitly, so the\n// aiinsight.policy gate runs its checks instead of failing closed on a\n// missing declaration (a missing msg._lakehouseReads is refused).\nmsg._lakehouseReads = [];\nreturn msg;\n",
+    "outputs": 1,
+    "noerr": 0,
+    "x": 560,
+    "y": 120,
+    "wires": [
+      [
         "link_call_policy_latest"
       ]
     ]

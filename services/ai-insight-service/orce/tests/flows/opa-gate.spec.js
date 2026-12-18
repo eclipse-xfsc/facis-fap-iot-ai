@@ -101,12 +101,22 @@ test(`opa gate ${NODE}: lakehouse deny -> 403 naming layer.table`, async () => {
     assert.match(outs[1].payload.detail, /lakehouse read gold\.streetlight_zone_hourly/);
 });
 
-test(`opa gate ${NODE}: no lakehouse reads declared -> 500 fail closed, no lakehouse call`, async () => {
+test(`opa gate ${NODE}: no lakehouse reads declared (missing msg._lakehouseReads) -> 500 fail closed, no lakehouse call`, async () => {
     const { client, calls } = opaMock(async () => ({ status: 200, body: { result: { allow: true, reason: "ok" } } }));
-    const { outs } = await run(client, { reads: [] });
+    // a missing declaration is a misconfiguration: refuse, never skip the table checks
+    const { outs } = await run(client, { msg: { _lakehouseReads: undefined } });
     assert.equal(outs[1] && outs[1].statusCode, 500);
     assert.match(outs[1].payload.detail, /no lakehouse reads declared/);
     assert.equal(calls.filter((c) => c.path.includes("lakehouse")).length, 0);
+});
+
+test(`opa gate ${NODE}: an endpoint that declares an empty list reads no table -> continue, no lakehouse call`, async () => {
+    const { client, calls } = opaMock(async () => ({ status: 200, body: { result: { allow: true, reason: "ok" } } }));
+    const { outs } = await run(client, { reads: [] });
+    assert.ok(outs[0] && !outs[0].statusCode, "first output must be the untouched msg (continue)");
+    assert.equal(outs[1], null);
+    assert.equal(calls.length, 1, "only ai_insight/allow was asked");
+    assert.equal(calls[0].path, "/v1/data/facis/ai_insight/allow");
 });
 
 test(`opa gate ${NODE}: engine unreachable -> 503 fail closed, denial logged`, async () => {

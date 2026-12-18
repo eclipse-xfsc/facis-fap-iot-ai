@@ -168,7 +168,8 @@ metadata:
   labels:
     {{- include "facis-wstack-network-policies.labels" $root | nindent 4 }}
 spec:
-  # The store's pods: only the W-Stack namespace's pods may connect (NEG-NET-003).
+  # The store's pods: the W-Stack namespace's pods, plus the store's extraCallers,
+  # may connect (NEG-NET-003).
   podSelector:
     matchLabels:
       {{- toYaml (required (printf "%s: podLabels is required (an empty map would select every pod of the namespace)" $where) $store.podLabels) | nindent 6 }}
@@ -179,6 +180,16 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ $ns | quote }}
+        {{- range $caller := $store.extraCallers | default list }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required (printf "%s: an extraCallers entry needs a namespace" $where) $caller.namespace | quote }}
+          {{- if $caller.podLabels }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $caller.podLabels | nindent 14 }}
+          {{- end }}
+        {{- end }}
       ports:
         - protocol: TCP
           port: {{ required (printf "%s: port is required" $where) $store.port }}

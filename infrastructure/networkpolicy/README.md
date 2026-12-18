@@ -47,9 +47,15 @@ Not gateway backends: storage, policy, the SD-JWT service and the demo offering
 bootstrap.
 
 The databases (Cassandra, PostgreSQL, Redis) and OpenBao are selected by their
-own policies (`datastores` in the chart's values): only the W-Stack namespace's
-pods may connect to them, on the store's port, so a stranger pod cannot reach
-them (NEG-NET-003). Egress is not restricted, here or on the platform's own
+own policies (`datastores` in the chart's values): the W-Stack namespace's pods,
+plus the store's `extraCallers`, may connect to them, on the store's port, so
+a stranger pod cannot reach them (NEG-NET-003). `extraCallers` is a list of
+`{namespace, podLabels}`; without `podLabels` the whole namespace is allowed.
+OpenBao allows its own namespace by default: the operator, the provisioner and
+the Postgres credential synchronisation job run there. A store installed in
+another namespace than the W-Stack's needs its `namespace` set: empty means the
+W-Stack namespace, and a policy created there for a store that is not selects
+nothing, silently. Egress is not restricted, here or on the platform's own
 pods.
 
 NATS subject permissions are a NATS server setting, not a NetworkPolicy: the

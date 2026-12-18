@@ -81,6 +81,13 @@ Name of the LLM API keys Secret.
 {{- end }}
 
 {{/*
+Name of the ConfigMap holding the extra CA PEM (key extra-ca.pem).
+*/}}
+{{- define "facis-ai-insight-ui.extraCaConfigMapName" -}}
+{{- printf "%s-extra-ca" (include "facis-ai-insight-ui.fullname" .) }}
+{{- end }}
+
+{{/*
 Render the flows JSON content.
 Priority: .Values.flows.inlineContent > .Files.Get .Values.flows.filePath > placeholder.
 */}}
