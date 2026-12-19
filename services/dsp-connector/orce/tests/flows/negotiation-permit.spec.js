@@ -145,7 +145,7 @@ test('read and terminate: iam.verify first, the counterparty only, never from a 
     }
 });
 
-test('check-permit: a refused negotiation records its decision event, with the request correlation id', { todo: 'NEG-DSP-022: a negotiation the policy denies logs no decision event' }, async () => {
+test('check-permit: a refused negotiation records its decision event, with the request correlation id', async () => {
     const globalCtx = published();
     const c = await run(FLOW_NEG, 'dsp-neg-create', baseMsg({}, { counterparty: HOLDER_DID, offerId: OFFER }), ENV, globalCtx);
     const msg = Object.assign(c.out[0], { _iamCorrelationId: 'corr-1', payload: { result: { allow: false, reason: 'offer not visible in catalogue' } } });

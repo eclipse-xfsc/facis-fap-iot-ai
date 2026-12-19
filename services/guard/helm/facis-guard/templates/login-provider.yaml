@@ -126,6 +126,7 @@ spec:
               cat > settings.js <<'JS'
               module.exports = Object.assign({}, require('./settings.base.js'), {
                   functionExternalModules: true,
+                  httpRequestTimeout: {{ mul (required "loginProvider.requestTimeoutSeconds must be at least 1" $lp.requestTimeoutSeconds) 1000 }},
                   httpAdminRoot: false
               });
               JS

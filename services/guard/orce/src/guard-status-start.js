@@ -25,6 +25,7 @@ if (a.status === 'error') return answer(200, { state: 'error' });
 if (Date.now() > a.expires) {
     a.status = 'expired';
     flow.set('guardAttempts', attempts);
+    node.log(JSON.stringify({ event: 'guard.login.unfinished', at: new Date().toISOString(), correlationId: a.cid, reason: 'expired', client_id: a.appClient }));
     return answer(200, { state: 'expired' });
 }
 if (a.status === 'expired') return answer(200, { state: 'expired' });
@@ -33,7 +34,7 @@ if (a.busy) return answer(200, { state: 'pending' });
 a.busy = true;
 flow.set('guardAttempts', attempts);
 
-msg._guard = { attemptId: id };
+msg._guard = { attemptId: id, cid: a.cid };
 const v = cfg.verifier;
 msg.method = 'GET';
 msg.url = v.base + v.recordPath.replace('{state}', encodeURIComponent(a.state));

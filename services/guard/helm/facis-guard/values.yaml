@@ -215,6 +215,11 @@ loginProvider:
   #    another credential's status: check it with a revoked credential.
   statusListBitOrder: msb
   attemptTtlSeconds: 300
+  # -- How long the login provider waits for each answer of the services it calls
+  #    (verifier, authorization server, policy engine, status lists). Past it, the
+  #    browser gets an error page instead of a page that keeps loading (ORCE's own
+  #    default is 120 s).
+  requestTimeoutSeconds: 10
   # -- Remembered login (single sign-on across the applications), in seconds.
   #    0 (default): every login asks the wallet. Otherwise a presented login
   #    also logs the browser in to the other applications for that long (never
@@ -260,6 +265,10 @@ policyEngine:
   #      opa build infrastructure/opa/bundle <deployment-data-dir> -o bundle.tar.gz
   #      kubectl create configmap facis-policy-bundle --from-file=bundle.tar.gz
   bundleConfigMap: facis-policy-bundle
+  # -- Logs every decision as JSON on the container's output (FR-IAM-010): policy, input
+  #    and result. The bundle's facis log mask takes the request headers (tokens) and the
+  #    query of signed links out: keep it in the bundle.
+  decisionLog: true
   # -- Used when enabled is false: the data API URL of the login decision.
   url: ""
   resources:

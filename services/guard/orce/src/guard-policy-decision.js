@@ -23,7 +23,7 @@ if (!cfg || !cfg.ok || !a) return refuse('configuration or attempt missing', fal
 let body = msg.payload;
 if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }
 if (msg.statusCode !== 200 || !body || typeof body !== 'object' || !('result' in body)) {
-    node.log(JSON.stringify({ event: 'guard.policy.error', http: msg.statusCode }));
+    node.log(JSON.stringify({ event: 'guard.policy.error', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, http: msg.statusCode }));
     return refuse('policy engine unavailable', false);
 }
 // facis.login returns {allow, reason}; a plain boolean is accepted too
@@ -40,7 +40,7 @@ if (c.email) display.email = c.email;
 msg.method = 'PUT';
 msg.url = cfg.hydraAdmin + '/admin/oauth2/auth/requests/login/accept?login_challenge=' + encodeURIComponent(a.challenge);
 msg.headers = { 'content-type': 'application/json', accept: 'application/json' };
-const accept = { subject: g.holder, remember: false, amr: ['vp'], context: { claims, display, issuer: c.issuer } };
+const accept = { subject: g.holder, remember: false, amr: ['vp'], context: { claims, display, issuer: c.issuer, correlationId: g.cid } };
 if (a.remembered) {
     // a remembered login: the authorization server keeps the session as it is
     accept.remember = true;

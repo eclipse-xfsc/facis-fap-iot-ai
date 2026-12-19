@@ -45,9 +45,14 @@ login (Keycloak mode): [docs/keycloak-broker.md](docs/keycloak-broker.md).
 
 Refusals caused by the presentation count as failures: five within 15 minutes lock the client
 address and the holder out for 15 minutes. Failures of the platform (verifier, status list or
-policy engine unavailable) do not count. `GET /guard/admin/lockouts` lists the lockouts and
+policy engine unavailable) do not count; the guard waits 10 seconds for each answer
+(`loginProvider.requestTimeoutSeconds`), then shows an error page. `GET /guard/admin/lockouts` lists the lockouts and
 `DELETE /guard/admin/lockouts?key=...` lifts one (bearer admin token, inside the cluster only).
-Every decision is logged as a JSON line without credential content.
+Every decision is logged as a JSON line without credential content. The events of one login share
+a `correlationId`, which the policy engine's decision log repeats as `input.correlation_id`. A login
+that ends without a verdict is logged as `guard.login.unfinished`: when the verifier refuses a
+presentation, it may tell the wallet only, so after 30 seconds the login page says so and offers to
+start again.
 
 ## Remembered login (single sign-on)
 
