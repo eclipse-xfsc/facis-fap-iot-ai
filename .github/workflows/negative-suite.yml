@@ -100,7 +100,7 @@ jobs:
 
       - name: Set up Helm
         # the wiring tests take each service's environment from its chart (helm template)
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@v5
         with:
           version: v3.16.4
 
