@@ -280,14 +280,14 @@ Flow D locally, step by step:
    row predicate), `facis.lakehouse/row_filter` (row level: `data_analyst`
    gets the H1 2026 date window, `operator` the from-2026-10-01 window, any
    other role is denied), `facis.lakehouse/read` columns (role allow-list:
-   analyst hides `cost_eur`, operator sees only `hour/zone_id/net_grid_kw`),
+   analyst hides the price/cost columns, operator sees only `hour`/`net_grid_kw`),
    and `facis.contract/enforce` for the two ODRL contract types (profile
    verification + date window + columns).
 3b. **Filtered data preview**: `POST /demo/data` (Bearer required) asks OPA
    `facis.lakehouse.enforce` with the token's verified claims, then applies
    the returned row predicate and column projection to the canned
    `gold.net_grid_hourly` rows and renders them as a table: `data_analyst`
-   sees the 4 H1-2026 rows without `cost_eur`, `administrator` sees all 9
+   sees the 4 H1-2026 rows without the price/cost columns, `administrator` sees all 9
    rows with all columns (the unfiltered contrast), `data_scientist` gets
    403 (no row filter for that role). The predicate and column list shown
    are the ones OPA returned.
@@ -321,7 +321,7 @@ the mock on :8090 and the UI on :3000 running:
 
 1. **Login as `data_analyst`** in the UI, open **My Data**: the list shows
    exactly the 4 rows of `gold.net_grid_hourly` in the H1 2026 window, and
-   the `cost_eur` column is absent (column allow-list of the ODRL contract
+   the price/cost columns are absent (column allow-list of the ODRL contract
    `urn:facis:contract:net-grid-hourly:analytics-h1-2026`).
 2. **Log out, login as `administrator`**, open **My Data** again: all 9
    rows and all 6 columns are shown, because the contract

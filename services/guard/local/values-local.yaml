@@ -44,6 +44,9 @@ loginProvider:
     api: cvs-1.3
     tenant: fap
     permissionSet: facis-login
+  # remembered login (single sign-on) on, so the e2e suite plays its
+  # section 5 instead of skipping it
+  rememberForSeconds: 900
   statusListOrigins: [http://guard-stub-verifier:8080]
   webWallets:
     - name: Test web wallet

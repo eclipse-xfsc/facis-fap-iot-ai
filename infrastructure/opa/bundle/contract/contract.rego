@@ -18,7 +18,9 @@
 #     -> {"allow": bool, "reason": str, "predicate": str, "columns": [...]}
 #        full enforcement: profile verification + table/column gate +
 #          row predicate composed of the contract's date window AND the
-#          role-matching lakehouse row filter + column selection.
+#          role-matching lakehouse row filter + column selection, where the
+#          selected columns are intersected with the contract's own
+#          "columns" term (empty = no extra restriction).
 #
 # Deny by default; claims are input only, never negotiated by the client.
 package facis.contract
@@ -42,13 +44,17 @@ ts_literal(iso) := s if {
 }
 
 # the contract's date window as a SQL WHERE fragment on the table's time
-# column; an empty date_to means open-ended, an empty date_from means the
+# column; an empty date_to means open-ended, an empty date_from means no lower
+# bound (the upper bound alone is still emitted); both empty means the
 # contract carries no date bound at all (e.g. the admin full-access contract)
 date_predicate(c) := "" if {
 	object.get(c, "date_from", "") == ""
-}
-
-date_predicate(c) := p if {
+	object.get(c, "date_to", "") == ""
+} else := p if {
+	object.get(c, "date_from", "") == ""
+	object.get(c, "date_to", "") != ""
+	p := sprintf("%s < TIMESTAMP '%s'", [c.time_column, ts_literal(c.date_to)])
+} else := p if {
 	object.get(c, "date_from", "") != ""
 	object.get(c, "date_to", "") != ""
 	p := sprintf("%s >= TIMESTAMP '%s' AND %s < TIMESTAMP '%s'", [c.time_column, ts_literal(c.date_from), c.time_column, ts_literal(c.date_to)])
@@ -65,6 +71,28 @@ combine_predicates(a, b) := p if {
 	p := b
 } else := p if {
 	p := sprintf("(%s) AND (%s)", [a, b])
+}
+
+# --- contract column restriction ---------------------------------------------
+# The contract's own "columns" list is a column-level contract term: the
+# selected columns are the intersection of what the role allow-list grants and
+# what the contract names. An absent or empty list means no restriction beyond
+# the role allow-list (e.g. the admin full-access contract). Values come from
+# the vocabulary, never from the client.
+contract_columns(c) := object.get(c, "columns", [])
+
+intersect_columns(a, b) := [x | some x in a; some y in b; x == y]
+
+restricted_columns(granted, c) := granted if {
+	contract_columns(c) == []
+} else := intersect_columns(granted, contract_columns(c))
+
+# a contract that names columns must overlap the columns the caller may see;
+# an empty intersection is a deny, never "allow with zero columns" (the data
+# plane builds SELECT * for an empty column list)
+empty_column_intersection(granted, c) if {
+	contract_columns(c) != []
+	intersect_columns(granted, contract_columns(c)) == []
 }
 
 # --- user profile verification ----------------------------------------------
@@ -91,7 +119,7 @@ profile := {"allow": true, "reason": sprintf("profile matches contract %s", [inp
 } else := {"allow": false, "reason": sprintf("no caller role is admitted by contract %s", [input.contract_type])}
 
 # --- full contract enforcement ----------------------------------------------
-enforce := {"allow": true, "reason": sprintf("contract %s enforced on %s.%s", [input.contract_type, contract.layer, contract.table]), "predicate": p, "columns": r.columns} if {
+enforce := {"allow": true, "reason": sprintf("contract %s enforced on %s.%s", [input.contract_type, contract.layer, contract.table]), "predicate": p, "columns": restricted_columns(r.columns, contract)} if {
 	contract_known
 	profile.allow
 	r := data.facis.lakehouse.read with input as {
@@ -110,8 +138,20 @@ enforce := {"allow": true, "reason": sprintf("contract %s enforced on %s.%s", [i
 	}
 	f.allow
 	p := combine_predicates(date_predicate(contract), f.predicate)
+	not empty_column_intersection(r.columns, contract)
 } else := {"allow": false, "reason": sprintf("unknown contract type: %s", [input.contract_type]), "predicate": "", "columns": []} if {
 	not contract_known
+} else := {"allow": false, "reason": "contract columns do not overlap the columns the caller's roles may see", "predicate": "", "columns": []} if {
+	contract_known
+	r := data.facis.lakehouse.read with input as {
+		"roles": input.roles,
+		"org_did": object.get(input, "org_did", ""),
+		"layer": contract.layer,
+		"table": contract.table,
+		"columns": object.get(input, "columns", []),
+	}
+	r.allow
+	empty_column_intersection(r.columns, contract)
 } else := {"allow": false, "reason": profile.reason, "predicate": "", "columns": []} if {
 	contract_known
 	not profile.allow
@@ -153,7 +193,13 @@ enforce_org := {"allow": true, "reason": sprintf("org-level contract %s enforced
 	contract_known
 	object.get(input, "dataset", "") == contract.dataset
 	key := sprintf("%s.%s", [contract.layer, contract.table])
-	cols := object.get(data.facis.vocabulary.lakehouse.column_policy[key], "default", [])
+	cols := restricted_columns(object.get(data.facis.vocabulary.lakehouse.column_policy[key], "default", []), contract)
+	not empty_column_intersection(object.get(data.facis.vocabulary.lakehouse.column_policy[key], "default", []), contract)
 } else := {"allow": false, "reason": sprintf("unknown contract type: %s", [input.contract_type]), "predicate": "", "columns": []} if {
 	not contract_known
+} else := {"allow": false, "reason": "contract columns do not overlap the table's default columns", "predicate": "", "columns": []} if {
+	contract_known
+	object.get(input, "dataset", "") == contract.dataset
+	key := sprintf("%s.%s", [contract.layer, contract.table])
+	empty_column_intersection(object.get(data.facis.vocabulary.lakehouse.column_policy[key], "default", []), contract)
 } else := {"allow": false, "reason": sprintf("contract %s does not cover dataset %s", [input.contract_type, object.get(input, "dataset", "")]), "predicate": "", "columns": []}
