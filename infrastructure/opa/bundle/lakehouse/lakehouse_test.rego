@@ -68,8 +68,17 @@ test_rowfilter_operator_recent_window if {
 	d.predicate == "hour >= TIMESTAMP '2026-10-01 00:00:00'"
 }
 
-test_rowfilter_unlisted_role_denies if {
+# data_scientist is an AI Insight role (ai_insight.allowed_roles): its row
+# filter entry carries an empty predicate, i.e. the full table within the
+# column policy — AI Insight must answer 200 for it (docs/demo-scenario-d.md)
+test_rowfilter_data_scientist_full_table_allowed if {
 	d := row_filter with input as {"roles": ["data_scientist"], "layer": "gold", "table": "net_grid_hourly"}
+	d.allow == true
+	d.predicate == ""
+}
+
+test_rowfilter_unlisted_role_denies if {
+	d := row_filter with input as {"roles": ["data_engineer"], "layer": "gold", "table": "net_grid_hourly"}
 	d.allow == false
 	d.reason == "no row-level filter matches this caller's claims"
 }
@@ -77,22 +86,22 @@ test_rowfilter_unlisted_role_denies if {
 # --- column policy ------------------------------------------------------------
 
 # gold.net_grid_hourly has a column policy: the analyst allow-list hides
-# cost_eur; operator gets an even narrower list
+# avg_price_eur_per_kwh/estimated_hourly_cost_eur; operator gets an even narrower list
 test_columns_analyst_allow_list if {
 	d := read with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly", "columns": []}
 	d.allow == true
-	d.columns == ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw"]
+	d.columns == ["hour", "avg_consumption_kw", "avg_generation_kw", "net_grid_kw"]
 }
 
 test_columns_operator_narrower_list if {
 	d := read with input as {"roles": ["operator"], "layer": "gold", "table": "net_grid_hourly", "columns": []}
 	d.allow == true
-	d.columns == ["hour", "zone_id", "net_grid_kw"]
+	d.columns == ["hour", "net_grid_kw"]
 }
 
 # requested columns are intersected with the granted list
 test_columns_requested_intersected if {
-	d := read with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly", "columns": ["hour", "cost_eur"]}
+	d := read with input as {"roles": ["data_analyst"], "layer": "gold", "table": "net_grid_hourly", "columns": ["hour", "avg_price_eur_per_kwh"]}
 	d.allow == true
 	d.columns == ["hour"]
 }
@@ -110,11 +119,11 @@ test_enforce_combines_read_and_row_filter if {
 	d := enforce with input as {"roles": ["data_analyst"], "org_did": "did:web:org-x.example.org", "layer": "gold", "table": "net_grid_hourly", "columns": []}
 	d.allow == true
 	d.predicate == "hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00'"
-	d.columns == ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw"]
+	d.columns == ["hour", "avg_consumption_kw", "avg_generation_kw", "net_grid_kw"]
 }
 
 test_enforce_denies_when_row_filter_denies if {
-	d := enforce with input as {"roles": ["data_scientist"], "layer": "gold", "table": "net_grid_hourly", "columns": []}
+	d := enforce with input as {"roles": ["data_engineer"], "layer": "gold", "table": "net_grid_hourly", "columns": []}
 	d.allow == false
 }
 
@@ -198,5 +207,5 @@ test_rowfilter_admin_plus_analyst_no_conflict if {
 test_columns_admin_gets_default_list if {
 	d := read with input as {"roles": ["administrator"], "layer": "gold", "table": "net_grid_hourly", "columns": []}
 	d.allow == true
-	d.columns == ["hour", "zone_id", "consumption_kw", "generation_kw", "net_grid_kw", "cost_eur"]
+	d.columns == ["hour", "avg_consumption_kw", "avg_generation_kw", "net_grid_kw", "avg_price_eur_per_kwh", "estimated_hourly_cost_eur"]
 }

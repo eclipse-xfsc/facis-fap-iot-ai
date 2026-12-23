@@ -51,18 +51,19 @@
       }
     },
     "offers": {
-          "offer:facis:net-grid-hourly:read": "dataset:facis:net-grid-hourly",
-          "offer:facis:net-grid-hourly:operations-recent": "dataset:facis:net-grid-hourly",
-          "offer:facis:net-grid-hourly:admin-full": "dataset:facis:net-grid-hourly",
-          "offer:facis:energy-balance-hourly:read": "dataset:facis:energy-balance-hourly",
-          "offer:facis:anomaly-candidates:read": "dataset:facis:anomaly-candidates",
-          "offer:facis:event-impact-daily:read": "dataset:facis:event-impact-daily",
-          "offer:facis:weather-hourly:read": "dataset:facis:weather-hourly",
-          "offer:facis:streetlight-zone-hourly:read": "dataset:facis:streetlight-zone-hourly",
-          "offer:facis:modbus-ingest-raw:read": "dataset:facis:modbus-ingest-raw",
-          "offer:facis:opcua-ingest-raw:read": "dataset:facis:opcua-ingest-raw"
+      "offer:facis:net-grid-hourly:read": "dataset:facis:net-grid-hourly",
+      "offer:facis:net-grid-hourly:operations-recent": "dataset:facis:net-grid-hourly",
+      "offer:facis:net-grid-hourly:admin-full": "dataset:facis:net-grid-hourly",
+      "offer:facis:energy-balance-hourly:read": "dataset:facis:energy-balance-hourly",
+      "offer:facis:anomaly-candidates:read": "dataset:facis:anomaly-candidates",
+      "offer:facis:event-impact-daily:read": "dataset:facis:event-impact-daily",
+      "offer:facis:weather-hourly:read": "dataset:facis:weather-hourly",
+      "offer:facis:streetlight-zone-hourly:read": "dataset:facis:streetlight-zone-hourly",
+      "offer:facis:modbus-ingest-raw:read": "dataset:facis:modbus-ingest-raw",
+      "offer:facis:opcua-ingest-raw:read": "dataset:facis:opcua-ingest-raw"
     },
-    "comment_offers": "the negotiable offers and the dataset each one is for: the published DSP catalogue (services/dsp-connector/orce/config/datasets.json). An offer the connector derives from a new lakehouse table is denied until it is added here"  },
+    "comment_offers": "the negotiable offers and the dataset each one is for: the published DSP catalogue (services/dsp-connector/orce/config/datasets.json). An offer the connector derives from a new lakehouse table is denied until it is added here"
+  },
   "lakehouse": {
     "restricted_tables": {
       "bronze.consumer": {
@@ -91,31 +92,35 @@
             "operator"
           ],
           "predicate": "hour >= TIMESTAMP '2026-10-01 00:00:00'"
+        },
+        {
+          "roles": [
+            "data_scientist"
+          ],
+          "predicate": ""
         }
       ]
     },
-    "comment_row_filters": "Row-level filters per table, key \"<layer>.<table>\": a list of {\"roles\": [...], \"org_did\": \"did:web:...\" (optional), \"predicate\": \"SQL WHERE fragment\"}. An empty list means table-level access only (no row filtering). Entries are matched against the caller's VERIFIED claims (roles, org_did); the predicate is applied by the data plane (Trino WHERE), never taken from the client. TC-GOV-001: gold.net_grid_hourly carries two role-scoped date windows mirroring the two DSP-negotiated ODRL contracts (see .contracts): data_analyst reads H1 2026, operator reads from 2026-10-01.",
+    "comment_row_filters": "Row-level filters per table, key \"<layer>.<table>\": a list of {\"roles\": [...], \"org_did\": \"did:web:...\" (optional), \"predicate\": \"SQL WHERE fragment\"}. An empty list means table-level access only (no row filtering). Entries are matched against the caller's VERIFIED claims (roles, org_did); the predicate is applied by the data plane (Trino WHERE), never taken from the client. TC-GOV-001: gold.net_grid_hourly carries two role-scoped date windows mirroring the two DSP-negotiated ODRL contracts (see .contracts): data_analyst reads H1 2026, operator reads from 2026-10-01, data_scientist (AI Insight role) reads the full table within the column policy.",
     "column_policy": {
       "gold.net_grid_hourly": {
         "default": [
           "hour",
-          "zone_id",
-          "consumption_kw",
-          "generation_kw",
+          "avg_consumption_kw",
+          "avg_generation_kw",
           "net_grid_kw",
-          "cost_eur"
+          "avg_price_eur_per_kwh",
+          "estimated_hourly_cost_eur"
         ],
         "roles": {
           "data_analyst": [
             "hour",
-            "zone_id",
-            "consumption_kw",
-            "generation_kw",
+            "avg_consumption_kw",
+            "avg_generation_kw",
             "net_grid_kw"
           ],
           "operator": [
             "hour",
-            "zone_id",
             "net_grid_kw"
           ]
         }
@@ -170,7 +175,13 @@
         "data_analyst"
       ],
       "date_from": "2026-01-01T00:00:00Z",
-      "date_to": "2026-07-01T00:00:00Z"
+      "date_to": "2026-07-01T00:00:00Z",
+      "columns": [
+        "hour",
+        "avg_consumption_kw",
+        "avg_generation_kw",
+        "net_grid_kw"
+      ]
     },
     "urn:facis:contract:net-grid-hourly:operations-recent": {
       "type": "odrl:Agreement",
@@ -182,7 +193,11 @@
         "operator"
       ],
       "date_from": "2026-10-01T00:00:00Z",
-      "date_to": ""
+      "date_to": "",
+      "columns": [
+        "hour",
+        "net_grid_kw"
+      ]
     },
     "urn:facis:contract:net-grid-hourly:admin-full-access": {
       "type": "odrl:Agreement",
@@ -194,10 +209,11 @@
         "administrator"
       ],
       "date_from": "",
-      "date_to": ""
+      "date_to": "",
+      "columns": []
     }
   },
-  "comment_contracts": "DSP-negotiated ODRL contracts the policy engine can enforce (facis.contract.enforce). Keyed by contract type (the odrl:Agreement @id the DSP negotiation finalizes, see services/dsp-connector/orce/config/contracts.json). Each entry pins the dataset/layer/table, the time column for the date window, the roles the contract admits (profile verification), and the date range (row-level date filtering). date_to \"\" means open-ended. The row predicate is composed from this date window AND the matching lakehouse.row_filters entry; the selected columns come from lakehouse.column_policy.",
+  "comment_contracts": "DSP-negotiated ODRL contracts the policy engine can enforce (facis.contract.enforce). Keyed by contract type (the odrl:Agreement @id the DSP negotiation finalizes, see services/dsp-connector/orce/config/contracts.json). Each entry pins the dataset/layer/table, the time column for the date window, the roles the contract admits (profile verification), and the date range (row-level date filtering). date_to \"\" means open-ended. The row predicate is composed from this date window AND the matching lakehouse.row_filters entry. The selected columns are the intersection of lakehouse.column_policy (role allow-list), the caller's requested columns, and the contract's own \"columns\" list (column-level contract term); an empty \"columns\" list means no restriction beyond the role allow-list.",
   "participant": {
     "admin_actions": [
       "issue",
