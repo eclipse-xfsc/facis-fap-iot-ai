@@ -1,0 +1,31 @@
+{
+  "name": "101-trino-analyst-cost-column-deny",
+  "query": "facis/trino/allow",
+  "input": {
+    "context": {
+      "identity": {
+        "user": "did:jwk:eyJrdHkiOiJFQyJ9|did:web:org-x.facis.cloud|data_analyst|analytics",
+        "groups": []
+      },
+      "queryId": "20261221_081710_03427_trino",
+      "softwareStack": {
+        "trinoVersion": "477"
+      }
+    },
+    "action": {
+      "operation": "SelectFromColumns",
+      "resource": {
+        "table": {
+          "catalogName": "fap-iotai-stackable",
+          "schemaName": "gold",
+          "tableName": "net_grid_hourly",
+          "columns": [
+            "hour",
+            "estimated_hourly_cost_eur"
+          ]
+        }
+      }
+    }
+  },
+  "expect": "deny"
+}

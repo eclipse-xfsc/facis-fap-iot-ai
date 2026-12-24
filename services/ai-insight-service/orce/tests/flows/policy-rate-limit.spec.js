@@ -169,12 +169,12 @@ test("required roles: configured list replaces the default", async () => {
     assert.equal((await gate({ env, identity: { sub: "b", roles: ["data_analyst"] } })).decision, "forbidden");
 });
 
-// Review point 6: the gate must use facis.lakehouse/enforce (predicate +
+// Review point 6: the gate must use facis.lakehouse/request (predicate +
 // columns), propagate them in msg._lakehousePolicy for the Trino prepare node,
 // and deny (never allow with zero columns) when the policy intersects the
 // requested columns to nothing.
 
-test("gate calls facis/lakehouse/enforce and propagates columns+predicate in msg._lakehousePolicy", async () => {
+test("gate calls facis/lakehouse/request and propagates columns+predicate in msg._lakehousePolicy", async () => {
     const calls = [];
     const opa = async (p, b) => {
         calls.push(p);
@@ -182,7 +182,7 @@ test("gate calls facis/lakehouse/enforce and propagates columns+predicate in msg
     };
     const r = await gate({ opa });
     assert.equal(r.decision, "ok");
-    assert.ok(calls.includes("/v1/data/facis/lakehouse/enforce"), "gate must call lakehouse/enforce");
+    assert.ok(calls.includes("/v1/data/facis/lakehouse/request"), "gate must call lakehouse/request");
     assert.ok(!calls.includes("/v1/data/facis/lakehouse/read"), "gate must not use the read-only path anymore");
     assert.equal(JSON.stringify(r.msg._lakehousePolicy), JSON.stringify([
         { layer: "gold", table: "net_grid_hourly", columns: ["hour", "net_grid_kw"], predicate: "hour >= TIMESTAMP '2026-01-01 00:00:00'" },

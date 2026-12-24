@@ -1,0 +1,30 @@
+{
+  "name": "115-trino-legacy-user-silver-deny",
+  "query": "facis/trino/allow",
+  "input": {
+    "context": {
+      "identity": {
+        "user": "legacy-client",
+        "groups": []
+      },
+      "queryId": "20261221_081710_03427_trino",
+      "softwareStack": {
+        "trinoVersion": "477"
+      }
+    },
+    "action": {
+      "operation": "SelectFromColumns",
+      "resource": {
+        "table": {
+          "catalogName": "fap-iotai-stackable",
+          "schemaName": "silver",
+          "tableName": "weather",
+          "columns": [
+            "timestamp"
+          ]
+        }
+      }
+    }
+  },
+  "expect": "deny"
+}

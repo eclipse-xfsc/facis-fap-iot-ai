@@ -1,0 +1,12 @@
+{
+  "comment": "Example deployment data of facis.trino: the catalogue it governs, the organisation that owns it, the tables shared read-only with other organisations, and the clients that still log in with a password (see ../../../../README.md, Trino). A deployment keeps its own copy.",
+  "catalog": "fap-iotai-stackable",
+  "owner": "did:web:org-x.facis.cloud",
+  "shared": {
+    "gold.net_grid_hourly": ["did:web:org-y.facis.cloud"]
+  },
+  "legacy_users": {
+    "legacy-client": { "expires": "2099-01-01T00:00:00Z", "read": ["gold"] },
+    "legacy-expired": { "expires": "2026-01-01T00:00:00Z", "read": ["gold"] }
+  }
+}

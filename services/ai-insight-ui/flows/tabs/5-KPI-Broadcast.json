@@ -169,7 +169,7 @@
     "y": 100,
     "wires": [
       [
-        "kpi_broadcast_link_out"
+        "kpi_broadcast_audience"
       ]
     ]
   },
@@ -222,6 +222,34 @@
     "y": 200,
     "wires": [
       []
+    ]
+  },
+  {
+    "id": "kpi_broadcast_audience",
+    "type": "function",
+    "z": "tab_aiui_kpi_broadcast",
+    "name": "who may see it",
+    "func": "// The KPI figures are averages over the whole of gold.net_grid_hourly, cost included, read by\n// the service. They go only to people whom the lakehouse policy lets read all of that: the\n// same questions as Trino's (facis.trino), for each connected person. No answer: not sent.\nconst opa = String(env.get('AI_INSIGHT_POLICY__OPA_URL') || 'http://policy-engine:8181').replace(/\\/+$/, '');\nconst table = { catalogName: env.get('AI_INSIGHT_TRINO__CATALOG') || 'fap-iotai-stackable', schemaName: 'gold', tableName: 'net_grid_hourly' };\nconst ask = msg._opaClient || ((path, body) => new Promise((resolve, reject) => {\n    const data = JSON.stringify(body);\n    const req = (opa.startsWith('https:') ? https : http).request(opa + path, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) }, timeout: 3000 }, (res) => {\n        let buf = '';\n        res.on('data', (c) => { buf += c; if (buf.length > 65536) req.destroy(new Error('answer too large')); });\n        res.on('end', () => { try { resolve({ body: JSON.parse(buf) }); } catch (e) { reject(e); } });\n    });\n    req.on('timeout', () => req.destroy(new Error('timeout')));\n    req.on('error', reject);\n    req.end(data);\n}));\nconst input = (user, operation, t) => ({ input: { context: { identity: { user, groups: [] } }, action: { operation, resource: { table: t } } } });\nconst sees = async (user) => {\n    try {\n        const columns = ['hour', 'net_grid_kw', 'avg_generation_kw', 'estimated_hourly_cost_eur'];\n        const [a, r] = await Promise.all([ask('/v1/data/facis/trino/allow', input(user, 'SelectFromColumns', Object.assign({ columns }, table))),\n            ask('/v1/data/facis/trino/rowFilters', input(user, 'GetRowFilters', table))]);\n        return a.body.result === true && Array.isArray(r.body.result) && r.body.result.length === 0;\n    } catch (e) { return false; }\n};\n(async () => {\n    const now = Date.now();\n    const users = global.get('uiSocketUsers') || {};\n    const live = Object.entries(global.get('uiVerifiedSockets') || {}).filter(([id, until]) => until > now && typeof users[id] === 'string').map(([id]) => id);\n    const answers = new Map();\n    // all at once: with the policy engine down, the broadcast waits one timeout, not one per person\n    await Promise.all([...new Set(live.map((id) => users[id]))].map(async (user) => answers.set(user, await sees(user))));\n    msg._audience = live.filter((id) => answers.get(users[id]));\n    if (msg._audience.length) node.send(msg);\n})();\nreturn null;\n",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "http",
+        "module": "http"
+      },
+      {
+        "var": "https",
+        "module": "https"
+      }
+    ],
+    "x": 1530,
+    "y": 160,
+    "wires": [
+      [
+        "kpi_broadcast_link_out"
+      ]
     ]
   }
 ]

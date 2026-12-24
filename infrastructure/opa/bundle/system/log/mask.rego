@@ -21,9 +21,9 @@ mask contains {"op": "upsert", "path": sprintf("/input/request/%s", [field]), "v
 
 mask contains "/input/request/query" if input.input.request.query
 
-# of a gateway decision, only the decision itself
+# of a gateway decision, the decision itself and whom it is about (role, organisation, purpose)
 mask contains {"op": "upsert", "path": "/result", "value": kept} if {
 	input.input.request
 	is_object(input.result)
-	kept := {k: v | some k, v in input.result; k in {"allow", "reason", "result"}}
+	kept := {k: v | some k, v in input.result; k in {"allow", "reason", "result", "caller"}}
 }

@@ -82,7 +82,7 @@ test_neg_org_did_not_a_string_denied if {
 
 # the row predicate comes from the vocabulary only, never from a claim
 test_neg_predicate_claim_ignored if {
-	t := neg_token({"roles": ["data_analyst"], "predicate": "1=1", "row_filter": "1=1", "columns": ["consumer_id"]})
+	t := neg_token({"roles": ["data_analyst"], "purpose": ["analytics"], "predicate": "1=1", "row_filter": "1=1", "columns": ["consumer_id"]})
 	r := result with input as neg_req(neg_asset, sprintf("Bearer %s", [t]))
 	r.allow == true
 	r.predicate == "hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00'"
@@ -103,4 +103,35 @@ test_neg_contract_of_another_role_denied if {
 test_neg_contract_for_another_asset_denied if {
 	t := neg_token({"roles": ["administrator"], "contract_type": "urn:facis:contract:net-grid-hourly:admin-full-access"})
 	neg_denied("/lakehouse/data/dataset:facis:modbus-ingest-raw", sprintf("Bearer %s", [t]))
+}
+
+# purpose and organisation count like the role (TC-GOV-001)
+test_neg_no_reading_purpose_denied if {
+	every purpose in [[], ["maintenance"], ["unknown"], "analytics"] {
+		neg_denied(neg_asset, sprintf("Bearer %s", [neg_token({"roles": ["administrator"], "purpose": purpose})]))
+	}
+	contract := {"roles": ["data_analyst"], "contract_type": "urn:facis:contract:net-grid-hourly:analyst-h1-2026"}
+	neg_denied(neg_asset, sprintf("Bearer %s", [neg_token(contract)]))
+}
+
+neg_owned := {"owner": "did:web:org-x.example.org", "shared": {"gold.net_grid_hourly": ["did:web:org-y.example.org"]}}
+
+neg_answer(org, asset, role) := r if {
+	t := neg_token({"roles": [role], "purpose": ["analytics"], "org_did": org})
+	req := neg_req(sprintf("/lakehouse/data/dataset:facis:%s", [asset]), sprintf("Bearer %s", [t]))
+	r := result with input as req with data.facis.lakehouse_config as neg_owned
+}
+
+test_neg_other_organisation_only_on_shared_tables if {
+	neg_answer("did:web:org-x.example.org", "weather-hourly", "data_analyst").allow
+	neg_answer("did:web:org-y.example.org", "net-grid-hourly", "data_analyst").allow
+	not neg_answer("did:web:org-y.example.org", "weather-hourly", "data_analyst").allow
+	not neg_answer("did:web:org-y.example.org", "net-grid-hourly", "administrator").allow
+	not neg_answer("did:web:org-z.example.org", "net-grid-hourly", "data_analyst").allow
+}
+
+test_neg_refusal_names_the_caller if {
+	r := result with input as neg_req("/lakehouse/data/dataset:facis:modbus-ingest-raw", sprintf("Bearer %s", [neg_token({"roles": ["data_analyst"], "org_did": "did:web:org.example.org", "purpose": ["analytics"], "email": "a@b.c"})]))
+	r.allow == false
+	r.caller == {"roles": ["data_analyst"], "org_did": "did:web:org.example.org", "purpose": ["analytics"]}
 }

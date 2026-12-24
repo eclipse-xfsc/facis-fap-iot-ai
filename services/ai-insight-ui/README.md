@@ -29,7 +29,7 @@ ORCE Node-RED Flows
 
 **Two-path AI architecture:**
 - **Path A (Structured):** Smart prompts → AI Insight Service → deterministic analytics + LLM
-- **Path B (Freeform):** Free text → Trino context → user-selected LLM provider
+- **Path B (Freeform):** Free text → Trino context, as the user may read it → policy decision on the prompt → user-selected LLM provider
 
 ## Quick Start (Local Development)
 
@@ -129,7 +129,7 @@ ai-insight-ui/
 | Variable | Default | Description |
 |---|---|---|
 | `AI_INSIGHT_BASE_URL` | `http://ai-insight-service:8080` | AI Insight Service endpoint |
-| `FACIS_SERVICE_*` | — | The service's own login to Trino, no password (`services/service-identity/README.md`) |
+| `FACIS_SERVICE_*` | — | The service's own login to Trino for the KPI broadcast, no password. All other data is read with the user's own token (`services/service-identity/README.md`) |
 | `FACIS_TRINO_HOST` | `212.132.83.150` | Trino coordinator host |
 | `FACIS_TRINO_PORT` | `8443` | Trino coordinator port |
 | `FACIS_OPENAI_API_KEY` | — | OpenAI API key |

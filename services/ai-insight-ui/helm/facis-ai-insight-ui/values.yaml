@@ -172,6 +172,9 @@ aiInsight:
     #    everywhere else.
     opaUrl: "REPLACE-AT-DEPLOY: <guard-release>-policy.<guard-namespace>.svc.cluster.local:8181"
     # -- AI_INSIGHT_POLICY__OPA_ENABLED — set "false" only for local dev without OPA
+    #    ("false" also lets every assistant prompt through without its limits, with a
+    #    warning in the log for each). The prompt rate limit is counted per ORCE pod:
+    #    with N replicas a person gets up to N times the limit.
     opaEnabled: true
     # -- AI_INSIGHT_POLICY__BUNDLE_VERSION — logged with every OPA decision event
     bundleVersion: "demo"

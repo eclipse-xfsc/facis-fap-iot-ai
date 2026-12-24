@@ -386,7 +386,7 @@ def policy_engine_down(ctx: Ctx) -> Outcome:
     ns, _ = _ns_svc(ctx)
     wait = float(t.get("OUTAGE_ANSWER_SECONDS", "150"))
     with outage.cut(ctx.kube, ns, _connector_pods(ctx), pns, json.loads(plabels), "connector-policy"):
-        time.sleep(3)
+        time.sleep(float(ctx.target.get("OUTAGE_SETTLE_SECONDS", "3")))
         vp = present(ctx)  # minted before the clock starts: the time is the connector's
         started = time.time()
         a, neg = negotiate(ctx, timeout=wait, vp=vp)

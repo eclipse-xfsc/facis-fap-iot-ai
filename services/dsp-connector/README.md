@@ -53,6 +53,7 @@ The identity settings, and a local check against a W-Stack, are in
 | `DSP_IAM_DISCLOSE` | `legalName,participantRoles` | No | Claims presented when the credential holds them as disclosures |
 | `DSP_ADMIN_TOKEN` | — | For offers | Admin token of `POST /iam/credentials/offers`; empty refuses every call |
 | `IAM_ISSUER_URL` | — | For iam.admin | Issuing API base for role-credential offers (`POST /iam/admin/role-offers`); empty fails closed |
+| `IAM_ISSUER_TOKEN` | — | For iam.admin | Bearer token for that API, when it asks for one |
 | `IAM_STATUS_URL` | — | For iam.admin | Issuer's status list service base (`DELETE /iam/admin/credentials`, `POST /iam/admin/credentials/revoke`); empty fails closed |
 | `DSP_ROLE_ISSUER` | — | For iam.admin | did:web of the role credential issuer; the `statusListUri` host of the revoke call must match it; empty fails closed |
 | `OCM_POLICY_URL` | — | **Yes** | Policy engine serving `infrastructure/opa/bundle` (negotiation permit) |

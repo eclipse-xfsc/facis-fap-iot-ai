@@ -387,6 +387,14 @@ def _both_ways_note(ctx: Ctx, st: dict, idx: int) -> str:
     return note + ")"
 
 
+def _issuer_headers(ctx: Ctx) -> dict:
+    """The issuer's API token, read from ISSUER_TOKEN_FILE (an issuer may be open without it)."""
+    from pathlib import Path
+
+    f = ctx.target.get("ISSUER_TOKEN_FILE")
+    return {"authorization": "Bearer " + Path(f).read_text().strip()} if f else {}
+
+
 def ensure_credential(ctx: Ctx, roles: list[str], fresh: bool = False) -> None:
     """A credential with these roles from the trusted issuer, in the test wallet
     (a new one with ``fresh``: the wallet presents the newest that matches)."""
@@ -404,7 +412,9 @@ def ensure_credential(ctx: Ctx, roles: list[str], fresh: bool = False) -> None:
     }
     with ctx.kube.port_forward(ns, svc, 8080) as port:
         for _ in range(2):  # a fresh tunnelled port-forward can drop the first request
-            a = ctx.client(timeout=60).post(f"http://127.0.0.1:{port}/offers", body={"roles": roles, "claims": claims})
+            a = ctx.client(timeout=60).request(
+                "POST", f"http://127.0.0.1:{port}/offers", headers=_issuer_headers(ctx), body={"roles": roles, "claims": claims}
+            )
             if a.status is not None:
                 break
             time.sleep(2)
@@ -1083,7 +1093,7 @@ def verifier_down_create(ctx: Ctx) -> Outcome:
     _ready(ctx)
     labels = json.loads(ctx.target.get("VERIFIER_POD_LABELS", '{"app.kubernetes.io/name": "credential-verification-service"}'))
     with _cut(ctx, ctx.target.get("WSTACK_NAMESPACE", "ocm-wstack"), labels, "guard-verifier"):
-        time.sleep(3)
+        time.sleep(float(ctx.target.get("OUTAGE_SETTLE_SECONDS", "3")))
         started = time.time()
         _, login_url, page, _ = start(ctx, http=ctx.client(timeout=_wait(ctx), cookies=True))
         took = int(time.time() - started)  # not the outage policy's removal
@@ -1151,7 +1161,7 @@ def _present_during_cut(ctx: Ctx, s: dict, labels: dict, attempt: str, link: str
     """The wallet presents while the guard cannot reach the verifier; the attempt's
     last status and how many status polls answered."""
     with _cut(ctx, ctx.target.get("WSTACK_NAMESPACE", "ocm-wstack"), labels, "guard-verifier-record"):
-        time.sleep(3)
+        time.sleep(float(ctx.target.get("OUTAGE_SETTLE_SECONDS", "3")))
         w = ctx.wallet("present", link.replace("&amp;", "&"), json.dumps({"roles": [ctx.target.get("ROLE_ALLOWED", "data_analyst")]}))
         if w.returncode not in (0, 4):
             raise RuntimeError(f"test wallet failed ({w.returncode}): {w.stderr.strip()[:200]}")
@@ -1172,8 +1182,8 @@ def status_list_down(ctx: Ctx) -> Outcome:
     """The guard cannot fetch the status list (it is read at the issuer's public
     address, so that address is cut for the guard alone)."""
     _ready(ctx)
-    with _cut(ctx, None, {}, "guard-status-list", _public_address(ctx)):
-        time.sleep(3)
+    with _cut(ctx, ctx.target.get("GATEWAY_NAMESPACE"), json.loads(ctx.target.get("GATEWAY_POD_LABELS", "{}")), "guard-status-list", _public_address(ctx)):
+        time.sleep(float(ctx.target.get("OUTAGE_SETTLE_SECONDS", "3")))
         return _outage_login(ctx)
 
 
@@ -1184,7 +1194,7 @@ def policy_engine_down(ctx: Ctx) -> Outcome:
         ctx.target.get("GUARD_POLICY_POD_LABELS", '{"app.kubernetes.io/name": "facis-guard", "app.kubernetes.io/component": "policy-engine"}')
     )
     with _cut(ctx, ctx.target.need("GUARD_NAMESPACE")[0], labels, "guard-policy"):
-        time.sleep(3)
+        time.sleep(float(ctx.target.get("OUTAGE_SETTLE_SECONDS", "3")))
         return _outage_login(ctx)
 
 

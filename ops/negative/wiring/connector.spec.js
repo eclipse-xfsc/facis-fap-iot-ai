@@ -12,12 +12,13 @@
 // Run it with run.sh, which removes the containers whatever happens.
 const { describe, test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { Stub, send, readJson } = require('./harness/stub.js');
-const { Orce, REPO } = require('./harness/orce.js');
+const { Orce, REPO, IMAGE } = require('./harness/orce.js');
 const { testTls } = require('./harness/tls.js');
 const { call, show } = require('./harness/http.js');
 const { chartEnv } = require('./harness/chart.js');
@@ -25,11 +26,14 @@ const fx = require(path.join(REPO, 'services/dsp-connector/orce/tests/harness/sd
 
 const CONNECTOR_CHART = path.join(REPO, 'services/dsp-connector/helm/facis-dsp-connector');
 const CHART = path.join(CONNECTOR_CHART, 'files');
+// what the chart requires; the settings script reads none of it
+const CHART_SECRETS = ['dsp.hmacSecret', 'dsp.pg.password', 'dedicatedOrce.adminToken', 'dsp.serviceIdentity.credentialSecret', 'dsp.serviceIdentity.openbao.role',
+    'dsp.serviceIdentity.openbao.key', 'dsp.serviceIdentity.openbao.address', 'dsp.serviceIdentity.tokenUrl'].flatMap((k) => ['--set', k + '=https://x.test/x']);
 const DATASET = 'dataset:facis:net-grid-hourly';
 const OFFER = 'offer:facis:net-grid-hourly:read';
 const ADMIN = crypto.randomBytes(24).toString('hex');
 const REQUEST_ID = crypto.randomUUID();
-// the routes a link call to iam.verify guards with a 5 s timeout must answer within this
+// the routes behind a link call to iam.verify must answer within this
 const BOUND_MS = 20000;
 
 // every route that requires a presentation (with the catalogue verified)
@@ -363,6 +367,34 @@ describe('connector wiring', () => {
         const r = await req(conns.configured, 'POST', '/dsp/transfers', { headers: bearer(presentation('p')),
             body: { agreementId: 'agr-wiring', assetId: DATASET }, timeoutMs: BOUND_MS });
         assert.ok(!r.timedOut && r.status >= 400, 'iam.verify hanging: ' + show(r));
+    });
+
+    test('NEG-DSP-020: a status list that never answers is a refusal with its reason, on every kind of request', { timeout: 60000 }, async () => {
+        for (const [method, route, body] of [['POST', '/dsp/negotiations', { counterparty: P, offerId: OFFER }], ['GET', '/dsp/transfers'], ['POST', '/dsp/catalog/request', {}]]) {
+            await stubs.web.set('hang', 'statusList');
+            const started = Date.now();
+            const r = await req(conns.configured, method, route, { headers: bearer(presentation('p')), body, timeoutMs: BOUND_MS });
+            assert.equal(r.status, 401, route + ': ' + show(r));
+            assert.equal(r.json['dspace:code'], 'status_unavailable', show(r));
+            assert.ok(Date.now() - started < 8000, route + ' answered after ' + (Date.now() - started) + ' ms');
+        }
+    });
+
+    test('NEG-DSP-020: the chart\'s settings script bounds every outgoing call, also where its first version ran', async () => {
+        const out = execFileSync('helm', ['template', 'x', CONNECTOR_CHART, '-s', 'templates/orce-deployment.yaml', ...CHART_SECRETS], { encoding: 'utf8' });
+        const block = out.slice(out.indexOf('- name: init-settings'));
+        const script = block.slice(block.indexOf("<<'JS'") + 6, block.search(/\n\s*JS\n/)).replace(/^ {14}/gm, '');
+        const image = execFileSync('docker', ['run', '--rm', '--platform', 'linux/amd64', '--entrypoint', 'cat', IMAGE, '/data/settings.js'], { encoding: 'utf8' });
+        assert.match(image, /\/\/httpRequestTimeout: 120000,/, 'the image holds the line as a comment');
+        const dir = fs.mkdtempSync(path.join(tmp, 'settings-')), file = path.join(dir, 'settings.js'), js = path.join(dir, 'patch.js');
+        fs.writeFileSync(js, script.replaceAll('/mnt/orce-data/settings.js', file));
+        for (const start of [image, image.replace('httpRequestTimeout: 120000,', 'httpRequestTimeout: 10000, // FACIS:http-request-timeout-patch,'), image.replace(/.*httpRequestTimeout: 120000,\n/, '')]) {
+            fs.writeFileSync(file, start);
+            for (let n = 0; n < 2; n++) execFileSync('node', [js]);
+            const text = fs.readFileSync(file, 'utf8');
+            assert.equal((text.match(/^ *httpRequestTimeout: 10000,/gm) || []).length, 1);
+            execFileSync('node', ['--check', file]);
+        }
     });
 
     test('NEG-DSP-024: retired identity routes answer 410', async () => {

@@ -1,0 +1,20 @@
+{
+  "name": "111-trino-unknown-user-deny",
+  "query": "facis/trino/allow",
+  "input": {
+    "context": {
+      "identity": {
+        "user": "admin",
+        "groups": []
+      },
+      "queryId": "20261221_081710_03427_trino",
+      "softwareStack": {
+        "trinoVersion": "477"
+      }
+    },
+    "action": {
+      "operation": "ExecuteQuery"
+    }
+  },
+  "expect": "deny"
+}

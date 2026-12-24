@@ -1,0 +1,17 @@
+{
+  "name": "120-lakehouse-request-other-organisation-analyst-window",
+  "query": "facis/lakehouse/request",
+  "input": {
+    "layer": "gold",
+    "table": "net_grid_hourly",
+    "org_did": "did:web:org-y.facis.cloud",
+    "roles": [
+      "data_analyst",
+      "data_engineer"
+    ],
+    "purpose": [
+      "analytics"
+    ]
+  },
+  "expect": "allow"
+}

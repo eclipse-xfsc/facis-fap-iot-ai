@@ -104,10 +104,10 @@ spec:
               {{- $sel | nindent 14 }}
               app.kubernetes.io/component: login-provider
       ports: [{ port: 8181 }]
+    {{- with .Values.policyEngine.from }}
     - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: orce
+        {{- toYaml . | nindent 8 }}
       ports: [{ port: 8181 }]
+    {{- end }}
 {{- end }}
 {{- end }}

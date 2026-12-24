@@ -58,6 +58,12 @@ test('a verified token passes (RSA and EC keys) and gives the caller', async () 
     const a = await gate(cmd('alerts.list', token()));
     assert.equal(a.pass._caller.sub, 'did:jwk:x');
     assert.deepEqual([...a.pass._caller.roles], ['data_analyst']);
+    assert.equal(a.pass._caller.lakehouse, undefined, 'a token for the dashboard only stays out of the lakehouse');
+    const both = token({ aud: ['facis-ai-insight', 'facis-lakehouse'], lakehouse_user: 'did:jwk:x|did:web:o|data_analyst|analytics', purpose: ['analytics'], org_did: 'did:web:o' });
+    const globalCtx = new Map(), l = (await gate(cmd('alerts.list', both, { _socketId: 'sock' }), {}, undefined, globalCtx)).pass._caller;
+    assert.equal(JSON.stringify([l.lakehouse, l.purpose, l.org_did]), JSON.stringify([{ access_token: both, user: 'did:jwk:x|did:web:o|data_analyst|analytics' }, ['analytics'], 'did:web:o']));
+    assert.equal(globalCtx.get('uiSocketUsers').sock, l.lakehouse.user);
+    assert.equal((await gate(cmd('alerts.list', token({ aud: ['facis-ai-insight', 'facis-lakehouse'] })))).pass._caller.lakehouse, undefined, 'without a lakehouse user');
     const input = token({}, { alg: 'ES256', kid: 'e' }).split('.').slice(0, 2).join('.');
     const es = input + '.' + crypto.sign('sha256', Buffer.from(input), { key: ec.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
     assert.ok((await gate(cmd('alerts.list', es))).pass);

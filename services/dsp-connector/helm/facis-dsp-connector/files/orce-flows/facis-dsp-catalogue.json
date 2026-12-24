@@ -311,7 +311,7 @@
     "links": [
       "dsp-iam-verify-in"
     ],
-    "timeout": "5",
+    "timeout": "15",
     "x": 420,
     "y": 120,
     "wires": [
@@ -432,7 +432,7 @@
     "links": [
       "dsp-iam-verify-in"
     ],
-    "timeout": "5",
+    "timeout": "15",
     "x": 520,
     "y": 300,
     "wires": [

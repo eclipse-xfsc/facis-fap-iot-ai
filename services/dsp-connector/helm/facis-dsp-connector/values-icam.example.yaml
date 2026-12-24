@@ -33,7 +33,7 @@ externalSecrets:
   secretStoreRef:
     kind: ClusterSecretStore
     name: openbao
-  # properties: DSP_HMAC_SECRET, DSP_ADMIN_TOKEN, and
+  # properties: DSP_HMAC_SECRET, DSP_ADMIN_TOKEN, IAM_ISSUER_TOKEN (when the issuer asks for one) and
   # DSP_PG_PASSWORD, DSP_PG_URI when dsp.pg.enabled (chart README)
   dspSecrets:
     remoteKey: facis/dsp-connector/secrets

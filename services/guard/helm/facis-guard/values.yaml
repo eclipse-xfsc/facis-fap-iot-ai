@@ -297,6 +297,16 @@ loginProvider:
 policyEngine:
   # -- false: use an external policy engine at policyEngine.url.
   enabled: true
+  # -- 2 or more where Trino asks it (infrastructure/opa/README.md, Trino): without an
+  #    answer every query and login is refused. Then no two on a node when possible, and
+  #    one stays up while nodes are drained.
+  replicas: 1
+  # -- Who may ask it besides the login provider: NetworkPolicy peers. A list of yours
+  #    replaces this one: keep the entry of namespace orce when you add Trino:
+  #    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: stackable } }
+  #      podSelector: { matchLabels: { app.kubernetes.io/name: trino } }
+  from:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: orce } }
   image:
     repository: openpolicyagent/opa
     tag: "1.22.0-static@sha256:906bfc9904b2693733e7959d71773dd073e6c135cf06f26d955abe94603e82b3"

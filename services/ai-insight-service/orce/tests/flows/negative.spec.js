@@ -534,6 +534,28 @@ test("outputs: a caller cannot read the output of another subject", async () => 
         assert.ok([403, 404].includes(out.statusCode), "bob read alice's output: " + out.statusCode);
     });
 
+test("latest insight: only the caller's own; the oldest owners leave the store", async () => {
+        const global = new Map();
+        const store = (sub, id) => runNode(path.join(FLOWS, "ai-insight-anomaly.json"), "fn_store_latest_anomaly", { env: {}, globalCtx: global,
+            msg: { identity: { sub }, payload: { summary: sub + "'s report", data: { cost: 12 }, metadata: { output_id: id } } } });
+        const latest = async (sub) => outsOf(await runNode(path.join(FLOWS, "ai-insight-latest.json"), "fn_build_latest_response", { env: {}, globalCtx: global, msg: { identity: { sub } } }))[0].payload.latest;
+        await store("alice", "out-1");
+        assert.equal((await latest("alice"))["anomaly-report"].output.summary, "alice's report");
+        assert.equal((await latest("bob"))["anomaly-report"], null);
+        assert.equal((await latest(undefined))["anomaly-report"], null);
+        for (let n = 0; n < 501; n++) await store("user-" + n, "o" + n);
+        assert.equal((await latest("alice"))["anomaly-report"], null);
+        assert.equal(Object.keys(global.get("aiInsightLatestOutputs")).length, 500);
+    });
+
+for (const [file, node] of [["ai-insight-anomaly.json", "fn_run_anomaly_exec_prepare"], ["ai-insight-energy-summary.json", "fn_run_energy_exec_prepare"], ["ai-insight-city-status.json", "fn_run_city_exec_prepare"]]) {
+    test("cache: another role or organisation gets another entry - " + node, () => {
+        const func = JSON.parse(require("node:fs").readFileSync(path.join(FLOWS, file), "utf8")).find((n) => n.id === node).func;
+        const key = func.slice(func.indexOf("const cacheKey"), func.indexOf("].join(':')"));
+        assert.match(key, /identity\.org_did/); assert.match(key, /_lakehousePolicy/);
+    });
+}
+
 // --- request scope and correlation id --------------------------------------------
 
 for (const [file, label] of ENDPOINTS.slice(0, 3)) {

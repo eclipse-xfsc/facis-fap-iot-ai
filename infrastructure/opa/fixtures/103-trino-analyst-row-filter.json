@@ -1,0 +1,31 @@
+{
+  "name": "103-trino-analyst-row-filter",
+  "query": "facis/trino/rowFilters",
+  "input": {
+    "context": {
+      "identity": {
+        "user": "did:jwk:eyJrdHkiOiJFQyJ9|did:web:org-x.facis.cloud|data_analyst|analytics",
+        "groups": []
+      },
+      "queryId": "20261221_081710_03427_trino",
+      "softwareStack": {
+        "trinoVersion": "477"
+      }
+    },
+    "action": {
+      "operation": "GetRowFilters",
+      "resource": {
+        "table": {
+          "catalogName": "fap-iotai-stackable",
+          "schemaName": "gold",
+          "tableName": "net_grid_hourly"
+        }
+      }
+    }
+  },
+  "expect_result": [
+    {
+      "expression": "hour >= TIMESTAMP '2026-01-01 00:00:00' AND hour < TIMESTAMP '2026-07-01 00:00:00'"
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: Apache-2.0
+# Trino asks the policy bundle (infrastructure/opa, package facis.trino) for every query:
+# tables, columns and rows by the verified identity of the user (TC-GOV-001, TC-AI-003).
+# What it decides and the deployment data it needs: infrastructure/opa/README.md, "Trino".
+#
+# Example: replace the placeholders. The TrinoCluster below is a merge patch, not a whole
+# cluster (kubectl patch trinocluster trino -n stackable --type=merge --patch-file=...).
+# Trino restarts. Before it, all of these must be true, or every query is refused:
+#   - the policy engine serves a bundle with facis.trino, lakehouse_config and services;
+#   - its network policy admits the Trino pods (namespace stackable, port 8181);
+#   - every client logs in with a token that carries the claim lakehouse_user, and sends
+#     that same value as X-Trino-User (another value is impersonation: refused): change the
+#     clients and Trino together.
+# People log in to Trino with their wallet through Keycloak: a confidential client
+# (services/guard/keycloak/setup-broker.sh, APP_PKCE=off, APP_AUDIENCE=facis-lakehouse, redirect
+# https://<trino>:8443/oauth2/callback) and the AuthenticationClass below, instead of a login
+# class of a realm with passwords. Only after this may a person's token carry the audience
+# facis-lakehouse.
+#
+# Rollback: patch spec.clusterConfig.authorization to null, and the principal fields back.
+#
+# The Stackable operator 25.11.0 writes this access-control.properties:
+#   access-control.name=opa
+#   opa.policy.uri=<OPA>/v1/data/facis/trino/allow
+#   opa.policy.batched-uri=<OPA>/v1/data/facis/trino/batch
+#   opa.policy.row-filters-uri=<OPA>/v1/data/facis/trino/rowFilters
+#   opa.policy.column-masking-uri=<OPA>/v1/data/facis/trino/columnMask
+#   opa.allow-permission-management-operations=true
+# Two of them are changed below: GRANT and role statements must not be allowed without
+# asking the policy, and columnMask costs one request per column of each table read.
+# (From 26.3 the operator uses the batch address itself.)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  # what the operator expects of an OpaCluster's discovery ConfigMap; the policy engine
+  # here is the one of the guard's chart
+  name: facis-policy-engine
+  namespace: stackable
+data:
+  OPA: http://<policy-engine-service>.<guard-namespace>.svc.cluster.local:8181/
+---
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: facis-wallet-trino
+spec:
+  provider:
+    oidc:
+      hostname: <keycloak-host>
+      port: 443
+      rootPath: /realms/<realm>
+      principalClaim: lakehouse_user
+      scopes: [openid]
+      tls: { verification: { server: { caCert: { webPki: {} } } } }
+---
+apiVersion: trino.stackable.tech/v1alpha1
+kind: TrinoCluster
+metadata:
+  name: trino
+  namespace: stackable
+spec:
+  clusterConfig:
+    authentication:   # the whole list: a merge patch replaces it
+      - authenticationClass: facis-wallet-trino
+        oidc:
+          clientCredentialsSecret: <secret with clientId and clientSecret>
+    authorization:
+      opa:
+        configMapName: facis-policy-engine
+        package: facis.trino
+  coordinators:
+    configOverrides:
+      access-control.properties:
+        opa.allow-permission-management-operations: "false"
+        opa.policy.batch-column-masking-uri: http://<policy-engine-service>.<guard-namespace>.svc.cluster.local:8181/v1/data/facis/trino/batchColumnMasks
+      config.properties:
+        # SELECT * returns the granted columns instead of failing
+        hide-inaccessible-columns: "true"
+        http-server.authentication.jwt.principal-field: lakehouse_user
+        http-server.authentication.oauth2.principal-field: lakehouse_user
+        # a person's token names the lakehouse, and holds all that is needed
+        http-server.authentication.oauth2.additional-audiences: facis-lakehouse
+        http-server.authentication.oauth2.oidc.use-userinfo-endpoint: "false"
+  workers:
+    configOverrides:
+      access-control.properties:
+        opa.allow-permission-management-operations: "false"
+        opa.policy.batch-column-masking-uri: http://<policy-engine-service>.<guard-namespace>.svc.cluster.local:8181/v1/data/facis/trino/batchColumnMasks

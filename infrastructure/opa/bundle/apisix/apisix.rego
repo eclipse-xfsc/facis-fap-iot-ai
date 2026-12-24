@@ -42,6 +42,11 @@ org_did := d if {
 	d := claims.org_did
 } else := ""
 
+purposes := p if {
+	p := claims.purpose
+	is_array(p)
+} else := []
+
 # Tokens minted under a DSP-negotiated ODRL contract carry the contract type
 # (the odrl:Agreement @id); such requests are enforced against that contract.
 contract_type := c if {
@@ -61,21 +66,15 @@ asset := a if {
 	a := data.facis.vocabulary.lakehouse.assets[asset_id]
 }
 
-read_decision := d if {
-	d := data.facis.lakehouse.read with input as {
+# role, organisation and purpose, with the rows and columns
+data_decision := d if {
+	d := data.facis.lakehouse.request with input as {
 		"roles": token_roles,
+		"org_did": org_did,
+		"purpose": purposes,
 		"layer": asset.layer,
 		"table": asset.table,
 		"columns": [],
-	}
-}
-
-row_decision := d if {
-	d := data.facis.lakehouse.row_filter with input as {
-		"roles": token_roles,
-		"org_did": org_did,
-		"layer": asset.layer,
-		"table": asset.table,
 	}
 }
 
@@ -105,16 +104,23 @@ contract_asset_mismatch if {
 	asset_id != c.dataset
 }
 
-result := {"allow": false, "reason": sprintf("contract %s does not cover requested asset %s", [contract_type, asset_id]), "predicate": "", "columns": []} if {
+# whom the decision is about: the decision log keeps this, never the token
+caller := {
+	"roles": object.get({"r": token_roles}, "r", []),
+	"org_did": org_did,
+	"purpose": purposes,
+}
+
+result := object.union(decision, {"caller": caller})
+
+decision := {"allow": false, "reason": sprintf("contract %s does not cover requested asset %s", [contract_type, asset_id]), "predicate": "", "columns": []} if {
 	contract_asset_mismatch
+} else := {"allow": false, "reason": "no purpose for reading lakehouse data", "predicate": "", "columns": []} if {
+	contract_type != ""
+	not data.facis.lakehouse.purpose_ok(purposes)
 } else := {"allow": true, "reason": contract_decision.reason, "predicate": contract_decision.predicate, "columns": contract_decision.columns} if {
 	contract_decision.allow
 } else := {"allow": false, "reason": contract_decision.reason, "predicate": "", "columns": []} if {
 	contract_type != ""
 	not contract_decision.allow
-} else := {"allow": true, "reason": read_decision.reason, "predicate": row_decision.predicate, "columns": read_decision.columns} if {
-	read_decision.allow
-	row_decision.allow
-} else := {"allow": false, "reason": read_decision.reason, "predicate": ""} if {
-	not read_decision.allow
-} else := {"allow": false, "reason": row_decision.reason, "predicate": ""}
+} else := data_decision

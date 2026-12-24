@@ -11,7 +11,7 @@ metadata:
     {{- include "facis-guard.labels" . | nindent 4 }}
     app.kubernetes.io/component: policy-engine
 spec:
-  replicas: 1
+  replicas: {{ .Values.policyEngine.replicas }}
   selector:
     matchLabels:
       {{- include "facis-guard.selectorLabels" . | nindent 6 }}
@@ -23,6 +23,17 @@ spec:
         app.kubernetes.io/component: policy-engine
     spec:
       automountServiceAccountToken: false
+      {{- if gt (int .Values.policyEngine.replicas) 1 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule   # with one node, both still run on it
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              {{- include "facis-guard.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: policy-engine
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -96,4 +107,20 @@ spec:
     app.kubernetes.io/component: policy-engine
   ports:
     - { name: http, port: 8181, targetPort: http }
+{{- end }}
+{{- if and .Values.policyEngine.enabled (gt (int .Values.policyEngine.replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "facis-guard.fullname" . }}-policy
+  labels:
+    {{- include "facis-guard.labels" . | nindent 4 }}
+    app.kubernetes.io/component: policy-engine
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "facis-guard.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: policy-engine
 {{- end }}

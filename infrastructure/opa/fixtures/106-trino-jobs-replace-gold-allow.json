@@ -1,0 +1,27 @@
+{
+  "name": "106-trino-jobs-replace-gold-allow",
+  "query": "facis/trino/allow",
+  "input": {
+    "context": {
+      "identity": {
+        "user": "did:web:org-x.facis.cloud:services:lakehouse-jobs|did:web:org-x.facis.cloud|data_engineer|operations",
+        "groups": []
+      },
+      "queryId": "20261221_081710_03427_trino",
+      "softwareStack": {
+        "trinoVersion": "477"
+      }
+    },
+    "action": {
+      "operation": "CreateTable",
+      "resource": {
+        "table": {
+          "catalogName": "fap-iotai-stackable",
+          "schemaName": "gold",
+          "tableName": "net_grid_hourly"
+        }
+      }
+    }
+  },
+  "expect": "allow"
+}

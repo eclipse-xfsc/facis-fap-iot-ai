@@ -17,6 +17,17 @@ in the service.
   Superset). It listens on the pod's loopback address and adds the token.
 - `infrastructure/lakehouse/setup_lakehouse.py` does the same in Python for the jobs.
 
+## The dashboard reads as the person who asks
+
+What a person sees in AI Insight is not read with the service's token but with their own
+([`person-token.js`](person-token.js), embedded in the dashboard's flows): Trino's policy then
+applies their organisation, role, rows and columns. Their token needs the audience
+`facis-lakehouse` and the claim `lakehouse_user`; without them the dashboard has no lakehouse
+data. **Switch Trino's authorization on before giving people that audience**
+([`infrastructure/opa`](../../infrastructure/opa/README.md)). A price or cost column that a role
+may not read is NULL in the dashboard's fixed queries.
+The KPI broadcast is read by the service and sent only to people who may read the whole table.
+
 ## Settings
 
 | Setting | Meaning |

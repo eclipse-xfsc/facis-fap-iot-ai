@@ -1,0 +1,20 @@
+{
+  "name": "112-trino-malformed-user-deny",
+  "query": "facis/trino/allow",
+  "input": {
+    "context": {
+      "identity": {
+        "user": "did:jwk:eyJrdHkiOiJFQyJ9|did:web:org-x.facis.cloud|administrator,root|operations",
+        "groups": []
+      },
+      "queryId": "20261221_081710_03427_trino",
+      "softwareStack": {
+        "trinoVersion": "477"
+      }
+    },
+    "action": {
+      "operation": "ExecuteQuery"
+    }
+  },
+  "expect": "deny"
+}

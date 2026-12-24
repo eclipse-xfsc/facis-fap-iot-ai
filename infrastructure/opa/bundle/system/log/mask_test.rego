@@ -29,3 +29,9 @@ test_gateway_answer_holds_the_decision_only if {
 	logged := {"input": gateway.input, "result": answer}
 	{"op": "upsert", "path": "/result", "value": {"result": {"allow": true}}} in log.mask with input as logged
 }
+
+test_gateway_result_keeps_the_caller if {
+	caller := {"roles": ["operator"], "org_did": "did:web:a", "purpose": ["analytics"]}
+	logged := {"input": gateway.input, "result": {"allow": false, "reason": "no", "caller": caller, "predicate": "x = 1", "columns": ["c"]}}
+	{"op": "upsert", "path": "/result", "value": {"allow": false, "reason": "no", "caller": caller}} in log.mask with input as logged
+}

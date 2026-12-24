@@ -1,0 +1,31 @@
+{
+  "name": "117-trino-unknown-user-no-rows",
+  "query": "facis/trino/rowFilters",
+  "input": {
+    "context": {
+      "identity": {
+        "user": "admin",
+        "groups": []
+      },
+      "queryId": "20261221_081710_03427_trino",
+      "softwareStack": {
+        "trinoVersion": "477"
+      }
+    },
+    "action": {
+      "operation": "GetRowFilters",
+      "resource": {
+        "table": {
+          "catalogName": "fap-iotai-stackable",
+          "schemaName": "gold",
+          "tableName": "net_grid_hourly"
+        }
+      }
+    }
+  },
+  "expect_result": [
+    {
+      "expression": "false"
+    }
+  ]
+}

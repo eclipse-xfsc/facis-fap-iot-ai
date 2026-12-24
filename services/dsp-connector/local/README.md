@@ -96,3 +96,130 @@ curl -X POST https://<connector>/iam/credentials/offers \
 
 `201` means stored. `403` means refused (the issuer isn't trusted, or it isn't a participant
 credential), and the offer is deleted. The answer never contains the credential.
+
+## Test hub: one local web interface with a sidebar menu
+
+`test-hub.js` is a single-file local web UI (no build, no dependencies) that
+replaces the former standalone test interfaces:
+
+- **DSP contract demo**: the DSP contract demo panel (`demo-contract-panel.js`, embedded
+  at `/panel`), which drives the full contract lifecycle against a local OPA:
+  create a contract between two organisations with explicit terms (date window,
+  visible columns, admitted role, counterparty DID), verify that a user of the
+  other organisation gets exactly the rows and columns the contract names, then
+  revoke the contract and verify the access is gone.
+- **CR01 full test run**: runs the contract spec suite on demand
+  (`node --test` on `services/dsp-connector/orce/tests/flows`) and shows one row
+  per test of the final contractual test file (the 18 CR01 acceptance criteria of
+  `../CR/Specifications/Final_CR01_Acceptance_Tests_FR_NFR.xlsx`, hardcoded in
+  `test-hub.js` as `CR_TESTS`, one row each, with the status computed from the
+  run), with the per-spec-file technical results in a collapsed section below.
+- **Guard login e2e (CI)**: shows the last guard login e2e report. Two ways to
+  produce a report: a CI job on a throwaway kind cluster (`E2E_TRIGGER_URL` to
+  trigger it), or, when the hub is deployed on the validation cluster, the hub
+  itself runs the e2e script on the cluster (`E2E_RUN_LOCALLY=1`, optional
+  `E2E_CMD`, `E2E_BASE`, `E2E_NAMESPACE`, timeout `E2E_TIMEOUT_MINUTES`) and
+  publishes the parsed report to `E2E_REPORT`. Enable the local run only on the
+  validation cluster, behind the ICAM guard and a NetworkPolicy: the script
+  restarts the login provider and clears lockouts in its own namespace.
+  Note: `e2e.sh` only works against the local `up.sh` setup (stub verifier,
+  `guard-login` deployment, `guard-login-local` secret). Against a guard
+  installed with the chart and a real verifier it cannot run; on such a
+  cluster the page only displays the last published report.
+
+The hub binds to `127.0.0.1` by default (`HOST` to change it) and is
+unauthenticated for local use. When deployed on a shared cluster, put it
+behind the ICAM guard (wallet login, as the other FAP GUIs) and restrict
+ingress with a NetworkPolicy - see
+[manifests/test-hub.example.yaml](manifests/test-hub.example.yaml) for a
+starting point (login proxy in front of the hub pod + NetworkPolicy).
+
+See [docs/demo-scenario-contract.md](../../../docs/demo-scenario-contract.md) for
+the step-by-step scenario.
+
+```bash
+# from the repository root
+opa run --server --addr 127.0.0.1:8181 infrastructure/opa/bundle &
+node services/dsp-connector/local/test-hub.js   # http://localhost:8091/
+```
+
+All decisions go through the real policy bundle (`facis.contract.enforce`,
+including the contract `columns` term); only the Trino rows and the connector
+HTTP endpoints are mocked. The Keycloak user of the counterparty organisation
+is created directly in Keycloak, not by the panel.
+
+## Test hub, one command
+
+Prerequisites: Node.js, `python3` with PyYAML (the catalogue and negative
+suite checks), `k6` for the perf probe, `kubectl`/`helm` for the cluster
+probes, and a git checkout (license-check.sh reads git-tracked files; from a
+source archive NFR-ICAM-05 cannot run).
+
+The same contract lifecycle (City = Org1 data owner, Energy Coop = Org2
+consumer) is the **DSP contract demo** menu of the test hub, started with one command:
+
+```bash
+# from the repository root, one command:
+services/dsp-connector/local/run-demo.sh        # http://localhost:8091/
+# headless check of the DSP contract demo menu (no browser):
+services/dsp-connector/local/demo-contract-panel.test.sh
+```
+
+All decisions go through the real policy bundle (`facis.contract.enforce`,
+including the contract `columns` term); only the Trino rows and the connector
+HTTP endpoints are mocked. The Keycloak user of Energy Coop is created
+directly in Keycloak, not by the panel.
+
+## Deploying the test hub on the validation cluster
+
+The hub is a single Node process; deploy it as one pod (image embedding the
+repo, or the repo mounted), **behind the ICAM guard (wallet login) and a
+NetworkPolicy restricting ingress to authorized users** - the same protection
+as the other FAP GUIs. Never expose it unauthenticated.
+
+Environment variables on the cluster:
+
+| Var | Purpose |
+|---|---|
+| `PORT` | hub port (8091) |
+| `HOST` | bind address (default `127.0.0.1`; set to `0.0.0.0` only inside a pod behind the login proxy) |
+| `OPA_URL` | a **dedicated OPA instance next to the hub** (the Contract demo writes and deletes contracts in it, built-in ones included) - never the platform's policy engine, or a click on "revoke" would change the platform's decisions |
+| `E2E_RUN_LOCALLY=1` | enables the "Run e2e on this cluster" button (only works against the local `up.sh` guard with the stub verifier; otherwise the page just shows the last published report) |
+| `E2E_CMD` | e2e command (default `bash services/guard/local/e2e.sh`) |
+| `E2E_BASE` | guard URL the e2e suite tests (default `http://localhost:8444`) |
+| `E2E_NAMESPACE` / `E2E_KUBE_CONTEXT` | namespace/context the e2e suite runs against (its own test namespace, not production) |
+| `E2E_TIMEOUT_MINUTES` | e2e timeout (default 30) |
+| `E2E_REPORT` | where the e2e JSON report is written and read back |
+| `E2E_TRIGGER_URL` | optional CI endpoint for pre-validation runs on a throwaway kind cluster |
+| `NEG_TARGET` | target env file for the live suite (`ops/negative/targets/<name>.env`) |
+| `NEG_REPORT_DIR` | where the live suite writes `results.json` (default `ops/negative/.report`) |
+| `ACCEPT_REPORT` | where the combined acceptance report is stored |
+
+The "Run full acceptance here" button on the CR01 page is gated by `ACCEPT_RUN_LOCALLY=1` and
+runs the probes WHEREVER the hub runs: locally they target the local cluster
+(kind context, `http://127.0.0.1:...` endpoints), on the validation cluster the
+same probes target the client endpoints. Probe endpoints are configured with:
+
+| Variable | Used by | Local default | On the validation cluster |
+|---|---|---|---|
+| `PROBE_KUBE_CONTEXT` / `PROBE_NAMESPACE` | destructive probes (failover + ORCE) | required, no default / `hub-probes` | explicit client context and a dedicated probe namespace |
+| `E2E_BASE` | failover + e2e probe of the guard | `http://localhost:8444` | client guard URL |
+| `TLS_ENDPOINTS` or `NEG_TARGET` | TLS scan (NFR-ICAM-01) | derived from the local target file; plain-HTTP local endpoints are skipped | HTTPS client endpoints, all must answer TLS 1.3 |
+| `VERIFIER_BASE_URL` | k6 perf probe (NFR-ICAM-02) | `http://127.0.0.1:28083` | in-cluster verifier service URL |
+| `PCM_NAMESPACE` / `PCM_COMPONENTS` / `WALLET_URL` / `KEYCLOAK_URL` / `TENANT` / `DOMAIN` | PCM onboarding probe (TC-PCM-001) | namespace `facis`, wallet `https://wallet.<tenant>.<domain>` | tenant namespace and client URLs of the validation cluster |
+
+Probe results are merged into the criteria rows with their source, so the same
+page shows PASS/FAIL from real runs both locally and on the validation cluster
+(only the cluster run has contractual acceptance value). |
+
+"Run tests" is read-only: it runs the spec suites in-process plus the read-only
+probes (TLS scan, k6 perf, PCM onboarding). The destructive probes (failover,
+which scales the login provider to 0, and ORCE idempotence, which installs a
+helm release) are a separate action, off by default: `DESTRUCTIVE_PROBES=1`
+and an explicit `PROBE_KUBE_CONTEXT`, run in `PROBE_NAMESPACE` (default
+`hub-probes`), which the scripts clean up afterwards. |
+
+RBAC: when `E2E_RUN_LOCALLY=1`, the hub pod's service account needs `kubectl`
+rights limited to the e2e namespace (the script restarts the login provider
+and clears lockouts there). The "CR01 full test run" menu runs the repo's spec
+suites in-process (read-only, no cluster access needed).

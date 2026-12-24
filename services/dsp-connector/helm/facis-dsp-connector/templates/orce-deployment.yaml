@@ -223,7 +223,7 @@ spec:
               const path = '/mnt/orce-data/settings.js';
               const IAM_MARKER = 'FACIS:iam-verify-patch';
               const TOKEN_MARKER = 'FACIS:admin-token';
-              const TIMEOUT_MARKER = 'FACIS:http-request-timeout-patch';
+              const TIMEOUT_MARKER = 'FACIS:http-request-timeout-patch-2';
               let src = fs.readFileSync(path, 'utf8');
               let changed = false;
               if (!src.includes(IAM_MARKER)) {
@@ -290,10 +290,10 @@ spec:
               if (!src.includes(TIMEOUT_MARKER)) {
                 // Bound every outgoing HTTP call (NEG-DSP-020): a dependency
                 // that never answers must not hold a request for the runtime's
-                // 120 s default.
-                const tBefore = /httpRequestTimeout\s*:\s*[0-9]+/;
+                // 120 s default. The image's settings hold the line as a comment.
+                const tBefore = /^[ \t]*(\/\/[ \t]*)?httpRequestTimeout\s*:\s*[0-9]+,?/m;
                 if (tBefore.test(src)) {
-                  src = src.replace(tBefore, "httpRequestTimeout: 10000, // FACIS:http-request-timeout-patch");
+                  src = src.replace(tBefore, "    httpRequestTimeout: 10000, // FACIS:http-request-timeout-patch-2");
                   changed = true;
                 } else if (!/httpRequestTimeout\s*:/.test(src)) {
                   const re = /^\s*\};\s*$/gm;
@@ -304,7 +304,7 @@ spec:
                     console.error('[init-settings] FAIL: closing `};` not found');
                     process.exit(1);
                   }
-                  src = src.slice(0, lastBraceIdx) + "    httpRequestTimeout: 10000, // FACIS:http-request-timeout-patch\n" + src.slice(lastBraceIdx);
+                  src = src.slice(0, lastBraceIdx) + "    httpRequestTimeout: 10000, // FACIS:http-request-timeout-patch-2\n" + src.slice(lastBraceIdx);
                   changed = true;
                 }
               }

@@ -205,7 +205,14 @@ matching_entries := [f |
 	some f in row_filter_entries(input.layer, input.table)
 	entry_role_ok(f)
 	entry_org_ok(f)
+	entry_caller_ok(f)
 ]
+
+# an entry with "callers" applies only to those kinds of caller: "service" is set by
+# facis.trino for a registered service, and forced to "person" for the gateway
+entry_caller_ok(f) if not "callers" in object.keys(f)
+
+entry_caller_ok(f) if object.get(input, "caller", "person") in f.callers
 
 # administrator takes precedence over any row-filter entry: full table, no
 # predicate (and no conflict error when the caller also carries another
@@ -253,6 +260,48 @@ row_filter := {"allow": false, "reason": "invalid org_did claim (row-level ident
 
 row_filter := {"allow": false, "reason": read_gate.reason, "predicate": ""} if {
 	not read_gate.allow
+}
+
+# --- a person or a service with a token ---------------------------------------
+# Query: POST /v1/data/facis/lakehouse/request
+#   as enforce, plus {"purpose": [...]}: the claims of a verified token.
+# For who answers such a caller (the gateway, AI Insight, and facis.trino): on top of
+# enforce, a purpose for reading data and the organisation that owns the lakehouse.
+# The connector asks enforce itself: there the agreement stands for the organisation.
+
+purpose_ok(purposes) if {
+	some p in purposes
+	p in data.facis.vocabulary.lakehouse.read_purposes
+}
+
+lakehouse_owner := data.facis.lakehouse_config.owner
+
+# the roles that count on a table: all for the owner's own people and services; for
+# another organisation's people only on a shared table, and only the read roles, whose
+# row filters carry the contracts' windows (data_engineer reads every row). Another
+# organisation's registered services: see roles_on in facis.trino. Without a configured
+# owner, the lakehouse serves one organisation: the login decides who that is.
+shared_read_roles := {"data_analyst", "operator"}
+
+roles_for(_, _, _, roles) := roles if not lakehouse_owner
+
+roles_for(_, _, org, roles) := roles if org == lakehouse_owner
+
+roles_for(layer, table, org, roles) := [r | some r in roles; r in shared_read_roles] if {
+	org != lakehouse_owner
+	shared_with(layer, table, org)
+}
+
+shared_with(layer, table, org) if org in object.get(data.facis.lakehouse_config, "shared", {})[sprintf("%s.%s", [layer, table])]
+
+default request := {"allow": false, "reason": "deny by default", "predicate": "", "columns": []}
+
+request := {"allow": false, "reason": "no purpose for reading lakehouse data", "predicate": "", "columns": []} if {
+	not purpose_ok(object.get(input, "purpose", []))
+} else := {"allow": false, "reason": sprintf("%s.%s is not shared with the caller's organisation", [input.layer, input.table]), "predicate": "", "columns": []} if {
+	not roles_for(input.layer, input.table, object.get(input, "org_did", ""), input.roles)
+} else := d if {
+	d := enforce with input as object.union(input, {"roles": roles_for(input.layer, input.table, object.get(input, "org_did", ""), input.roles), "caller": "person"})
 }
 
 # --- combined enforcement ---------------------------------------------------

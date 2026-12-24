@@ -128,3 +128,15 @@ test('OPA unreachable: the decision event still carries the correlation id (fail
     assert.equal(events[0].correlationId, 'corr-audit-0013');
     assert.equal(events[0].result, 'error');
 });
+
+test('dsp-iam-prep keeps a caller id that looks like one, and replaces any other', async () => {
+    const cid = async (value) => {
+        const headers = value === undefined ? {} : { 'x-correlation-id': value };
+        const r = await runNode(FLOW, 'dsp-iam-prep', { env: {}, msg: { req: { headers } } });
+        return [].concat(...r.sent, r.result).filter(Boolean)[0]._iamCorrelationId;
+    };
+    assert.equal(await cid('req_1.a-B'), 'req_1.a-B');
+    for (const bad of [undefined, '', 'a b', 'x'.repeat(65), 'a\n{"event":"forged"}', 'eyJhbGciOi~x']) {
+        assert.match(await cid(bad), /^[0-9a-f-]{36}$/, String(bad));
+    }
+});

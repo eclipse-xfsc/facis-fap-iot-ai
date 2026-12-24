@@ -165,7 +165,7 @@ externalSecrets:
 The connector logs in to Trino with its own `FapServiceCredential`, not a password: set
 `dsp.serviceIdentity` (`services/service-identity/README.md`).
 
-The store key holds the secrets only: `DSP_HMAC_SECRET`, `DSP_ADMIN_TOKEN`,
+The store key holds the secrets only: `DSP_HMAC_SECRET`, `DSP_ADMIN_TOKEN`, `IAM_ISSUER_TOKEN` (when the issuer asks for one),
 and `DSP_PG_PASSWORD` / `DSP_PG_URI` when `dsp.pg.enabled`. The ExternalSecret
 copies all of its properties into the Secret. The plain settings (`dsp.iam.*`, URLs, topics) stay in
 the values: the chart renders them in the ConfigMap `<fullname>-dsp-settings`, which the ORCE loads

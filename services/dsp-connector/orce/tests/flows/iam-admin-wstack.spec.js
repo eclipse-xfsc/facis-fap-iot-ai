@@ -68,6 +68,18 @@ async function upToIssuer(claims = CLAIMS, env = ENV, globalCtx) {
     return step('dsp-iam-admin-issuer', o.msg, env, globalCtx);
 }
 
+test('issue: the issuer gets its own token when one is set, never the caller\'s; it stays out of the answer', async () => {
+    const without = await upToIssuer();
+    assert.deepEqual(plain(without.msg.headers), { 'Content-Type': 'application/json' });
+    const env = Object.assign({}, ENV, { IAM_ISSUER_TOKEN: 'issuer-token-for-the-spec\n' });
+    const r = await upToIssuer(CLAIMS, env);
+    assert.equal(r.msg.headers.Authorization, 'Bearer issuer-token-for-the-spec');
+    for (const code of [200, 401]) {
+        const done = await step('dsp-iam-admin-done', Object.assign({}, r.msg, { statusCode: code, payload: code === 200 ? { id: 'o1', offer: 'openid-credential-offer://x' } : { error: 'x' } }), env, new Map());
+        assert.ok(!JSON.stringify([done.msg.headers, done.msg.payload]).includes('issuer-token'));
+    }
+});
+
 test('issue: admin only — no token, a wrong token, or no DSP_ADMIN_TOKEN configured -> 401', async () => {
     for (const [m, env] of [[post(CLAIMS, ''), ENV], [post(CLAIMS, 'wrong'), ENV],
         [post(CLAIMS, 'anything'), Object.assign({}, ENV, { DSP_ADMIN_TOKEN: '' })]]) {

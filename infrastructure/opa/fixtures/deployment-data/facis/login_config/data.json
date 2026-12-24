@@ -41,5 +41,124 @@
         "maintenance"
       ]
     }
+  },
+  "services": {
+    "did:web:org-x.facis.cloud:services:nifi": {
+      "type": "nifi",
+      "allowed_roles": [
+        "data_engineer"
+      ],
+      "purposes": [
+        "operations"
+      ],
+      "audiences": [
+        "facis-lakehouse"
+      ],
+      "lakehouse": {
+        "read": [
+          "bronze"
+        ],
+        "write": [
+          "bronze"
+        ]
+      }
+    },
+    "did:web:org-x.facis.cloud:services:lakehouse-jobs": {
+      "type": "lakehouse_job",
+      "allowed_roles": [
+        "data_engineer"
+      ],
+      "purposes": [
+        "operations"
+      ],
+      "audiences": [
+        "facis-lakehouse"
+      ],
+      "lakehouse": {
+        "read": [
+          "bronze",
+          "silver",
+          "gold"
+        ],
+        "write": [
+          "silver",
+          "gold"
+        ],
+        "maintain": [
+          "bronze",
+          "silver",
+          "gold"
+        ]
+      }
+    },
+    "did:web:org-x.facis.cloud:services:ai-insight": {
+      "type": "ai_insight_service",
+      "allowed_roles": [
+        "data_engineer"
+      ],
+      "purposes": [
+        "ai_insight"
+      ],
+      "audiences": [
+        "facis-lakehouse"
+      ],
+      "lakehouse": {
+        "read": [
+          "gold"
+        ]
+      }
+    },
+    "did:web:org-x.facis.cloud:services:superset": {
+      "type": "superset",
+      "allowed_roles": [
+        "data_analyst"
+      ],
+      "purposes": [
+        "analytics"
+      ],
+      "audiences": [
+        "facis-lakehouse"
+      ],
+      "lakehouse": {
+        "read": [
+          "gold"
+        ]
+      }
+    },
+    "did:web:org-x.facis.cloud:services:dsp-connector": {
+      "type": "dsp_connector",
+      "allowed_roles": [
+        "data_engineer"
+      ],
+      "purposes": [
+        "analytics"
+      ],
+      "audiences": [
+        "facis-lakehouse"
+      ],
+      "lakehouse": {
+        "read": [
+          "bronze",
+          "gold"
+        ]
+      }
+    },
+    "did:web:org-y.facis.cloud:services:dsp-connector": {
+      "type": "dsp_connector",
+      "allowed_roles": [
+        "data_engineer"
+      ],
+      "purposes": [
+        "analytics"
+      ],
+      "audiences": [
+        "facis-lakehouse"
+      ],
+      "lakehouse": {
+        "read": [
+          "gold"
+        ]
+      }
+    }
   }
 }

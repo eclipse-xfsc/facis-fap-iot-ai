@@ -65,7 +65,7 @@ test(`opa gate ${NODE}: allow -> continue, ai_insight asked first with verified 
     assert.equal(calls[0].path, "/v1/data/facis/ai_insight/allow");
     // vm-context objects: compare structurally through JSON
     assert.deepEqual(JSON.parse(JSON.stringify(calls[0].input)), { roles: ["data_scientist"], purpose: ["ai_insight"], org_did: "did:web:facis.city.example" });
-    assert.ok(calls.slice(1).every((c) => c.path === "/v1/data/facis/lakehouse/enforce"));
+    assert.ok(calls.slice(1).every((c) => c.path === "/v1/data/facis/lakehouse/request"));
     assert.ok(calls.slice(1).every((c) => c.input.layer === "gold" && c.input.org_did === "did:web:facis.city.example"));
     assert.deepEqual(calls.slice(1).map((c) => c.input.table), ["net_grid_hourly"]);
     assert.ok(events.length >= 2);
@@ -96,7 +96,7 @@ test(`opa gate ${NODE}: lakehouse deny -> 403 naming layer.table`, async () => {
             { layer: "gold", table: "streetlight_zone_hourly", columns: ["zone_id", "hour"] },
         ],
     });
-    const denied = events.find((e) => e.result === "denied" && e.query === "facis/lakehouse/enforce");
+    const denied = events.find((e) => e.result === "denied" && e.query === "facis/lakehouse/request");
     assert.ok(denied, "a lakehouse denial must be logged");
     assert.equal(outs[1] && outs[1].statusCode, 403);
     assert.match(outs[1].payload.detail, /lakehouse read gold\.streetlight_zone_hourly/);
@@ -183,7 +183,7 @@ test(`opa gate ${NODE}: real http/https client reaches a live OPA stub (no _opaC
         const outs = r.result != null ? (Array.isArray(r.result) ? r.result : [r.result])
             : (Array.isArray(r.sent[0]) ? r.sent[0] : [r.sent[0]]);
         assert.ok(outs[0] && !outs[0].statusCode, "allowed through the real HTTP client");
-        assert.deepEqual(calls.map((c) => c.path), ["/v1/data/facis/ai_insight/allow", "/v1/data/facis/lakehouse/enforce"]);
+        assert.deepEqual(calls.map((c) => c.path), ["/v1/data/facis/ai_insight/allow", "/v1/data/facis/lakehouse/request"]);
         assert.deepEqual(calls[0].input, { roles: IDENTITY.roles, purpose: IDENTITY.purpose, org_did: IDENTITY.org_did });
         const events = r.warnings.map((w) => { try { return JSON.parse(w); } catch { return null; } })
             .filter((e) => e && e.event === "ai_insight.opa_decision");

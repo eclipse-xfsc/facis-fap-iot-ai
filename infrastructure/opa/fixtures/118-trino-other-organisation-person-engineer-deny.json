@@ -1,0 +1,35 @@
+{
+  "name": "118-trino-other-organisation-person-engineer-deny",
+  "query": "facis/trino/allow",
+  "input": {
+    "context": {
+      "identity": {
+        "user": "did:jwk:eyJrdHkiOiJFQyJ9|did:web:org-y.facis.cloud|data_engineer|analytics",
+        "groups": []
+      },
+      "queryId": "20261221_081710_03427_trino",
+      "softwareStack": {
+        "trinoVersion": "477"
+      }
+    },
+    "action": {
+      "operation": "SelectFromColumns",
+      "resource": {
+        "table": {
+          "catalogName": "fap-iotai-stackable",
+          "schemaName": "gold",
+          "tableName": "net_grid_hourly",
+          "columns": [
+            "hour",
+            "avg_consumption_kw",
+            "avg_generation_kw",
+            "net_grid_kw",
+            "avg_price_eur_per_kwh",
+            "estimated_hourly_cost_eur"
+          ]
+        }
+      }
+    }
+  },
+  "expect": "deny"
+}

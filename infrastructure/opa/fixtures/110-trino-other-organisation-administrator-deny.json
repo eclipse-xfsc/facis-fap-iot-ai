@@ -1,0 +1,30 @@
+{
+  "name": "110-trino-other-organisation-administrator-deny",
+  "query": "facis/trino/allow",
+  "input": {
+    "context": {
+      "identity": {
+        "user": "did:jwk:eyJrdHkiOiJFQyJ9|did:web:org-y.facis.cloud|administrator|operations",
+        "groups": []
+      },
+      "queryId": "20261221_081710_03427_trino",
+      "softwareStack": {
+        "trinoVersion": "477"
+      }
+    },
+    "action": {
+      "operation": "SelectFromColumns",
+      "resource": {
+        "table": {
+          "catalogName": "fap-iotai-stackable",
+          "schemaName": "gold",
+          "tableName": "net_grid_hourly",
+          "columns": [
+            "hour"
+          ]
+        }
+      }
+    }
+  },
+  "expect": "deny"
+}

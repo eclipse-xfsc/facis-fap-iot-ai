@@ -50,8 +50,13 @@ def _gateway_404(ctx: Ctx, base: str, method: str):
     key = ("gateway_404", base, method)
     if key not in ctx.state:
         a = ctx.client().request(method, f"{base}/negative-suite-no-route-{secrets.token_hex(6)}")
-        if a.status != 404:
-            raise RuntimeError(f"precondition: a path no route matches answers {a.status}, not 404")
+        # 404, or 403 for a gateway that answers 403 for every path it does not publish: only
+        # when the target says so, since the same 403 can also be a published route refused
+        host = urlsplit(base).hostname or ""
+        hosts_403 = {h.strip().lower() for h in str(ctx.target.get("GATEWAY_403_HOSTS", "")).split(",") if h.strip()}
+        expected = 403 if host.lower() in hosts_403 else 404
+        if a.status != expected:
+            raise RuntimeError(f"precondition: a path no route matches answers {a.status}, not {expected}")
         ctx.state[key] = a
     return ctx.state[key]
 
@@ -62,13 +67,13 @@ def _not_routed(base_key: str, method: str, path: str):
         a = ctx.client().request(method, base + path)
         if a.status is None:
             return Outcome(answer="error", detail=f"{method} {path}: {a.error}")
-        if a.status == 404:
+        if a.status in (403, 404):
             # a backend answers 404 too (unknown id, wrong method): only the gateway's own
             # no-route answer means the path is not published
             g = _gateway_404(ctx, base, method)
-            if a.body.strip() == g.body.strip() and _shape(a) == _shape(g):
-                return Outcome.refused("gateway", 404, f"{method} {path}: not routed")
-            return Outcome.accepted(404, f"{method} {path}: routed (404 from a backend, not the gateway's)")
+            if a.status == g.status and a.body.strip() == g.body.strip() and _shape(a) == _shape(g):
+                return Outcome.refused("gateway", a.status, f"{method} {path}: answered as a path that does not exist")
+            return Outcome.accepted(a.status, f"{method} {path}: routed ({a.status}, not the gateway's answer for an unknown path)")
         return Outcome.accepted(a.status, f"{method} {path} answered {a.status}")
 
     return fn

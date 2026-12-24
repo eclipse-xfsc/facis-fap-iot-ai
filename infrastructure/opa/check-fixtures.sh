@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Replays the decision fixtures against the policy bundle with `opa eval`,
 # without a server. Each fixture names a query (data path), an input and the
-# expected verdict ("allow" or "deny"). Exits non-zero if any fixture gets
-# another verdict.
+# expected verdict: "expect", "allow" or "deny"; or "expect_result", the exact
+# answer, for a query that returns something else (facis.trino's lists).
+# Exits non-zero if any fixture gets another verdict.
 #
 # Usage: infrastructure/opa/check-fixtures.sh            (from the repo root)
 # Needs: opa, jq.
@@ -22,11 +23,11 @@ total=0
 for fixture in "${here}"/fixtures/*.json; do
     name="$(basename "${fixture}" .json)"
     query="$(jq -r '.query' "${fixture}")"
-    expect="$(jq -r '.expect' "${fixture}")"
+    expect="$(jq -r 'if has("expect_result") then "result" else .expect end' "${fixture}")"
     total=$((total + 1))
 
     case "${expect}" in
-        allow | deny) ;;
+        allow | deny | result) ;;
         *) echo "FAIL  ${name}: expect must be allow or deny, not '${expect}'"; failed=$((failed + 1)); continue ;;
     esac
 
@@ -44,7 +45,9 @@ for fixture in "${here}"/fixtures/*.json; do
         failed=$((failed + 1))
         continue
     fi
-    if [ "$(jq -r '.allow' <<<"${decision}")" = "true" ]; then got=allow; else got=deny; fi
+    if [ "${expect}" = result ]; then
+        if jq -e --argjson got "${decision}" '.expect_result == $got' "${fixture}" >/dev/null; then got=result; else got="${decision}"; fi
+    elif [ "$(jq -r 'if type == "object" then .allow else . end' <<<"${decision}")" = "true" ]; then got=allow; else got=deny; fi
 
     if [ "${got}" = "${expect}" ]; then
         echo "ok    ${name}: ${got}"
@@ -84,10 +87,23 @@ for ct in $(jq -r '.contracts | keys[]' "${vocab}"); do
     o_roles="$(jq -r --arg ct "$ct" '[.contracts[] | select(.contractType == $ct) | ."odrl:permission"[]."odrl:constraint"[] | select(."odrl:leftOperand" == "https://facis.example/odrl/role") | ."odrl:rightOperand"] | sort | join(",")' "${odrl}")"
     o_from="$(jq -r --arg ct "$ct" '[.contracts[] | select(.contractType == $ct) | ."odrl:permission"[]."odrl:constraint"[] | select(."odrl:leftOperand" == "odrl:dateTime" and ."odrl:operator" == "odrl:gteq") | ."odrl:rightOperand"] | first // ""' "${odrl}")"
     o_to="$(jq -r --arg ct "$ct" '[.contracts[] | select(.contractType == $ct) | ."odrl:permission"[]."odrl:constraint"[] | select(."odrl:leftOperand" == "odrl:dateTime" and (."odrl:operator" == "odrl:lt" or ."odrl:operator" == "odrl:lteq")) | ."odrl:rightOperand"] | first // ""' "${odrl}")"
+    v_cols="$(jq -r --arg ct "$ct" '.contracts[$ct].columns | sort | join(",")' "${vocab}")"
+    o_cols="$(jq -r --arg ct "$ct" '.contracts[] | select(.contractType == $ct) | .columns | sort | join(",")' "${odrl}")"
     [ "$v_dataset" = "$o_dataset" ]; drift_check "$ct dataset matches ODRL template" $?
     [ "$v_roles" = "$o_roles" ]; drift_check "$ct roles match ODRL template" $?
     [ "$v_from" = "$o_from" ]; drift_check "$ct date_from matches ODRL gteq" $?
     [ "$v_to" = "$o_to" ]; drift_check "$ct date_to matches ODRL lt" $?
+    [ "$v_cols" = "$o_cols" ]; drift_check "$ct columns match ODRL template" $?
+    # the contract's columns must exist in the table's column_policy default
+    # list, otherwise the intersection is empty and enforcement denies (or
+    # worse, used to serve SELECT *): catch typos like "net_grid" here
+    v_lt="$(jq -r --arg ct "$ct" '.contracts[$ct].layer + "." + .contracts[$ct].table' "${vocab}")"
+    missing="$(jq -r --arg ct "$ct" --arg t "$v_lt" '
+      (.contracts[$ct].columns // []) as $c |
+      (.lakehouse.column_policy[$t].default // []) as $d |
+      ($c - $d) | join(",")
+    ' "${vocab}")"
+    [ -z "$missing" ]; drift_check "$ct columns exist in column_policy of $v_lt (missing: ${missing:-none})" $?
     # the ODRL date_to must be a strict bound (odrl:lt), matching the SQL
     # predicate's "<": a lteq here would drift from the enforced predicate
     lteq="$(jq --arg ct "$ct" '[.contracts[] | select(.contractType == $ct) | ."odrl:permission"[]."odrl:constraint"[] | select(."odrl:leftOperand" == "odrl:dateTime" and ."odrl:operator" == "odrl:lteq")] | length' "${odrl}")"
