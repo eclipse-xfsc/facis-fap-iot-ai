@@ -404,9 +404,13 @@ Open item: T-6.
 (silver and gold materializers, maintenance) exchange their FapServiceCredential at the guard for a five-minute
 token; the key stays in OpenBao. No Trino password or client secret is left in them.
 
-**Not yet**: NiFi and Superset (a login proxy exists in `services/service-identity`, its manifests do not), Spark,
-and the NiFi setup scripts run by hand. Trino keeps its password login for a client outside the FAP until that
-client moves. The CI secret scan covers Git only, not runtime credentials.
+**Not yet**: Spark, and the NiFi setup scripts run by hand. NiFi's and Superset's own setup still uses
+static credentials (`infrastructure/lakehouse/setup_nifi.py` logs in with a username, password and
+client secret; Superset's login uses an OIDC client secret,
+`infrastructure/stackable/superset-oidc-config.yaml`), while their Trino access on IONOS goes through
+the login proxy deployed by `ops/deploy` steps 48-49 (since #70). Trino keeps its password login for a
+client outside the FAP until that client moves. The CI secret scan covers Git only, not runtime
+credentials.
 
 **Note on FACIS's 22 Dec remarks**: their B3 review (silver materializer on a password grant, NiFi reaching
 Trino through a separately provisioned JDBC pool) describes the repository before `8078b0b` (22 Dec 2026,
@@ -434,7 +438,7 @@ Items FACIS asked to track, 22 Dec 2026. Each approval above depends on the acce
 | T-4 | The key-binding JWT's issue time is not checked (NEG-GUARD-008, NEG-GUARD-009) | Fixed in #64 | Sylvain Le Bon | 29 Dec 2026 |
 | T-5 | A credential's purpose is not checked at login (NEG-GUARD-038, FR-IAM-006) | Fixed in #64 | Sylvain Le Bon | 29 Dec 2026 |
 | T-6 | Data access already granted outlives a revocation (pull links of one hour) | 300 s on IONOS since 22 Dec 2026; on main with #68. Already-granted pull links expire within the same bound (HMAC signature + expiry, no per-request revocation check). Kafka: D-4 | Benoit Alessandroni | 23 Dec 2026 |
-| T-7 | Machine identity for NiFi, Superset, Spark and the connectors' and materializer's remaining paths; Trino's password login | Connectors, AI Insight and lakehouse jobs in #66 (on IONOS since 21 Dec 2026); NiFi and Superset by login proxy on IONOS, manifests to add; Spark not started | Benoit Alessandroni | 5 Jan 2027 |
+| T-7 | Machine identity for NiFi, Superset, Spark and the connectors' and materializer's remaining paths; Trino's password login | Connectors, AI Insight and lakehouse jobs in #66 (on IONOS since 21 Dec 2026); NiFi and Superset by login proxy (`ops/deploy` steps 48-49, since #70); Spark not started | Benoit Alessandroni | 5 Jan 2027 |
 | T-8 | TLS 1.2 accepted on public hosts (NEG-EXPO-011) | Refused on every gateway and ingress host of IONOS since 22 Dec 2026; still accepted on Trino's public port | Benoit Alessandroni | 5 Jan 2027 |
 | T-9 | Service logins without Keycloak: a service's purposes are not checked against its registration | Fixed in #66 (`facis.service` checks them) | Benoit Alessandroni | 23 Dec 2026 |
 | T-10 | The guard's service token endpoint fetches the issuer's DID document before checking the issuer's signature, with no cache and no rate limit | Open | Benoit Alessandroni | 5 Jan 2027 |
