@@ -411,8 +411,11 @@ client moves. The CI secret scan covers Git only, not runtime credentials.
 **Note on FACIS's 22 Dec remarks**: their B3 review (silver materializer on a password grant, NiFi reaching
 Trino through a separately provisioned JDBC pool) describes the repository before `8078b0b` (22 Dec 2026,
 PR #66), which moved the DSP connectors and the lakehouse jobs to the FapServiceCredential exchange above.
-NiFi has not moved: its setup still logs in with a username, password and client secret, and its Trino JDBC
-pool still carries separately provisioned credentials.
+NiFi moved on IONOS on 21 December 2026: its Trino connection pools go through a `trino-login`
+sidecar in its pod that exchanges NiFi's own FapServiceCredential for a token, with no password
+(`ops/deploy/48-trino-proxy.sh`, `ops/deploy/49-trino-clients.sh`, on main since #70). The
+repository's NiFi setup still logs in with a username, password and client secret
+(`infrastructure/lakehouse/setup_nifi.py`) and looks up the separately provisioned Trino JDBC pool.
 
 **Approval status**: `Approved by FACIS for AI Processing, 22 Dec 2026; conditional on the acceptance tests
 being run on IONOS`. The other clients are not covered by this approval and remain tracked under T-7 pending
