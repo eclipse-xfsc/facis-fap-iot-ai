@@ -316,7 +316,8 @@ schemas publish an SD-JWT VC configuration next to each `jwt_vc_json` one. The i
 `ldp_vc` configuration; the JSON-LD context and the JSON Schemas of FR-IAM-004 are still delivered as schema
 artefacts in `schemas/credentials/`.
 
-**Approval status**: `Approved by FACIS, 22 Dec 2026 (CR01 item A3: no ldp_vc in the issuer metadata)`.
+**Approval status**: `Approved by FACIS, 22 Dec 2026 (CR01 item A3: no ldp_vc in the issuer metadata);
+conditional on the acceptance tests being run on IONOS`.
 
 ## D-9 — OCM W-Stack and PCM Cloud installed with Helm, not with the ESB (CR01 A1)
 
@@ -324,10 +325,12 @@ artefacts in `schemas/credentials/`.
 TC-ORC-001).
 
 **Realization**: Helm releases from `eclipse-xfsc/deployment` at `01f9e93`, the images pinned by digest in
-`infrastructure/wstack/wstack-images.cluster.lock.tsv`: OCM W-Stack with the credential verification service
-1.4.2, the status list service 1.6.0, the issuance service 1.9.2 and the signer 2.3.9; PCM Cloud's account
-service 1.0.19-alpha and web UI 1.0.31-alpha, on the existing Keycloak. Running the installation twice changes
-nothing (70 objects and 33 pods compared on IONOS, 22 Dec 2026).
+`infrastructure/wstack/wstack-images.cluster.lock.tsv` (lock generated 2026-12-21): OCM W-Stack with the
+credential verification service 1.4.2, the status list service 1.6.0, the issuance service 1.9.2 and the
+signer 2.3.9; PCM Cloud's account service 1.0.19-alpha and web UI 1.0.31-alpha, on the existing Keycloak.
+The W-Stack and PCM Cloud releases are identified by that deployment ref and digest lock, their charts being
+versioned separately; the versions above are the pinned image versions. Running the installation twice
+changes nothing (70 objects and 33 pods compared on IONOS, 22 Dec 2026).
 
 **Justification**: the public ESB node OCM-WStack 12.6.4 installs the verification service 1.2.2-alpha, which has
 no DCQL (OID4VP 1.0) support, and its PCM node names image tags that are not in the registry.
@@ -335,7 +338,8 @@ no DCQL (OID4VP 1.0) support, and its PCM node names image tags that are not in 
 **Residual risk & mitigation**: the installation is not the ESB one. The Helm values and the digest lock are in
 the repository, so the ESB can take them over when it ships these versions.
 
-**Approval status**: `Approved by FACIS for the development phase, 22 Dec 2026`.
+**Approval status**: `Approved by FACIS for the development phase, 22 Dec 2026; conditional on the acceptance
+tests being run on IONOS`.
 
 ## D-10 — The guard instead of a Keycloak OID4VP identity provider (CR01 A2)
 
@@ -349,7 +353,7 @@ list, policy) and is Keycloak's only login; Keycloak issues the tokens and maps 
 **Residual risk & mitigation**: one more component on the login path; it fails closed and has its own tests and
 negative cases. Open items: T-4 and T-5 below.
 
-**Approval status**: `Approved by FACIS, 22 Dec 2026`.
+**Approval status**: `Approved by FACIS, 22 Dec 2026; conditional on the acceptance tests being run on IONOS`.
 
 ## D-11 — Wallets for validation other than the PCM mobile app (CR01 A4)
 
@@ -364,7 +368,7 @@ iOS, walt.id 1.3.0 and the acceptance kit's scripted wallet. The PCM mobile app 
 found on 8 Dec 2026, the issuer routes are fixed in `deployment` (`9867a07`); the request object's media type and
 the verifier profile are still set up by the installation, not by PCM Cloud.
 
-**Approval status**: `Approved by FACIS, 22 Dec 2026`.
+**Approval status**: `Approved by FACIS, 22 Dec 2026; conditional on the acceptance tests being run on IONOS`.
 
 ## D-12 — Row-based filtering for the lakehouse (CR01 B1)
 
@@ -375,17 +379,22 @@ provisioning and AI purpose constraints.
 APISIX routes (`apisix`, signed decision headers checked by the data plane); AI purpose, size and rate
 (`ai_insight`). Kafka ACL provisioning is not bound to the organisation: D-4.
 
-**Approval status**: `Approved by FACIS, 22 Dec 2026`. Open item: T-1.
+**Approval status**: `Approved by FACIS, 22 Dec 2026; conditional on the acceptance tests being run on IONOS`.
+Open item: T-1.
 
 ## D-13 — Administrators issue and revoke role credentials (CR01 B2)
 
 **Requirement**: FR-IAM-005, issuance, reissue and revocation of role credentials, denial within five minutes.
 
 **Realization**: `services/credential-admin` (#41) and the connector's `iam.admin` flow (#34), merged on
-17 Dec 2026. A pull link lives five minutes (`dsp.defaultTtlSeconds`, 300 s). Kafka access is not bounded by it:
+17 Dec 2026. A pull link lives five minutes (`dsp.defaultTtlSeconds`, 300 s). Pull URLs are self-contained
+HMAC-signed links checked by signature and expiry only, with no per-request revocation check on the data path;
+since a link issued before a revocation expires at most 300 s after it, data access already granted is denied
+within the same five-minute bound (FACIS's confirmation request on B2). Kafka access is not bounded by it:
 it lasts until the transfer is terminated (D-4).
 
-**Approval status**: `Approved by FACIS, 22 Dec 2026`. Open item: T-6.
+**Approval status**: `Approved by FACIS, 22 Dec 2026; conditional on the acceptance tests being run on IONOS`.
+Open item: T-6.
 
 ## D-14 — Machine identity (CR01 B3)
 
@@ -395,11 +404,26 @@ it lasts until the transfer is terminated (D-4).
 (silver and gold materializers, maintenance) exchange their FapServiceCredential at the guard for a five-minute
 token; the key stays in OpenBao. No Trino password or client secret is left in them.
 
-**Not yet**: NiFi and Superset (a login proxy exists in `services/service-identity`, its manifests do not), Spark,
-and the NiFi setup scripts run by hand. Trino keeps its password login for a client outside the FAP until that
-client moves. The CI secret scan covers Git only, not runtime credentials.
+**Not yet**: Spark, and the NiFi setup scripts run by hand. NiFi's and Superset's own setup still uses
+static credentials (`infrastructure/lakehouse/setup_nifi.py` logs in with a username, password and
+client secret; Superset's login uses an OIDC client secret,
+`infrastructure/stackable/superset-oidc-config.yaml`), while their Trino access on IONOS goes through
+the login proxy deployed by `ops/deploy` steps 48-49 (since #70). Trino keeps its password login for a
+client outside the FAP until that client moves. The CI secret scan covers Git only, not runtime
+credentials.
 
-**Approval status**: `Approved by FACIS for AI Processing, 22 Dec 2026`. Open item: T-7.
+**Note on FACIS's 22 Dec remarks**: their B3 review (silver materializer on a password grant, NiFi reaching
+Trino through a separately provisioned JDBC pool) describes the repository before `8078b0b` (22 Dec 2026,
+PR #66), which moved the DSP connectors and the lakehouse jobs to the FapServiceCredential exchange above.
+NiFi moved on IONOS on 21 December 2026: its Trino connection pools go through a `trino-login`
+sidecar in its pod that exchanges NiFi's own FapServiceCredential for a token, with no password
+(`ops/deploy/48-trino-proxy.sh`, `ops/deploy/49-trino-clients.sh`, on main since #70). The
+repository's NiFi setup still logs in with a username, password and client secret
+(`infrastructure/lakehouse/setup_nifi.py`) and looks up the separately provisioned Trino JDBC pool.
+
+**Approval status**: `Approved by FACIS for AI Processing, 22 Dec 2026; conditional on the acceptance tests
+being run on IONOS`. The other clients are not covered by this approval and remain tracked under T-7 pending
+FACIS re-review.
 
 ## Tracked to closure (CR01)
 
@@ -413,8 +437,8 @@ Items FACIS asked to track, 22 Dec 2026. Each approval above depends on the acce
 | T-3 | The W-Stack's verifier accepted a revoked credential: status list bit order (NEG-WSTACK-001) | The guard and the connectors check revocation themselves. Fixed upstream in the status list service 1.6.0 (17 Dec 2026), which IONOS runs; to be confirmed by a retest of the verifier | Luis Fortes | 29 Dec 2026 |
 | T-4 | The key-binding JWT's issue time is not checked (NEG-GUARD-008, NEG-GUARD-009) | Fixed in #64 | Sylvain Le Bon | 29 Dec 2026 |
 | T-5 | A credential's purpose is not checked at login (NEG-GUARD-038, FR-IAM-006) | Fixed in #64 | Sylvain Le Bon | 29 Dec 2026 |
-| T-6 | Data access already granted outlives a revocation (pull links of one hour) | 300 s on IONOS since 22 Dec 2026; on main with #68. Kafka: D-4 | Benoit Alessandroni | 23 Dec 2026 |
-| T-7 | Machine identity for NiFi, Superset, Spark and the connectors' and materializer's remaining paths; Trino's password login | Connectors, AI Insight and lakehouse jobs in #66 (on IONOS since 21 Dec 2026); NiFi and Superset by login proxy on IONOS, manifests to add; Spark not started | Benoit Alessandroni | 5 Jan 2027 |
+| T-6 | Data access already granted outlives a revocation (pull links of one hour) | 300 s on IONOS since 22 Dec 2026; on main with #68. Already-granted pull links expire within the same bound (HMAC signature + expiry, no per-request revocation check). Kafka: D-4 | Benoit Alessandroni | 23 Dec 2026 |
+| T-7 | Machine identity for NiFi, Superset, Spark and the connectors' and materializer's remaining paths; Trino's password login | Connectors, AI Insight and lakehouse jobs in #66 (on IONOS since 21 Dec 2026); NiFi and Superset by login proxy (`ops/deploy` steps 48-49, since #70); Spark not started | Benoit Alessandroni | 5 Jan 2027 |
 | T-8 | TLS 1.2 accepted on public hosts (NEG-EXPO-011) | Refused on every gateway and ingress host of IONOS since 22 Dec 2026; still accepted on Trino's public port | Benoit Alessandroni | 5 Jan 2027 |
 | T-9 | Service logins without Keycloak: a service's purposes are not checked against its registration | Fixed in #66 (`facis.service` checks them) | Benoit Alessandroni | 23 Dec 2026 |
 | T-10 | The guard's service token endpoint fetches the issuer's DID document before checking the issuer's signature, with no cache and no rate limit | Open | Benoit Alessandroni | 5 Jan 2027 |
@@ -429,10 +453,13 @@ Several items the review flagged as candidate deviations were **fixed** rather
 than deviated. They are recorded here so the register is a complete account of
 every flagged item, not only the ones that remain divergent.
 
-- **TLS 1.3 minimum-version** (NF-8): enforced at the application ingress
+- **TLS 1.3 minimum-version at the public ingress** (NF-8): enforced at the application ingress
   (`ssl-protocols: TLSv1.3`), with a re-runnable evidence scan
-  (`infrastructure/tls/verify-tls.sh`) confirming TLS 1.2/1.1 are refused. Not a
-  deviation — the requirement is met. (D-3 covers only the separate KMS point.)
+  (`infrastructure/tls/verify-tls.sh`) confirming TLS 1.2/1.1 are refused on that host
+  (`fap-iotai.facis.cloud`). Not a deviation for the ingress: the requirement is met there. The scan does
+  not cover every public endpoint: FACIS's negative test NEG-EXPO-011 found TLS 1.2 still accepted on
+  Trino's public port, which is an open fix tracked under T-8, not a resolved item.
+  (D-3 covers only the separate KMS point.)
 - **In-memory state store** (NF-5): DSP transfer and negotiation state is now
   persisted in **PostgreSQL** per SRS §6.1 (`facis-dsp-state` flow +
   `postgres-statefulset.yaml`), demonstrated durable across pod kills. Not a
