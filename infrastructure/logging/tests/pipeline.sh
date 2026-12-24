@@ -47,6 +47,8 @@ events="$(cat <<EOF
 {"event":"test.nocid"}
 {"event":"test.tokencid","correlationId":"${token}"}
 {"event":"test.badcid","correlationId":"a b"}
+{"context":{"user":"svc","traceToken":"cid-trino"},"metadata":{"queryId":"q1","queryState":"FINISHED"},"ioMetadata":{"inputs":[]},"createTime":"t0","endTime":"t1","plan":"dropped"}
+{"context":{"user":"svc","traceToken":"cid-other\"},{\"x"},"metadata":{"queryId":"q2","queryState":"FINISHED"},"ioMetadata":{"inputs":[]},"createTime":"t0","endTime":"t1"}
 {"event":"not a name","correlationId":"cid-badname"}
 {"event":"a: 1\\n  b: {\\"nonce\\": \\"n\\"}","correlationId":"cid-multiline"}
 plain text that is not an event
@@ -55,7 +57,7 @@ EOF
 for _ in $(seq 60); do curl -fs -o /dev/null --data-binary "${events}" "${intake}" && break; sleep 0.5; done
 query() { curl -fsSG "${reader}/loki/api/v1/query_range" --data-urlencode 'query={job="facis-audit"}' --data-urlencode limit=100 > "${work}/out.json"; }
 count() { jq '[.data.result[].values[]] | length' "${work}/out.json"; }
-for _ in $(seq 60); do query && [ "$(count)" -ge 8 ] && break; sleep 0.5; done
+for _ in $(seq 60); do query && [ "$(count)" -ge 10 ] && break; sleep 0.5; done
 
 failed=0
 check() { if jq -e "$2" "${work}/out.json" >/dev/null; then echo "ok    $1"; else echo "FAIL  $1"; failed=1; fi; }
@@ -67,9 +69,13 @@ check "policy decision: correlation ID of the input"       "$(has opa.decision c
 check "policy decision: correlation ID of the request"     "$(has opa.decision cid-header)"
 check "an event without a correlation ID is kept"          '[.data.result[] | select(.stream.event == "test.nocid" and ((.stream.correlationId // "") == ""))] | length == 1'
 check "a token is masked"                                  '([.data.result[].values[][1]] | any(contains("eyJhbGciOi")) | not) and ([.data.result[].values[][1]] | any(contains("[token removed]")))'
-check "anything else is dropped"                           '[.data.result[].values[]] | length == 8'
+check "anything else is dropped"                           '[.data.result[].values[]] | length == 10'
 check "a token sent as correlation ID is not stored"          '([.data.result[] | select(.stream.event == "test.tokencid")] | length == 1) and (tostring | contains("eyJhbGciOi") | not)'
 check "a correlation ID with other characters is not one"   '[.data.result[] | select(.stream.event == "test.badcid" and ((.stream.correlationId // "") == ""))] | length == 1'
+check "Trino query: its trace token as correlation ID"        "$(has trino.query cid-trino)"
+check "Trino query: the line keeps the audit fields only"     '[.data.result[] | select(.stream.event == "trino.query").values[][1] | fromjson] | all(has("plan") | not)'
+check "Trino query: line and metadata carry the same ID"      '[.data.result[] | select(.stream.event == "trino.query") | (.stream.correlationId // "") as $m | .values[][1] | fromjson | ((.correlationId // "") == $m)] | (length == 2 and all)'
+check "Trino query: a trace token with other characters is not one" '[.data.result[] | select(.stream.event == "trino.query" and ((.stream.correlationId // "") == ""))] | length == 1'
 
 # what Grafana's users can ask of Loki
 answers() { # LABEL CODE METHOD PATH

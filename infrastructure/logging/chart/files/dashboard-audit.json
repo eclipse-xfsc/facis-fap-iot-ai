@@ -125,15 +125,15 @@
         {
           "refId": "A",
           "queryType": "instant",
-          "expr": "sum(count_over_time({job=\"facis-audit\", event=~\"$event\", event!~\"sdjwt.verify|orce-flow-deploy\"} !~ `\"path\":\"facis/trino/` | correlationId=\"\" [$__range]))"
+          "expr": "sum(count_over_time({job=\"facis-audit\", event=~\"$event\", event!~\"sdjwt.verify|orce-flow-deploy|trino.query\"} !~ `\"path\":\"facis/trino/` | correlationId=\"\" [$__range]))"
         }
       ],
-      "description": "Events of the FAP itself: 0 is expected. Not counted: the installation jobs, and the two components in the next panel."
+      "description": "Events of the FAP itself: 0 is expected. Not counted: the installation jobs, and the components in the next panel."
     },
     {
       "id": 5,
       "type": "stat",
-      "title": "No ID by design: W-Stack signature checks, Trino's policy questions",
+      "title": "No ID by design: W-Stack signature checks, Trino's policy questions, queries without a trace token",
       "gridPos": {
         "x": 16,
         "y": 4,
@@ -161,10 +161,10 @@
         {
           "refId": "A",
           "queryType": "instant",
-          "expr": "sum(count_over_time({job=\"facis-audit\", event=~\"sdjwt.verify|opa.decision\"} |~ `\"path\":\"facis/trino/|sdjwt.verify` | correlationId=\"\" [$__range]))"
+          "expr": "sum(count_over_time({job=\"facis-audit\", event=~\"sdjwt.verify|opa.decision|trino.query\"} |~ `\"path\":\"facis/trino/|sdjwt.verify|trino.query` | correlationId=\"\" [$__range]))"
         }
       ],
-      "description": "The W-Stack signature service logs no ID, and Trino sends none to the policy engine (several questions per query)."
+      "description": "The W-Stack signature service logs no ID; Trino sends none to the policy engine (several questions per query); and Trino queries carry one only when their client sends a trace token (the connectors and AI Insight do; NiFi, Superset, Spark, the catalogue derivation and the KPI broadcast don't)."
     },
     {
       "id": 3,

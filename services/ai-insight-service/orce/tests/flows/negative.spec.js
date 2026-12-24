@@ -134,7 +134,9 @@ function steps(file, label) {
             out.push({ call: next.links[0] });
             next = byId(next.wires[0][0]);
         } else if (next.type === "switch" && next.property === "statusCode") {
-            if (out.length && GATES[out[out.length - 1].call]) break;
+            // the policy gate is the last gate on every route (the GET routes
+            // chain role gate -> policy gate): stop only after it
+            if (out.length && out[out.length - 1].call === "aiinsight_policy_gate_in") break;
             next = byId(next.wires[1][0]);
         } else {
             break;
@@ -161,6 +163,7 @@ async function play(file, label, opts = {}) {
     };
     const env = Object.assign({}, ENV, opts.env);
     const refusal = (m) => ({ status: m.statusCode, detail: m.payload && m.payload.detail, msg: m });
+    let lastWarnings;
     for (const s of steps(file, label)) {
         if (s.fn) {
             const r = await runNode(path.join(FLOWS, file), s.fn, { env, globalCtx: ctx.global, msg });
@@ -171,15 +174,18 @@ async function play(file, label, opts = {}) {
             msg = (await authenticate(msg, ctx)).msg;
             if (Number(msg.statusCode) >= 400) return refusal(msg);
         } else {
+            // a gate: role gate and policy gate chain on every route; a refusal
+            // ends the request, a pass goes on to the next step
             const [gateFile, gateId] = GATES[s.call];
             if (opts.opa) msg._opaClient = opts.opa;
             const r = await runNode(path.join(FLOWS, gateFile), gateId, { env, globalCtx: ctx.global, msg });
             const outs = outsOf(r);
             if (!outs[0]) return Object.assign(refusal(outs.find(Boolean)), { warnings: r.warnings });
-            return { status: "passed", msg: outs[0], warnings: r.warnings };
+            msg = outs[0];
+            lastWarnings = r.warnings;
         }
     }
-    throw new Error("the route has no gate");
+    return { status: "passed", msg, warnings: lastWarnings };
 }
 
 // a policy engine that allows everything, recording what it was asked
@@ -221,15 +227,11 @@ const TOKEN_CASES = [
     ["a token for another audience", async () => bearer(await token({}, { aud: "another-app" })), 401, /aud/],
     ["a token without an audience", async () => bearer(await token({}, { aud: null })), 401, /aud/],
     ["a token of an unknown kid", async () => bearer(await token({}, { kid: "unknown" })), 401, /unknown signing key/],
-    ["a token without exp", async () => bearer(await token({}, { exp: null })), 401, /exp/,
-        { todo: "NEG-AI-009: the verifier does not require exp, so a token without it never expires" }],
+    ["a token without exp", async () => bearer(await token({}, { exp: null })), 401, /exp/],
     ["a token signed with PS256 under a key published for RS256",
-        async () => bearer(await token({}, { alg: "PS256" })), 401, /algorithm|alg/,
-        { todo: "NEG-AI-010: no algorithm allow-list, any algorithm of the key's type is accepted" }],
-    ["a JWT whose payload is null", async () => bearer(raw({ alg: "RS256", kid: KID }, "null", () => "x")), 401, /malformed/,
-        { todo: "NEG-AI-011: the token prep node throws on a null payload or header, so the request gets no answer" }],
-    ["a JWT whose header is null", async () => bearer(raw("null", goodPayload(), () => "x")), 401, /malformed/,
-        { todo: "NEG-AI-011: the token prep node throws on a null payload or header, so the request gets no answer" }],
+        async () => bearer(await token({}, { alg: "PS256" })), 401, /algorithm|alg/],
+    ["a JWT whose payload is null", async () => bearer(raw({ alg: "RS256", kid: KID }, "null", () => "x")), 401, /malformed/],
+    ["a JWT whose header is null", async () => bearer(raw("null", goodPayload(), () => "x")), 401, /malformed/],
 ];
 
 for (const [name, authorization, status, why, known = {}] of TOKEN_CASES) {
@@ -269,8 +271,7 @@ test("jwks: the issuer down or without keys is a 503, never an allow", async () 
     }
 });
 
-test("jwks: an unknown kid does not refetch the keys on every request",
-    { todo: "NEG-AI-012: every token with an unknown kid makes the service fetch the JWKS again" }, async () => {
+test("jwks: an unknown kid does not refetch the keys on every request", async () => {
         const ctx = { global: new Map() };
         await play(...ANOMALY, Object.assign(ctx, { authorization: bearer(await token()), opa: opaRecorder().client }));
         const before = ctx.fetches;
@@ -281,16 +282,50 @@ test("jwks: an unknown kid does not refetch the keys on every request",
         assert.ok(ctx.fetches - before <= 1, `fetched ${ctx.fetches - before} times for 5 requests`);
     });
 
-test("jwks: a failed fetch reaches the verifier, which answers 503",
-    { todo: "NEG-AI-014: the JWKS fetch sends its errors to a catch node that does not exist, so the request is left without an answer" }, () => {
+test("jwks: a key rotation is picked up by one throttled refetch, then unknown kids stay bounded", async () => {
+    // the issuer rotates: a second key, published in the JWKS after the rotation
+    const pair2 = await jose.generateKeyPair("RS256", { extractable: true });
+    const jwk2 = await jose.exportJWK(pair2.publicKey);
+    const jwksAfter = { keys: [...jwks.keys, Object.assign(jwk2, { kid: "k2", alg: "RS256", use: "sig" })] };
+    const ctx = { global: new Map() };
+    let answer = { status: 200, body: jwks };
+    ctx.jwks = () => answer;
+    // warm the cache with a valid token
+    let r = await play(...ANOMALY, Object.assign(ctx, { authorization: bearer(await token()), opa: opaRecorder().client }));
+    assert.equal(r.status, "passed");
+    const afterWarm = ctx.fetches;
+    // rotation: the JWKS now serves k2, a token signed with k2 arrives
+    answer = { status: 200, body: jwksAfter };
+    r = await play(...ANOMALY, Object.assign(ctx, { authorization: bearer(await token({}, { kid: "k2", signer: pair2.privateKey })), opa: opaRecorder().client }));
+    assert.equal(r.status, "passed", "the rotated key is accepted after one refetch, not after the whole TTL");
+    assert.equal(ctx.fetches, afterWarm + 1, "exactly one refetch for the rotation");
+    // a flood of unknown kids within the throttle window: no more fetches, all 401
+    for (let i = 0; i < 5; i++) {
+        r = await play(...ANOMALY, Object.assign(ctx, { authorization: bearer(await token({}, { kid: "zz" + i })) }));
+        assert.equal(r.status, 401);
+    }
+    assert.equal(ctx.fetches, afterWarm + 1, "no refetch per unknown kid inside the window");
+});
+
+test("jwks: after the throttle window an unknown kid refetches again", async () => {
+    const ctx = { global: new Map() };
+    await play(...ANOMALY, Object.assign(ctx, { authorization: bearer(await token()), opa: opaRecorder().client }));
+    const before = ctx.fetches;
+    // pretend the last forced refetch was 31 s ago (default window: 30 s)
+    ctx.global.get("aiInsightAuthJwksCache").forcedAt = Date.now() - 31 * 1000;
+    const r = await play(...ANOMALY, Object.assign(ctx, { authorization: bearer(await token({}, { kid: "later" })) }));
+    assert.equal(r.status, 401, "the JWKS still has no such key");
+    assert.equal(ctx.fetches, before + 1, "the refetch happened once the window had passed");
+});
+
+test("jwks: a failed fetch reaches the verifier, which answers 503", () => {
         const nodes = readFlow("ai-insight-auth.json");
         const fetch = nodes.find((n) => n.id === "http_jwks_fetch");
         const caught = nodes.some((n) => n.type === "catch" && (!n.scope || n.scope.includes("http_jwks_fetch")));
         assert.ok(fetch.senderr === false || caught, "senderr is on and no catch node covers the fetch");
     });
 
-test("routes: a token check or gate that does not return in time is answered",
-    { todo: "NEG-AI-014: the link calls' timeout errors are not caught on any route, so the request is left without an answer" }, () => {
+test("routes: a token check or gate that does not return in time is answered", () => {
         for (const [file, label] of ENDPOINTS) {
             const nodes = readFlow(file);
             for (const call of nodes.filter((n) => n.type === "link call")) {
@@ -435,15 +470,13 @@ for (const [name, handler, status] of OPA_DOWN) {
     });
 }
 
-test("GET routes: the policy engine decides too (purpose) — GET /api/v1/insights/latest",
-    { todo: "NEG-AI-021: the GET routes check the roles only, never the policy engine (purpose, organisation)" }, async () => {
+test("GET routes: the policy engine decides too (purpose) — GET /api/v1/insights/latest", async () => {
         const opa = opaRecorder((p, input) => ({ allow: (input.purpose || []).includes("ai_insight"), reason: "the ai_insight purpose must be declared" }));
         const r = await play(...ENDPOINTS[3], { authorization: bearer(await token({ purpose: ["analytics"] })), opa: opa.client });
         assert.equal(r.status, 403);
     });
 
-test("GET routes: the policy engine decides too (purpose) — GET /api/ai/outputs/:output_id",
-    { todo: "NEG-AI-021: the GET routes check the roles only, never the policy engine (purpose, organisation)" }, async () => {
+test("GET routes: the policy engine decides too (purpose) — GET /api/ai/outputs/:output_id", async () => {
         const opa = opaRecorder((p, input) => ({ allow: (input.purpose || []).includes("ai_insight"), reason: "the ai_insight purpose must be declared" }));
         const r = await play(...ENDPOINTS[4], { authorization: bearer(await token({ purpose: ["analytics"] })), params: { output_id: "x" }, opa: opa.client });
         assert.equal(r.status, 403);
@@ -460,8 +493,7 @@ test("rate limit: the 11th request of a minute is refused with 429 and Retry-Aft
     assert.match(r.msg.headers["Retry-After"], /^[1-9][0-9]*$/);
 });
 
-test("rate limit: a new x-agreement-id per request does not open a new window",
-    { todo: "NEG-AI-023: the window is keyed by subject and the caller's x-agreement-id header, so a new header value resets it" }, async () => {
+test("rate limit: a new x-agreement-id per request does not open a new window", async () => {
         const ctx = { global: new Map(), env: { AI_INSIGHT_RATE_LIMIT__ENABLED: "true", AI_INSIGHT_RATE_LIMIT__REQUESTS_PER_MINUTE: "2" }, opa: opaRecorder().client };
         const t = bearer(await token());
         const statuses = [];
@@ -473,8 +505,7 @@ test("rate limit: a new x-agreement-id per request does not open a new window",
 
 for (const i of [3, 4]) {
     const [file, label] = ENDPOINTS[i];
-    test("rate limit: GET routes are limited too — " + label,
-        { todo: "NEG-AI-024: the GET routes have no rate limit" }, async () => {
+    test("rate limit: GET routes are limited too — " + label, async () => {
             const ctx = { global: new Map(), env: { AI_INSIGHT_RATE_LIMIT__ENABLED: "true", AI_INSIGHT_RATE_LIMIT__REQUESTS_PER_MINUTE: "2" }, params: { output_id: "x" } };
             const t = bearer(await token());
             const statuses = [];
@@ -485,8 +516,7 @@ for (const i of [3, 4]) {
 
 // --- outputs: one caller's output is not another's -------------------------------
 
-test("outputs: a caller cannot read the output of another subject",
-    { todo: "NEG-AI-025: outputs are stored without their owner and served to any caller with an AI role" }, async () => {
+test("outputs: a caller cannot read the output of another subject", async () => {
         const global = new Map();
         // alice's anomaly report is stored by the real StoreLatestAnomaly node
         await runNode(path.join(FLOWS, "ai-insight-anomaly.json"), "fn_store_latest_anomaly", {
@@ -496,7 +526,7 @@ test("outputs: a caller cannot read the output of another subject",
         });
         assert.ok(global.get("aiInsightOutputsById")["out-alice-1"]);
         // bob, another data analyst, asks for it
-        const r = await play(...ENDPOINTS[4], { global, authorization: bearer(await token({}, {})), params: { output_id: "out-alice-1" } });
+        const r = await play(...ENDPOINTS[4], { global, authorization: bearer(await token({}, {})), params: { output_id: "out-alice-1" }, opa: opaRecorder().client });
         assert.equal(r.status, "passed");
         const look = await runNode(path.join(FLOWS, "ai-insight-outputs.json"), "fn_lookup_output_by_id", { env: {}, globalCtx: global,
             msg: Object.assign(r.msg, { identity: { sub: "bob", roles: ["data_analyst"] } }) });
@@ -528,12 +558,25 @@ test("correlation id: a caller's value that is not a plain id is not echoed or l
 
 // --- the service's own calls -----------------------------------------------------
 
+const TRINO_POLICY = {
+    "ai-insight-anomaly.json": [{ layer: "gold", table: "net_grid_hourly", columns: ["hour", "avg_consumption_kw", "avg_generation_kw", "estimated_hourly_cost_eur"], predicate: "" }],
+    "ai-insight-energy-summary.json": [
+        { layer: "gold", table: "net_grid_hourly", columns: ["hour", "avg_consumption_kw", "avg_generation_kw", "net_grid_kw", "avg_price_eur_per_kwh", "estimated_hourly_cost_eur"], predicate: "" },
+        { layer: "gold", table: "weather_hourly", columns: ["avg_temperature_c", "avg_irradiance_w_m2", "avg_humidity_pct", "avg_wind_speed_ms", "avg_cloud_cover_pct"], predicate: "" },
+        { layer: "gold", table: "energy_cost_daily", columns: ["cost_date", "total_consumption_kw", "avg_cost_per_reading_eur", "peak_consumption_kw", "offpeak_consumption_kw", "avg_peak_price_eur", "avg_offpeak_price_eur", "reading_count"], predicate: "" },
+        { layer: "gold", table: "pv_self_consumption_daily", columns: ["sc_date", "total_consumption_kw", "total_generation_kw", "self_consumed_kw", "exported_kw", "imported_kw", "self_consumption_ratio", "autarky_ratio"], predicate: "" },
+    ],
+    "ai-insight-city-status.json": [
+        { layer: "gold", table: "event_impact_daily", columns: ["event_date", "zone_id", "event_type", "event_count", "avg_severity", "active_count"], predicate: "" },
+        { layer: "gold", table: "streetlight_zone_hourly", columns: ["hour", "avg_dimming_pct", "total_power_w", "light_count"], predicate: "" },
+    ],
+};
 for (const [file, node] of [["ai-insight-anomaly.json", "fn_run_trino_query_prepare"], ["ai-insight-energy-summary.json", "fn_run_trino_energy_prepare"], ["ai-insight-city-status.json", "fn_run_trino_city_prepare"]]) {
-    test("trino: a CA bundle setting keeps the certificate check on — " + file,
-        { todo: "NEG-AI-028: AI_INSIGHT_TRINO__VERIFY set to a CA bundle path turns the certificate check off" }, async () => {
+    test("trino: a CA bundle setting keeps the certificate check on — " + file, async () => {
             const r = await runNode(path.join(FLOWS, file), node, {
                 env: { AI_INSIGHT_TRINO__VERIFY: "/etc/ssl/trino/ca.crt", AI_INSIGHT_TRINO__HTTP_SCHEME: "https" }, globalCtx: new Map(),
-                msg: { anomalyRequest: BODY, energyRequest: BODY, cityRequest: BODY, insightRequest: BODY, trinoAuth: { access_token: "t" } },
+                msg: { anomalyRequest: BODY, energyRequest: BODY, cityRequest: BODY, insightRequest: BODY, trinoAuth: { access_token: "t" },
+                    _lakehousePolicy: TRINO_POLICY[file] },
             });
             const out = outsOf(r)[0];
             assert.ok(out, "the node built no request");

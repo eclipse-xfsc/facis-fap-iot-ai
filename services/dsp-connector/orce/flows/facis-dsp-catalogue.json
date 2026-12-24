@@ -251,7 +251,7 @@
     "y": 340,
     "wires": [
       [
-        "dsp-cat-dataset-fn"
+        "dsp-cat-ds-mode-check"
       ]
     ]
   },
@@ -285,7 +285,7 @@
     "type": "function",
     "z": "tab-dsp-catalogue",
     "name": "catalogue mode gate",
-    "func": "const mode = (env.get('DSP_IAM_CATALOGUE') || 'open').toLowerCase();\nif (mode === 'verified') {\n    return [null, msg];\n}\nreturn [msg, null];\n",
+    "func": "// Fail closed (NEG-DSP-018): only an explicit 'open' opens the catalogue;\n// unset or unknown values gate, as the chart's default (verified) does.\nconst mode = (env.get('DSP_IAM_CATALOGUE') || 'verified').toLowerCase();\nif (mode === 'open') {\n    return [msg, null];\n}\nreturn [null, msg];\n",
     "outputs": 2,
     "timeout": "",
     "noerr": 0,
@@ -400,5 +400,74 @@
     "x": 720,
     "y": 320,
     "wires": []
+  },
+  {
+    "id": "dsp-cat-ds-mode-check",
+    "type": "function",
+    "z": "tab-dsp-catalogue",
+    "name": "dataset route mode gate",
+    "func": "// Fail closed (NEG-DSP-018): only an explicit 'open' opens the catalogue;\n// unset or unknown values gate, as the chart's default (verified) does.\nconst mode = (env.get('DSP_IAM_CATALOGUE') || 'verified').toLowerCase();\nif (mode === 'open') {\n    return [msg, null];\n}\nreturn [null, msg];\n",
+    "outputs": 2,
+    "timeout": "",
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 300,
+    "y": 260,
+    "wires": [
+      [
+        "dsp-cat-dataset-fn"
+      ],
+      [
+        "dsp-cat-ds-iam-call"
+      ]
+    ]
+  },
+  {
+    "id": "dsp-cat-ds-iam-call",
+    "type": "link call",
+    "z": "tab-dsp-catalogue",
+    "name": "iam.verify",
+    "links": [
+      "dsp-iam-verify-in"
+    ],
+    "timeout": "5",
+    "x": 520,
+    "y": 300,
+    "wires": [
+      [
+        "dsp-cat-ds-iam-branch"
+      ]
+    ]
+  },
+  {
+    "id": "dsp-cat-ds-iam-branch",
+    "type": "switch",
+    "z": "tab-dsp-catalogue",
+    "name": "iamRejected?",
+    "property": "iamRejected",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "true"
+      },
+      {
+        "t": "false"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 2,
+    "x": 740,
+    "y": 300,
+    "wires": [
+      [
+        "dsp-cat-response"
+      ],
+      [
+        "dsp-cat-dataset-fn"
+      ]
+    ]
   }
 ]

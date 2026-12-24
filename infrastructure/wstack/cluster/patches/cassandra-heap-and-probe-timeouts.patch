@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# The chart passes cluster.heap.* to the init container only: give them to Cassandra itself.
+# nodetool needs more than the default second to answer on a small node.
+--- a/INFRA/storage/cassandra/templates/statefulset.yaml
++++ b/INFRA/storage/cassandra/templates/statefulset.yaml
+@@ -72,6 +72,10 @@
+               value: /config
+             - name: CASSANDRA_SEEDS
+               value: {{ include "cass.seed" . | quote }}
++            - name: MAX_HEAP_SIZE
++              value: {{ .Values.cluster.heap.max | quote }}
++            - name: HEAP_NEWSIZE
++              value: {{ .Values.cluster.heap.new | quote }}
+           ports:
+             - name: cql
+               containerPort: 9042
+@@ -90,15 +94,18 @@
+           startupProbe:
+             exec:
+               command: [/bin/bash, -ec, 'nodetool statusbinary | grep -q running']
++            timeoutSeconds: 15
+             periodSeconds: 10
+             failureThreshold: 60
+           readinessProbe:
+             exec:
+               command: [/bin/bash, -ec, 'nodetool statusbinary | grep -q running']
++            timeoutSeconds: 15
+             periodSeconds: 10
+           livenessProbe:
+             exec:
+               command: [/bin/bash, -ec, 'nodetool statusbinary | grep -q running']
++            timeoutSeconds: 15
+             initialDelaySeconds: 120
+             periodSeconds: 30
+           lifecycle:

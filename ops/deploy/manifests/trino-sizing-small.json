@@ -1,0 +1,71 @@
+{
+  "spec": {
+    "coordinators": {
+      "config": {
+        "queryMaxMemory": "3GB",
+        "resources": {
+          "memory": {
+            "limit": "6Gi"
+          }
+        }
+      },
+      "roleGroups": {
+        "default": {
+          "podOverrides": {
+            "spec": {
+              "containers": [
+                {
+                  "name": "trino",
+                  "resources": {
+                    "limits": {
+                      "cpu": "4",
+                      "memory": "6Gi"
+                    },
+                    "requests": {
+                      "cpu": "250m",
+                      "memory": "6Gi"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "workers": {
+      "config": {
+        "queryMaxMemoryPerNode": "3GB",
+        "resources": {
+          "memory": {
+            "limit": "8Gi"
+          }
+        }
+      },
+      "roleGroups": {
+        "default": {
+          "replicas": 2,
+          "podOverrides": {
+            "spec": {
+              "containers": [
+                {
+                  "name": "trino",
+                  "resources": {
+                    "limits": {
+                      "cpu": "4",
+                      "memory": "8Gi"
+                    },
+                    "requests": {
+                      "cpu": "500m",
+                      "memory": "8Gi"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

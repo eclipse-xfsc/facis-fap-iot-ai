@@ -1,227 +1,227 @@
 [
-    {
-        "id": "tab_aiui_kpi_broadcast",
-        "type": "tab",
-        "label": "AI Insight UI \u2014 KPI Broadcast",
-        "disabled": false,
-        "info": "Scheduled FAP \u00a79 event broadcast of gold-layer Trino KPI aggregates.\n\nFires every 60s (after a 10s startup delay), fetches a Keycloak token, runs the kpi-summary SQL against gold.net_grid_hourly, builds an EventEnvelope { type:'event', event:'kpi.update', data:{netGrid,pvGeneration,dailyCost,updatedAt,dataAsOf} }, and broadcasts to every connected UIBUILDER client via link-broadcast \u2192 dispatcher's link-from-broadcast \u2192 merge-session-send (no _socketId = fan-out). Replaces the legacy msg.data.topic = 'kpi.update' emission that previously rode along with on-demand trino.query responses (removed from format-trino-result on 2026-05-05).\n\nTrino / Keycloak failures are swallowed by the catch node; they log a warning and skip the cycle so a single outage does not stop the schedule.\n\nTLS: the http-request nodes use the `aiinsight-tls-noverify` tls-config (defined as the second array element in this file). Trino + Keycloak inside the cluster present self-signed certs from secret-operator, so `verifyservercert` is false. Long-term the cluster CA should be plumbed into a verifying tls-config and we should switch to it."
-    },
-    {
-        "id": "aiinsight-tls-noverify",
-        "type": "tls-config",
-        "z": "",
-        "name": "AI Insight TLS (no-verify, internal stackable)",
-        "cert": "",
-        "key": "",
-        "ca": "",
-        "certname": "",
-        "keyname": "",
-        "caname": "",
-        "servername": "",
-        "verifyservercert": false,
-        "alpnprotocol": ""
-    },
-    {
-        "id": "kpi_broadcast_inject",
-        "type": "inject",
-        "z": "tab_aiui_kpi_broadcast",
-        "name": "every 60s",
-        "props": [
-            {
-                "p": "payload"
-            }
-        ],
-        "repeat": "60",
-        "crontab": "",
-        "once": true,
-        "onceDelay": "10",
-        "topic": "",
-        "payload": "",
-        "payloadType": "date",
-        "x": 140,
-        "y": 100,
-        "wires": [
-            [
-                "kpi_broadcast_token_request"
-            ]
-        ]
-    },
-    {
-        "id": "kpi_broadcast_token_request",
-        "type": "function",
-        "z": "tab_aiui_kpi_broadcast",
-        "name": "the service's own token for the lakehouse",
-        "func": "// SPDX-License-Identifier: Apache-2.0\n// The service's own access token for the lakehouse (FR-IAM-008): no password, no client\n// secret, no key in the service. Embedded in the flows by embed.py; edit it here only.\n//   1. the pod's Kubernetes identity (a projected, short-lived token) opens a session in\n//      OpenBao, whose role lets this service sign with its own key and nothing else;\n//   2. OpenBao signs the key binding of a one-time presentation of the service's\n//      FapServiceCredential, addressed to the guard;\n//   3. the guard checks it and answers a token of a few minutes, kept until shortly\n//      before it expires. Its user is the service's DID: azp in a token of Keycloak,\n//      sub in one of the guard's own authorization server.\n// Settings: FACIS_SERVICE_TOKEN_URL (the guard's /guard/service/token),\n//   FACIS_SERVICE_CREDENTIAL_FILE (the SD-JWT VC; useless without the key),\n//   FACIS_SERVICE_BAO_ADDR, FACIS_SERVICE_BAO_ROLE, FACIS_SERVICE_KEY (<mount>/<key>),\n//   FACIS_SERVICE_K8S_TOKEN_FILE, FACIS_SERVICE_AUDIENCE (default facis-lakehouse).\n// libs: crypto, fs, url, httpmod (http), https.\n// Outputs: 1 = msg.trinoAuth = {access_token, user, expires_at, source};\n//          2 = no token: msg.serviceTokenError, and a 503 answer without details.\nconst setting = (k, d) => {\n    const v = String(env.get(k) || d || '').trim();\n    if (!v) throw new Error(k + ' is not set');\n    return v;\n};\nconst call = (what, target, method, headers, body) => new Promise((resolve, reject) => {\n    const u = new url.URL(target);\n    const r = (u.protocol === 'https:' ? https : httpmod).request(u, { method, headers }, (res) => {\n        let data = '';\n        res.on('data', (c) => { data += c; });\n        res.on('error', reject);\n        res.on('end', () => {\n            clearTimeout(timer);\n            let j = null;\n            try { j = JSON.parse(data); } catch (e) { j = null; }\n            // the status only: an answer can hold a token\n            if (res.statusCode !== 200 || !j) reject(new Error(what + ' answered HTTP ' + res.statusCode + (j && j.correlation_id ? ', correlation id ' + j.correlation_id : '')));\n            else resolve(j);\n        });\n    });\n    const timer = setTimeout(() => r.destroy(new Error(what + ' did not answer in 10 s')), 10000);\n    r.on('error', (e) => { clearTimeout(timer); reject(e); });\n    r.end(body);\n});\nconst b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');\n\n// the ID of the request that needs the token; the token is kept, so later requests don't show up\nconst cid = [msg._iamCorrelationId, msg._authCorrelationId].find((x) => /^[A-Za-z0-9._:-]{1,128}$/.test(String(x || ''))) || crypto.randomUUID();\nasync function obtain() {\n    const tokenUrl = setting('FACIS_SERVICE_TOKEN_URL');\n    const credential = fs.readFileSync(setting('FACIS_SERVICE_CREDENTIAL_FILE'), 'utf8').trim();\n    if (!/^[\\w-]+\\.[\\w-]+\\.[\\w-]+~([\\w-]+~)*$/.test(credential)) throw new Error('the credential file holds no SD-JWT VC');\n    const bao = setting('FACIS_SERVICE_BAO_ADDR').replace(/\\/+$/, '') + '/v1/';\n    const json = { 'content-type': 'application/json' };\n    const session = await call('OpenBao login', bao + 'auth/' + setting('FACIS_SERVICE_BAO_AUTH', 'kubernetes') + '/login', 'POST', json, JSON.stringify({\n        role: setting('FACIS_SERVICE_BAO_ROLE'), jwt: fs.readFileSync(setting('FACIS_SERVICE_K8S_TOKEN_FILE'), 'utf8').trim() }));\n    const key = setting('FACIS_SERVICE_KEY');\n    const at = key.lastIndexOf('/');\n    const input = b64u({ alg: 'ES256', typ: 'kb+jwt' }) + '.' + b64u({ aud: tokenUrl, iat: Math.floor(Date.now() / 1000), nonce: crypto.randomUUID(),\n        sd_hash: crypto.createHash('sha256').update(credential).digest('base64url') });\n    const signed = await call('OpenBao signature', bao + key.slice(0, at) + '/sign/' + key.slice(at + 1) + '/sha2-256', 'POST',\n        Object.assign({ 'x-vault-token': session.auth.client_token }, json), JSON.stringify({ input: Buffer.from(input).toString('base64'), marshaling_algorithm: 'jws' }));\n    const t = await call('the guard', tokenUrl, 'POST', { 'content-type': 'application/x-www-form-urlencoded', 'x-correlation-id': cid }, new url.URLSearchParams({\n        grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange', subject_token_type: 'urn:facis:token-type:sd-jwt-vc-presentation',\n        subject_token: credential + input + '.' + signed.data.signature.split(':').pop(), audience: setting('FACIS_SERVICE_AUDIENCE', 'facis-lakehouse') }).toString());\n    const claims = JSON.parse(Buffer.from(t.access_token.split('.')[1], 'base64url').toString('utf8'));\n    return { access_token: t.access_token, user: claims.lakehouse_user || claims.azp || claims.sub, expires_at: Number.isFinite(claims.exp) ? claims.exp * 1000 : Date.now() + 60000, source: 'fap_service_credential' };\n}\n\n(async () => {\n    try {\n        // one exchange at a time: calls that arrive meanwhile wait for the same token. A token\n        // is renewed 150 s before it expires: a Trino query (100 s at most) reuses it on every page.\n        let kept = global.get('facisServiceToken');\n        if (msg.trinoForceRefresh || !kept || (!kept.pending && kept.value.expires_at < Date.now() + 150000)) {\n            const pending = obtain();\n            kept = { pending };\n            global.set('facisServiceToken', kept);\n            try { kept.value = await pending; delete kept.pending; } catch (e) { global.set('facisServiceToken', null); throw e; }\n        }\n        msg.trinoAuth = Object.assign({}, kept.pending ? await kept.pending : kept.value);\n        node.send([msg, null]);\n    } catch (e) {\n        node.warn(JSON.stringify({ event: 'service.token', at: new Date().toISOString(), result: 'unavailable', correlationId: cid, reason: e.message }));\n        msg.serviceTokenError = e.message;\n        msg.statusCode = 503;\n        msg.headers = { 'Content-Type': 'application/json' };\n        msg.payload = { detail: 'the service has no access to the data source at the moment' };\n        node.send([null, msg]);\n    }\n})();\nreturn null;\n",
-        "outputs": 2,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [
-            {
-                "var": "crypto",
-                "module": "crypto"
-            },
-            {
-                "var": "fs",
-                "module": "fs"
-            },
-            {
-                "var": "url",
-                "module": "url"
-            },
-            {
-                "var": "httpmod",
-                "module": "http"
-            },
-            {
-                "var": "https",
-                "module": "https"
-            }
-        ],
-        "x": 600,
-        "y": 100,
-        "wires": [
-            [
-                "kpi_broadcast_execute_sql"
-            ],
-            [
-                "kpi_broadcast_execute_sql"
-            ]
-        ]
-    },
-    {
-        "id": "kpi_broadcast_execute_sql",
-        "type": "function",
-        "z": "tab_aiui_kpi_broadcast",
-        "name": "Execute kpi-summary SQL",
-        "func": "// TC-AUD-001: Trino logs the request's correlation ID as the query's trace token (the\n// collector's rule: 1 to 64 of A-Z a-z 0-9 . _ -; another value is not sent)\nconst trinoTrace = ((c) => (/^[A-Za-z0-9._-]{1,64}$/.test(String(c || '')) ? { 'X-Trino-Trace-Token': String(c) } : {}))(msg._authCorrelationId || msg._iamCorrelationId || msg.correlationId || (msg.req && msg.req.headers && msg.req.headers['x-correlation-id']));\nconst token = msg.trinoAuth?.access_token;\nif (!token) {\n    node.warn('KPI broadcast: no service token for the lakehouse; skipping cycle');\n    return null;\n}\n\nconst trinoHost = env.get('AI_INSIGHT_TRINO__HOST') || env.get('FACIS_TRINO_HOST') || '212.132.83.150';\nconst trinoPort = env.get('AI_INSIGHT_TRINO__PORT') || env.get('FACIS_TRINO_PORT') || '8443';\nconst trinoUser = msg.trinoAuth.user;\nconst trinoCatalog = env.get('AI_INSIGHT_TRINO__CATALOG') || 'fap-iotai-stackable';\nconst trinoSchema  = env.get('AI_INSIGHT_TRINO__TARGET_SCHEMA') || env.get('AI_INSIGHT_TRINO__SCHEMA') || 'gold';\nconst tableNetGrid = env.get('AI_INSIGHT_TRINO__TABLE_NET_GRID_HOURLY') || 'net_grid_hourly';\n\n// Anchor the 24h window on the LATEST hour present in gold, not on wall-clock\n// NOW. The simulator runs at 60x acceleration, so its emitted timestamps\n// diverge from real time fast \u2014 a `WHERE hour >= NOW() - 24h` window misses\n// every gold row whenever sim_time has drifted past the wall-clock NOW \u00b1 24h\n// band. MAX(hour) is what 'right now' means in this dataset; using it keeps\n// the broadcast meaningful regardless of how long the sim has been running\n// or how far ahead/behind sim time has wandered.\nconst sql = `SELECT \\n    AVG(net_grid_kw) AS avg_net_grid,\\n    AVG(avg_generation_kw) AS avg_pv_generation,\\n    SUM(estimated_hourly_cost_eur) AS total_cost,\\n    CAST((SELECT MAX(hour) FROM ${trinoSchema}.${tableNetGrid}) AS VARCHAR) AS data_as_of\\nFROM ${trinoSchema}.${tableNetGrid}\\nWHERE hour > (SELECT MAX(hour) FROM ${trinoSchema}.${tableNetGrid}) - INTERVAL '24' HOUR\\n  AND hour <= (SELECT MAX(hour) FROM ${trinoSchema}.${tableNetGrid})`;\n\n// Trino's /v1/statement returns a paginated chain (queued \u2192 planning \u2192 running\n// \u2192 finished, follow nextUri at each step). Headers must persist across pages,\n// so stash them under msg._trinoNextHeaders for the collect-pages loop below.\nmsg._trinoNextHeaders = {\n    'Authorization': 'Bearer ' + token,\n    'X-Trino-User': trinoUser, ...trinoTrace,\n    'X-Trino-Catalog': trinoCatalog,\n    'X-Trino-Schema': trinoSchema\n};\nmsg.url = `https://${trinoHost}:${trinoPort}/v1/statement`;\nmsg.method = 'POST';\nmsg.headers = Object.assign({ 'Content-Type': 'text/plain' }, msg._trinoNextHeaders);\nmsg.payload = sql;\nmsg._trinoRows = [];\nmsg._trinoColumns = [];\n\nreturn msg;\n",
-        "outputs": 1,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 830,
-        "y": 100,
-        "wires": [
-            [
-                "kpi_broadcast_trino_request"
-            ]
-        ]
-    },
-    {
-        "id": "kpi_broadcast_trino_request",
-        "type": "http request",
-        "z": "tab_aiui_kpi_broadcast",
-        "name": "Trino REST API",
-        "method": "use",
-        "ret": "obj",
-        "paytoqs": "ignore",
-        "url": "",
-        "tls": "",
-        "persist": false,
-        "proxy": "",
-        "insecureHTTPParser": false,
-        "authType": "",
-        "senderr": true,
-        "x": 1050,
-        "y": 100,
-        "wires": [
-            [
-                "kpi_broadcast_collect_pages"
-            ]
-        ]
-    },
-    {
-        "id": "kpi_broadcast_collect_pages",
-        "type": "function",
-        "z": "tab_aiui_kpi_broadcast",
-        "name": "Collect Trino pages",
-        "func": "// Trino /v1/statement is paginated: each response has nextUri until the\n// query reaches FINISHED. Accumulate rows across pages, looping back to\n// the http-request via output 1. When body.nextUri is absent, emit on\n// output 2 with msg.trinoRows fully populated.\nconst status = Number(msg.statusCode || 0);\nif (status >= 400) {\n    node.warn('KPI broadcast: Trino HTTP ' + status + '; skipping cycle');\n    return null;\n}\nconst body = msg.payload || {};\nif (Array.isArray(body.columns) && body.columns.length > 0 && (!Array.isArray(msg._trinoColumns) || msg._trinoColumns.length === 0)) {\n    msg._trinoColumns = body.columns.map((c) => c.name);\n}\nconst columns = msg._trinoColumns || [];\nconst rows = msg._trinoRows || [];\nconst data = Array.isArray(body.data) ? body.data : [];\nfor (const row of data) {\n    if (!Array.isArray(row)) continue;\n    const mapped = {};\n    for (let i = 0; i < columns.length; i++) mapped[columns[i]] = row[i];\n    rows.push(mapped);\n}\nmsg._trinoRows = rows;\n\nif (body.nextUri) {\n    // Loop back to the http-request node with GET on the nextUri.\n    msg.method = 'GET';\n    msg.url = String(body.nextUri);\n    msg.headers = Object.assign({}, msg._trinoNextHeaders || {});\n    msg.payload = '';\n    return [msg, null];\n}\n\n// Done \u2014 forward to build-event with rows.\nmsg.trinoRows = rows;\nreturn [null, msg];\n",
-        "outputs": 2,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 1290,
-        "y": 100,
-        "wires": [
-            [
-                "kpi_broadcast_trino_request"
-            ],
-            [
-                "kpi_broadcast_build_event"
-            ]
-        ]
-    },
-    {
-        "id": "kpi_broadcast_build_event",
-        "type": "function",
-        "z": "tab_aiui_kpi_broadcast",
-        "name": "Build kpi.update EventEnvelope",
-        "func": "// At this point msg.trinoRows is the fully-collected result of the\n// kpi-summary query (one row, three aggregates). Reshape into the\n// FAP \u00a79 EventEnvelope shape and broadcast.\nconst rows = Array.isArray(msg.trinoRows) ? msg.trinoRows : [];\nif (rows.length === 0) {\n    node.warn('KPI broadcast: Trino returned no rows; skipping cycle');\n    return null;\n}\nconst r = rows[0] || {};\n\n// Emit a fresh msg containing only the payload \u2014 no msg._req / msg._result /\n// msg._socketId leakage from the upstream HTTP request, so merge-session-send\n// fans out to all clients (broadcast). updatedAt lets the SPA show recency\n// (\"Trino \u00b7 Ns ago\") so users can spot stale data when the schedule hiccups.\n// dataAsOf is the latest `hour` present in the gold table at query time \u2014\n// distinct from updatedAt: it surfaces lakehouse-materializer staleness\n// (silver \u2192 gold runs every 6h via cron). When dataAsOf trails sim_time by\n// hours, the Trino aggregates are fresh-broadcast but stale-content; the SPA\n// can render a banner instead of silently showing old numbers.\nreturn {\n    payload: {\n        type: 'event',\n        event: 'kpi.update',\n        data: {\n            netGrid:      r.avg_net_grid      ?? null,\n            pvGeneration: r.avg_pv_generation ?? null,\n            dailyCost:    r.total_cost        ?? null,\n            updatedAt:    new Date().toISOString(),\n            dataAsOf:     r.data_as_of        ?? null\n        }\n    }\n};\n",
-        "outputs": 1,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 1530,
-        "y": 100,
-        "wires": [
-            [
-                "kpi_broadcast_link_out"
-            ]
-        ]
-    },
-    {
-        "id": "kpi_broadcast_link_out",
-        "type": "link out",
-        "z": "tab_aiui_kpi_broadcast",
-        "name": "\u2192 broadcast (kpi.update)",
-        "mode": "link",
-        "links": [
-            "link-from-broadcast"
-        ],
-        "x": 1770,
-        "y": 100,
-        "wires": []
-    },
-    {
-        "id": "kpi_broadcast_catch",
-        "type": "catch",
-        "z": "tab_aiui_kpi_broadcast",
-        "name": "swallow Trino/Keycloak errors",
-        "scope": [
-            "kpi_broadcast_token_request",
-            "kpi_broadcast_trino_request",
-            "kpi_broadcast_execute_sql",
-            "kpi_broadcast_build_event",
-            "kpi_broadcast_collect_pages"
-        ],
-        "uncaught": false,
-        "x": 380,
-        "y": 200,
-        "wires": [
-            [
-                "kpi_broadcast_log_error"
-            ]
-        ]
-    },
-    {
-        "id": "kpi_broadcast_log_error",
-        "type": "function",
-        "z": "tab_aiui_kpi_broadcast",
-        "name": "log + skip cycle",
-        "func": "// A single Trino/Keycloak hiccup must not stop the 60s schedule. Log and drop.\nconst err = msg.error || {};\nnode.warn('KPI broadcast cycle skipped: ' + (err.message || msg.payload || 'unknown error'));\nreturn null;\n",
-        "outputs": 1,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 660,
-        "y": 200,
-        "wires": [
-            []
-        ]
-    }
+  {
+    "id": "tab_aiui_kpi_broadcast",
+    "type": "tab",
+    "label": "AI Insight UI — KPI Broadcast",
+    "disabled": false,
+    "info": "Scheduled FAP §9 event broadcast of gold-layer Trino KPI aggregates.\n\nFires every 60s (after a 10s startup delay), fetches a Keycloak token, runs the kpi-summary SQL against gold.net_grid_hourly, builds an EventEnvelope { type:'event', event:'kpi.update', data:{netGrid,pvGeneration,dailyCost,updatedAt,dataAsOf} }, and broadcasts to every connected UIBUILDER client via link-broadcast → dispatcher's link-from-broadcast → merge-session-send (no _socketId = fan-out). Replaces the legacy msg.data.topic = 'kpi.update' emission that previously rode along with on-demand trino.query responses (removed from format-trino-result on 2026-05-05).\n\nTrino / Keycloak failures are swallowed by the catch node; they log a warning and skip the cycle so a single outage does not stop the schedule.\n\nTLS: the http-request nodes use the `aiinsight-tls-noverify` tls-config (defined as the second array element in this file). Trino + Keycloak inside the cluster present self-signed certs from secret-operator, so `verifyservercert` is false. Long-term the cluster CA should be plumbed into a verifying tls-config and we should switch to it."
+  },
+  {
+    "id": "aiinsight-tls-noverify",
+    "type": "tls-config",
+    "z": "",
+    "name": "AI Insight TLS (no-verify, internal stackable)",
+    "cert": "",
+    "key": "",
+    "ca": "",
+    "certname": "",
+    "keyname": "",
+    "caname": "",
+    "servername": "",
+    "verifyservercert": true,
+    "alpnprotocol": ""
+  },
+  {
+    "id": "kpi_broadcast_inject",
+    "type": "inject",
+    "z": "tab_aiui_kpi_broadcast",
+    "name": "every 60s",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "60",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "10",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 140,
+    "y": 100,
+    "wires": [
+      [
+        "kpi_broadcast_token_request"
+      ]
+    ]
+  },
+  {
+    "id": "kpi_broadcast_token_request",
+    "type": "function",
+    "z": "tab_aiui_kpi_broadcast",
+    "name": "the service's own token for the lakehouse",
+    "func": "// SPDX-License-Identifier: Apache-2.0\n// The service's own access token for the lakehouse (FR-IAM-008): no password, no client\n// secret, no key in the service. Embedded in the flows by embed.py; edit it here only.\n//   1. the pod's Kubernetes identity (a projected, short-lived token) opens a session in\n//      OpenBao, whose role lets this service sign with its own key and nothing else;\n//   2. OpenBao signs the key binding of a one-time presentation of the service's\n//      FapServiceCredential, addressed to the guard;\n//   3. the guard checks it and answers a token of a few minutes, kept until shortly\n//      before it expires. Its user is the service's DID: azp in a token of Keycloak,\n//      sub in one of the guard's own authorization server.\n// Settings: FACIS_SERVICE_TOKEN_URL (the guard's /guard/service/token),\n//   FACIS_SERVICE_CREDENTIAL_FILE (the SD-JWT VC; useless without the key),\n//   FACIS_SERVICE_BAO_ADDR, FACIS_SERVICE_BAO_ROLE, FACIS_SERVICE_KEY (<mount>/<key>),\n//   FACIS_SERVICE_K8S_TOKEN_FILE, FACIS_SERVICE_AUDIENCE (default facis-lakehouse).\n// libs: crypto, fs, url, httpmod (http), https.\n// Outputs: 1 = msg.trinoAuth = {access_token, user, expires_at, source};\n//          2 = no token: msg.serviceTokenError, and a 503 answer without details.\nconst setting = (k, d) => {\n    const v = String(env.get(k) || d || '').trim();\n    if (!v) throw new Error(k + ' is not set');\n    return v;\n};\nconst call = (what, target, method, headers, body) => new Promise((resolve, reject) => {\n    const u = new url.URL(target);\n    const r = (u.protocol === 'https:' ? https : httpmod).request(u, { method, headers }, (res) => {\n        let data = '';\n        res.on('data', (c) => { data += c; });\n        res.on('error', reject);\n        res.on('end', () => {\n            clearTimeout(timer);\n            let j = null;\n            try { j = JSON.parse(data); } catch (e) { j = null; }\n            // the status only: an answer can hold a token\n            if (res.statusCode !== 200 || !j) reject(new Error(what + ' answered HTTP ' + res.statusCode + (j && j.correlation_id ? ', correlation id ' + j.correlation_id : '')));\n            else resolve(j);\n        });\n    });\n    const timer = setTimeout(() => r.destroy(new Error(what + ' did not answer in 10 s')), 10000);\n    r.on('error', (e) => { clearTimeout(timer); reject(e); });\n    r.end(body);\n});\nconst b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');\n\n// the ID of the request that needs the token; the token is kept, so later requests don't show up\nconst cid = [msg._iamCorrelationId, msg._authCorrelationId].find((x) => /^[A-Za-z0-9._:-]{1,128}$/.test(String(x || ''))) || crypto.randomUUID();\nasync function obtain() {\n    const tokenUrl = setting('FACIS_SERVICE_TOKEN_URL');\n    const credential = fs.readFileSync(setting('FACIS_SERVICE_CREDENTIAL_FILE'), 'utf8').trim();\n    if (!/^[\\w-]+\\.[\\w-]+\\.[\\w-]+~([\\w-]+~)*$/.test(credential)) throw new Error('the credential file holds no SD-JWT VC');\n    const bao = setting('FACIS_SERVICE_BAO_ADDR').replace(/\\/+$/, '') + '/v1/';\n    const json = { 'content-type': 'application/json' };\n    const session = await call('OpenBao login', bao + 'auth/' + setting('FACIS_SERVICE_BAO_AUTH', 'kubernetes') + '/login', 'POST', json, JSON.stringify({\n        role: setting('FACIS_SERVICE_BAO_ROLE'), jwt: fs.readFileSync(setting('FACIS_SERVICE_K8S_TOKEN_FILE'), 'utf8').trim() }));\n    const key = setting('FACIS_SERVICE_KEY');\n    const at = key.lastIndexOf('/');\n    const input = b64u({ alg: 'ES256', typ: 'kb+jwt' }) + '.' + b64u({ aud: tokenUrl, iat: Math.floor(Date.now() / 1000), nonce: crypto.randomUUID(),\n        sd_hash: crypto.createHash('sha256').update(credential).digest('base64url') });\n    const signed = await call('OpenBao signature', bao + key.slice(0, at) + '/sign/' + key.slice(at + 1) + '/sha2-256', 'POST',\n        Object.assign({ 'x-vault-token': session.auth.client_token }, json), JSON.stringify({ input: Buffer.from(input).toString('base64'), marshaling_algorithm: 'jws' }));\n    const t = await call('the guard', tokenUrl, 'POST', { 'content-type': 'application/x-www-form-urlencoded', 'x-correlation-id': cid }, new url.URLSearchParams({\n        grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange', subject_token_type: 'urn:facis:token-type:sd-jwt-vc-presentation',\n        subject_token: credential + input + '.' + signed.data.signature.split(':').pop(), audience: setting('FACIS_SERVICE_AUDIENCE', 'facis-lakehouse') }).toString());\n    const claims = JSON.parse(Buffer.from(t.access_token.split('.')[1], 'base64url').toString('utf8'));\n    return { access_token: t.access_token, user: claims.lakehouse_user || claims.azp || claims.sub, expires_at: Number.isFinite(claims.exp) ? claims.exp * 1000 : Date.now() + 60000, source: 'fap_service_credential' };\n}\n\n(async () => {\n    try {\n        // one exchange at a time: calls that arrive meanwhile wait for the same token. A token\n        // is renewed 150 s before it expires: a Trino query (100 s at most) reuses it on every page.\n        let kept = global.get('facisServiceToken');\n        if (msg.trinoForceRefresh || !kept || (!kept.pending && kept.value.expires_at < Date.now() + 150000)) {\n            const pending = obtain();\n            kept = { pending };\n            global.set('facisServiceToken', kept);\n            try { kept.value = await pending; delete kept.pending; } catch (e) { global.set('facisServiceToken', null); throw e; }\n        }\n        msg.trinoAuth = Object.assign({}, kept.pending ? await kept.pending : kept.value);\n        node.send([msg, null]);\n    } catch (e) {\n        node.warn(JSON.stringify({ event: 'service.token', at: new Date().toISOString(), result: 'unavailable', correlationId: cid, reason: e.message }));\n        msg.serviceTokenError = e.message;\n        msg.statusCode = 503;\n        msg.headers = { 'Content-Type': 'application/json' };\n        msg.payload = { detail: 'the service has no access to the data source at the moment' };\n        node.send([null, msg]);\n    }\n})();\nreturn null;\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "crypto",
+        "module": "crypto"
+      },
+      {
+        "var": "fs",
+        "module": "fs"
+      },
+      {
+        "var": "url",
+        "module": "url"
+      },
+      {
+        "var": "httpmod",
+        "module": "http"
+      },
+      {
+        "var": "https",
+        "module": "https"
+      }
+    ],
+    "x": 600,
+    "y": 100,
+    "wires": [
+      [
+        "kpi_broadcast_execute_sql"
+      ],
+      [
+        "kpi_broadcast_execute_sql"
+      ]
+    ]
+  },
+  {
+    "id": "kpi_broadcast_execute_sql",
+    "type": "function",
+    "z": "tab_aiui_kpi_broadcast",
+    "name": "Execute kpi-summary SQL",
+    "func": "// TC-AUD-001: Trino logs the request's correlation ID as the query's trace token (the\n// collector's rule: 1 to 64 of A-Z a-z 0-9 . _ -; another value is not sent)\nconst trinoTrace = ((c) => (/^[A-Za-z0-9._-]{1,64}$/.test(String(c || '')) ? { 'X-Trino-Trace-Token': String(c) } : {}))(msg._authCorrelationId || msg._iamCorrelationId || msg.correlationId || (msg.req && msg.req.headers && msg.req.headers['x-correlation-id']));\nconst token = msg.trinoAuth?.access_token;\nif (!token) {\n    node.warn('KPI broadcast: no service token for the lakehouse; skipping cycle');\n    return null;\n}\n\nconst trinoHost = env.get('AI_INSIGHT_TRINO__HOST') || env.get('FACIS_TRINO_HOST') || '212.132.83.150';\nconst trinoPort = env.get('AI_INSIGHT_TRINO__PORT') || env.get('FACIS_TRINO_PORT') || '8443';\nconst trinoUser = msg.trinoAuth.user;\nconst trinoCatalog = env.get('AI_INSIGHT_TRINO__CATALOG') || 'fap-iotai-stackable';\nconst trinoSchema  = env.get('AI_INSIGHT_TRINO__TARGET_SCHEMA') || env.get('AI_INSIGHT_TRINO__SCHEMA') || 'gold';\nconst tableNetGrid = env.get('AI_INSIGHT_TRINO__TABLE_NET_GRID_HOURLY') || 'net_grid_hourly';\n\n// Anchor the 24h window on the LATEST hour present in gold, not on wall-clock\n// NOW. The simulator runs at 60x acceleration, so its emitted timestamps\n// diverge from real time fast — a `WHERE hour >= NOW() - 24h` window misses\n// every gold row whenever sim_time has drifted past the wall-clock NOW ± 24h\n// band. MAX(hour) is what 'right now' means in this dataset; using it keeps\n// the broadcast meaningful regardless of how long the sim has been running\n// or how far ahead/behind sim time has wandered.\nconst sql = `SELECT \\n    AVG(net_grid_kw) AS avg_net_grid,\\n    AVG(avg_generation_kw) AS avg_pv_generation,\\n    SUM(estimated_hourly_cost_eur) AS total_cost,\\n    CAST((SELECT MAX(hour) FROM ${trinoSchema}.${tableNetGrid}) AS VARCHAR) AS data_as_of\\nFROM ${trinoSchema}.${tableNetGrid}\\nWHERE hour > (SELECT MAX(hour) FROM ${trinoSchema}.${tableNetGrid}) - INTERVAL '24' HOUR\\n  AND hour <= (SELECT MAX(hour) FROM ${trinoSchema}.${tableNetGrid})`;\n\n// Trino's /v1/statement returns a paginated chain (queued → planning → running\n// → finished, follow nextUri at each step). Headers must persist across pages,\n// so stash them under msg._trinoNextHeaders for the collect-pages loop below.\nmsg._trinoNextHeaders = {\n    'Authorization': 'Bearer ' + token,\n    'X-Trino-User': trinoUser, ...trinoTrace,\n    'X-Trino-Catalog': trinoCatalog,\n    'X-Trino-Schema': trinoSchema\n};\nmsg.url = `https://${trinoHost}:${trinoPort}/v1/statement`;\nmsg.method = 'POST';\nmsg.headers = Object.assign({ 'Content-Type': 'text/plain' }, msg._trinoNextHeaders);\nmsg.payload = sql;\nmsg._trinoRows = [];\nmsg._trinoColumns = [];\n\nreturn msg;\n",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 830,
+    "y": 100,
+    "wires": [
+      [
+        "kpi_broadcast_trino_request"
+      ]
+    ]
+  },
+  {
+    "id": "kpi_broadcast_trino_request",
+    "type": "http request",
+    "z": "tab_aiui_kpi_broadcast",
+    "name": "Trino REST API",
+    "method": "use",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": true,
+    "x": 1050,
+    "y": 100,
+    "wires": [
+      [
+        "kpi_broadcast_collect_pages"
+      ]
+    ]
+  },
+  {
+    "id": "kpi_broadcast_collect_pages",
+    "type": "function",
+    "z": "tab_aiui_kpi_broadcast",
+    "name": "Collect Trino pages",
+    "func": "// Trino /v1/statement is paginated: each response has nextUri until the\n// query reaches FINISHED. Accumulate rows across pages, looping back to\n// the http-request via output 1. When body.nextUri is absent, emit on\n// output 2 with msg.trinoRows fully populated.\nconst status = Number(msg.statusCode || 0);\nif (status >= 400) {\n    node.warn('KPI broadcast: Trino HTTP ' + status + '; skipping cycle');\n    return null;\n}\nconst body = msg.payload || {};\nif (Array.isArray(body.columns) && body.columns.length > 0 && (!Array.isArray(msg._trinoColumns) || msg._trinoColumns.length === 0)) {\n    msg._trinoColumns = body.columns.map((c) => c.name);\n}\nconst columns = msg._trinoColumns || [];\nconst rows = msg._trinoRows || [];\nconst data = Array.isArray(body.data) ? body.data : [];\nfor (const row of data) {\n    if (!Array.isArray(row)) continue;\n    const mapped = {};\n    for (let i = 0; i < columns.length; i++) mapped[columns[i]] = row[i];\n    rows.push(mapped);\n}\nmsg._trinoRows = rows;\n\nif (body.nextUri) {\n    // Loop back to the http-request node with GET on the nextUri.\n    msg.method = 'GET';\n    msg.url = String(body.nextUri);\n    msg.headers = Object.assign({}, msg._trinoNextHeaders || {});\n    msg.payload = '';\n    return [msg, null];\n}\n\n// Done — forward to build-event with rows.\nmsg.trinoRows = rows;\nreturn [null, msg];\n",
+    "outputs": 2,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1290,
+    "y": 100,
+    "wires": [
+      [
+        "kpi_broadcast_trino_request"
+      ],
+      [
+        "kpi_broadcast_build_event"
+      ]
+    ]
+  },
+  {
+    "id": "kpi_broadcast_build_event",
+    "type": "function",
+    "z": "tab_aiui_kpi_broadcast",
+    "name": "Build kpi.update EventEnvelope",
+    "func": "// At this point msg.trinoRows is the fully-collected result of the\n// kpi-summary query (one row, three aggregates). Reshape into the\n// FAP §9 EventEnvelope shape and broadcast.\nconst rows = Array.isArray(msg.trinoRows) ? msg.trinoRows : [];\nif (rows.length === 0) {\n    node.warn('KPI broadcast: Trino returned no rows; skipping cycle');\n    return null;\n}\nconst r = rows[0] || {};\n\n// Emit a fresh msg containing only the payload — no msg._req / msg._result /\n// msg._socketId leakage from the upstream HTTP request, so merge-session-send\n// fans out to all clients (broadcast). updatedAt lets the SPA show recency\n// (\"Trino · Ns ago\") so users can spot stale data when the schedule hiccups.\n// dataAsOf is the latest `hour` present in the gold table at query time —\n// distinct from updatedAt: it surfaces lakehouse-materializer staleness\n// (silver → gold runs every 6h via cron). When dataAsOf trails sim_time by\n// hours, the Trino aggregates are fresh-broadcast but stale-content; the SPA\n// can render a banner instead of silently showing old numbers.\nreturn {\n    payload: {\n        type: 'event',\n        event: 'kpi.update',\n        data: {\n            netGrid:      r.avg_net_grid      ?? null,\n            pvGeneration: r.avg_pv_generation ?? null,\n            dailyCost:    r.total_cost        ?? null,\n            updatedAt:    new Date().toISOString(),\n            dataAsOf:     r.data_as_of        ?? null\n        }\n    }\n};\n",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1530,
+    "y": 100,
+    "wires": [
+      [
+        "kpi_broadcast_link_out"
+      ]
+    ]
+  },
+  {
+    "id": "kpi_broadcast_link_out",
+    "type": "link out",
+    "z": "tab_aiui_kpi_broadcast",
+    "name": "→ broadcast (kpi.update)",
+    "mode": "link",
+    "links": [
+      "link-from-broadcast"
+    ],
+    "x": 1770,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "kpi_broadcast_catch",
+    "type": "catch",
+    "z": "tab_aiui_kpi_broadcast",
+    "name": "swallow Trino/Keycloak errors",
+    "scope": [
+      "kpi_broadcast_token_request",
+      "kpi_broadcast_trino_request",
+      "kpi_broadcast_execute_sql",
+      "kpi_broadcast_build_event",
+      "kpi_broadcast_collect_pages"
+    ],
+    "uncaught": false,
+    "x": 380,
+    "y": 200,
+    "wires": [
+      [
+        "kpi_broadcast_log_error"
+      ]
+    ]
+  },
+  {
+    "id": "kpi_broadcast_log_error",
+    "type": "function",
+    "z": "tab_aiui_kpi_broadcast",
+    "name": "log + skip cycle",
+    "func": "// A single Trino/Keycloak hiccup must not stop the 60s schedule. Log and drop.\nconst err = msg.error || {};\nnode.warn('KPI broadcast cycle skipped: ' + (err.message || msg.payload || 'unknown error'));\nreturn null;\n",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 660,
+    "y": 200,
+    "wires": [
+      []
+    ]
+  }
 ]

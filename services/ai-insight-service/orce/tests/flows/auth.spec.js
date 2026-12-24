@@ -195,7 +195,8 @@ test("policy gate never reads roles from headers (the header-trust mode is remov
     assert.match(policy.func, /msg\.identity && Array\.isArray\(msg\.identity\.roles\)/);
     assert.ok(!policy.func.includes("authMode") && !policy.func.includes("ROLE_HEADER"),
         "header-trust path removed — identity comes from msg.identity only");
-    assert.match(policy.func, /subject \+ '\|' \+ \(agreementId/);
+    // NEG-AI-023: the rate-limit window is keyed by the verified subject only
+    assert.match(policy.func, /const limiterKey = subject;/);
     // the endpoint flows must not keep a local copy of the gate anymore
     for (const name of INSIGHT_FLOWS) {
         const flow = readFlow(name);

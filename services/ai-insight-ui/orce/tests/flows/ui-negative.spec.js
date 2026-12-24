@@ -137,12 +137,12 @@ const ROLE_CASES = [
     ['admin.users', [['data_analyst'], ['operator'], []]],
     ['admin.roles', [['data_analyst'], []]],
     ['admin.access', [['data_analyst'], []]],
-    ['trino.query', [[]], { todo: 'NEG-AI-033: trino.query runs a query on the lakehouse for any verified token, without a role' }],
-    ['integrations.health', [[]], { todo: 'NEG-AI-034: the role is only checked by the application\'s pages; the dispatcher and the subflow serve any verified token' }],
-    ['schemas.list', [[]], { todo: 'NEG-AI-034: the role is only checked by the application\'s pages; the dispatcher and the subflow serve any verified token' }],
-    ['schemas.describe', [[]], { todo: 'NEG-AI-034: the role is only checked by the application\'s pages; the dispatcher and the subflow serve any verified token' }],
-    ['provenance.insights', [[]], { todo: 'NEG-AI-034: the role is only checked by the application\'s pages; the dispatcher and the subflow serve any verified token' }],
-    ['provenance.transfers', [[]], { todo: 'NEG-AI-034: the role is only checked by the application\'s pages; the dispatcher and the subflow serve any verified token' }],
+    ['trino.query', [[]]],
+    ['integrations.health', []],
+    ['schemas.list', []],
+    ['schemas.describe', []],
+    ['provenance.insights', []],
+    ['provenance.transfers', []],
 ];
 for (const [action, roleSets, known = {}] of ROLE_CASES) {
     test('dispatcher: a token without the role is refused — ' + action, known, async () => {
@@ -164,35 +164,35 @@ for (const [action, roleSets, known = {}] of ROLE_CASES) {
 
 // --- events pushed to sockets -------------------------------------------------------
 
-async function push(flowCtx) {
-    const r = await runNode(DISPATCHER, 'merge-session-send', { msg: { payload: { type: 'event', event: 'kpi.update', data: 1 } }, env: {}, flowCtx });
+async function push(flowCtx, globalCtx) {
+    const r = await runNode(DISPATCHER, 'merge-session-send', { msg: { payload: { type: 'event', event: 'kpi.update', data: 1 } }, env: {}, flowCtx, globalCtx });
     return Array.from(r.result[0], (m) => m._socketId).sort();
 }
 
 test('events: a socket that never sent a valid token gets none', async () => {
     const ctx = new Map();
+    const g = new Map();
     const now = Math.floor(Date.now() / 1000);
     for (const [socket, t] of [['anon', undefined], ['forged', token({}, other.privateKey)], ['expired', token({ exp: now - 60 })], ['foreign', token({ aud: ['x'] })]]) {
-        await runNode(DISPATCHER, 'fn_dispatcher_auth', { msg: { _req: { type: 'command', action: 'alerts.list', requestId: 'r', token: t }, _socketId: socket }, env: ENV, flowCtx: ctx });
+        await runNode(DISPATCHER, 'fn_dispatcher_auth', { msg: { _req: { type: 'command', action: 'alerts.list', requestId: 'r', token: t }, _socketId: socket }, env: ENV, flowCtx: ctx, globalCtx: g });
     }
     await new Promise((r) => setTimeout(r, 50));
-    assert.deepEqual(await push(ctx), []);
+    assert.deepEqual(await push(ctx, g), []);
 });
 
-test('events: a socket gets none once its client has disconnected (logout closes the page)',
-    { todo: 'NEG-AI-036: the disconnect is handled by the session tab, whose context the dispatcher does not read; events keep being addressed to the socket until its token expires' }, async () => {
+test('events: a socket gets none once its client has disconnected (logout closes the page)', async () => {
         const dispatcherCtx = new Map();
         const sessionCtx = new Map();
-        await runNode(DISPATCHER, 'fn_dispatcher_auth', { msg: { _req: { type: 'command', action: 'alerts.list', requestId: 'r', token: token() }, _socketId: 'alice' }, env: ENV, flowCtx: dispatcherCtx });
+        const g = new Map();
+        await runNode(DISPATCHER, 'fn_dispatcher_auth', { msg: { _req: { type: 'command', action: 'alerts.list', requestId: 'r', token: token() }, _socketId: 'alice' }, env: ENV, flowCtx: dispatcherCtx, globalCtx: g });
         await new Promise((r) => setTimeout(r, 50));
-        assert.deepEqual(await push(dispatcherCtx), ['alice']);
+        assert.deepEqual(await push(dispatcherCtx, g), ['alice']);
         // the uibuilder control output goes to the session tab (link-to-session-control)
-        await runNode(SESSION, 'fn_session_lifecycle', { msg: { uibuilderCtrl: 'client disconnect', _socketId: 'alice' }, env: {}, flowCtx: sessionCtx });
-        assert.deepEqual(await push(dispatcherCtx), []);
+        await runNode(SESSION, 'fn_session_lifecycle', { msg: { uibuilderCtrl: 'client disconnect', _socketId: 'alice' }, env: {}, flowCtx: sessionCtx, globalCtx: g });
+        assert.deepEqual(await push(dispatcherCtx, g), []);
     });
 
-test('sessions: connections without a token do not evict the sessions of other users',
-    { todo: 'NEG-AI-037: every socket connect, with or without a token, takes a session; at 1000 the oldest 10% are dropped' }, async () => {
+test('sessions: connections without a token do not evict the sessions of other users', async () => {
         // alice is connected, then 999 sockets connect without ever sending a token
         const sessions = { alice: { connectedAt: Date.now() - 1000, conversationHistory: [{ q: 'what changed?' }], messageCount: 1, preferences: {} } };
         for (let i = 0; i < 999; i++) sessions['anonymous-' + i] = { connectedAt: Date.now(), conversationHistory: [], messageCount: 0, preferences: {} };
@@ -204,8 +204,7 @@ test('sessions: connections without a token do not evict the sessions of other u
 
 // --- the HTTP routes of the UI's ORCE --------------------------------------------
 
-test('connections endpoint: refused without a login',
-    { todo: 'NEG-AI-038: GET /api/v1/_internal/connections answers anyone (a count of the open sessions)' }, async () => {
+test('connections endpoint: refused without a login', async () => {
         const nodes = JSON.parse(fs.readFileSync(SESSION, 'utf8'));
         const httpIn = nodes.find((n) => n.type === 'http in' && n.url === '/api/v1/_internal/connections');
         const first = httpIn.wires[0][0];
@@ -234,8 +233,7 @@ test('deploy endpoint: refused without the deploy token, with another or a part 
     assert.ok(ok, 'control: the right token passes');
 });
 
-test('deploy endpoint: the token is compared in constant time',
-    { todo: 'NEG-AI-040: the deploy token is compared with !==, whose time depends on the matching prefix' }, () => {
+test('deploy endpoint: the token is compared in constant time', () => {
         const node = JSON.parse(fs.readFileSync(DEPLOY, 'utf8')).find((n) => n.id === 'fn_deploy_auth');
         assert.ok((node.libs || []).some((l) => l.module === 'crypto'), 'no crypto lib');
         assert.match(node.func, /timingSafeEqual/);
@@ -244,16 +242,8 @@ test('deploy endpoint: the token is compared in constant time',
 
 // --- the UI's own calls ------------------------------------------------------------
 
-// the four data flows check certificates since the services log in with their credential;
-// the KPI broadcast still has a tls-config that does not
-for (const [file, opts] of [
-    ['analytics.json', {}],
-    ['data-products.json', {}],
-    ['schemas.json', {}],
-    ['smart-city.json', {}],
-    ['5-KPI-Broadcast.json', { todo: 'NEG-AI-041: the KPI broadcast uses a tls-config with verifyservercert false' }],
-]) {
-    test('outgoing calls: the certificates of Keycloak and Trino are checked — ' + file, opts, () => {
+for (const file of ['analytics.json', 'data-products.json', 'schemas.json', 'smart-city.json', '5-KPI-Broadcast.json']) {
+    test('outgoing calls: the certificates of Keycloak and Trino are checked — ' + file, () => {
             const p = file.includes('KPI') ? TAB(file) : SUB(file);
             const nodes = JSON.parse(fs.readFileSync(p, 'utf8'));
             assert.doesNotMatch(JSON.stringify(nodes.map((n) => n.func || '')), /rejectUnauthorized: false/);
@@ -261,8 +251,7 @@ for (const [file, opts] of [
         });
 }
 
-test('insight proxy: a refusal of the AI Insight service reaches the client',
-    { todo: 'NEG-AI-042: the proxy sends the service\'s 4xx/5xx answers to a catch node that does not exist, so the client gets no answer and times out' }, async () => {
+test('insight proxy: a refusal of the AI Insight service reaches the client', async () => {
         const p = TAB('1-AI-Insight-Proxy.json');
         const nodes = JSON.parse(fs.readFileSync(p, 'utf8'));
         // the node that formats the answer turns a refusal into an error result, when it gets it

@@ -35,7 +35,8 @@
       [
         "dsp-neg-iam-branch"
       ]
-    ]
+    ],
+    "timeout": "5"
   },
   {
     "id": "dsp-neg-iam-branch",
@@ -184,7 +185,8 @@
       [
         "dsp-neg-read-iam-branch"
       ]
-    ]
+    ],
+    "timeout": "5"
   },
   {
     "id": "dsp-neg-read-iam-branch",
@@ -256,7 +258,8 @@
       [
         "dsp-neg-term-iam-branch"
       ]
-    ]
+    ],
+    "timeout": "5"
   },
   {
     "id": "dsp-neg-term-iam-branch",

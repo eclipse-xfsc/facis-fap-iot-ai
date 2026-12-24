@@ -433,7 +433,12 @@ Items FACIS asked to track, 22 Dec 2026. Each approval above depends on the acce
 | T-6 | Data access already granted outlives a revocation (pull links of one hour) | 300 s on IONOS since 22 Dec 2026; on main with #68. Already-granted pull links expire within the same bound (HMAC signature + expiry, no per-request revocation check). Kafka: D-4 | Benoit Alessandroni | 23 Dec 2026 |
 | T-7 | Machine identity for NiFi, Superset, Spark and the connectors' and materializer's remaining paths; Trino's password login | Connectors, AI Insight and lakehouse jobs in #66 (on IONOS since 21 Dec 2026); NiFi and Superset by login proxy on IONOS, manifests to add; Spark not started | Benoit Alessandroni | 5 Jan 2027 |
 | T-8 | TLS 1.2 accepted on public hosts (NEG-EXPO-011) | Refused on every gateway and ingress host of IONOS since 22 Dec 2026; still accepted on Trino's public port | Benoit Alessandroni | 5 Jan 2027 |
-| T-9 | Service logins without Keycloak: a service's purposes are not checked against its registration | Not used on IONOS (Keycloak issues the tokens) | Benoit Alessandroni | 5 Jan 2027 |
+| T-9 | Service logins without Keycloak: a service's purposes are not checked against its registration | Fixed in #66 (`facis.service` checks them) | Benoit Alessandroni | 23 Dec 2026 |
+| T-10 | The guard's service token endpoint fetches the issuer's DID document before checking the issuer's signature, with no cache and no rate limit | Open | Benoit Alessandroni | 5 Jan 2027 |
+| T-11 | With the connector and AI Insight in one ORCE process (`dedicatedOrce.enabled=false`), both share one service token | Open: IONOS runs a dedicated ORCE per connector | Benoit Alessandroni | 5 Jan 2027 |
+| T-12 | `setup-broker.sh` with `ADOPT_CLIENT=1` keeps settings of the adopted client it does not manage | Open | Benoit Alessandroni | 5 Jan 2027 |
+| T-13 | Services reach OpenBao over plain HTTP inside the cluster | Open: OpenBao has no TLS listener on IONOS yet | Benoit Alessandroni | 5 Jan 2027 |
+| T-14 | The cluster is deployed by private scripts that add pieces the repository lacks; it must be reproducible from this repository plus site values | Inventory under way | Benoit Alessandroni | 5 Jan 2027 |
 
 ## Resolved — no deviation required
 

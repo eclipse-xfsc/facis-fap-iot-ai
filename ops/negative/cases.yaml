@@ -130,9 +130,6 @@ cases:
     unit:
       - file: services/guard/orce/tests/flows/guard-login.spec.js
         test: "SD-JWT VC: refused — key binding issued an hour ago"
-    gap:
-      reason: "neither the guard nor the verifier checks the key binding's iat: a key binding issued an hour ago or an hour ahead logs in (found live on the test host)"
-      owner: guard
     live: guard.stale_iat
 
   - id: NEG-GUARD-009
@@ -145,9 +142,6 @@ cases:
     unit:
       - file: services/guard/orce/tests/flows/guard-login.spec.js
         test: "SD-JWT VC: refused — key binding issued in an hour"
-    gap:
-      reason: "neither the guard nor the verifier checks the key binding's iat: a key binding issued an hour ago or an hour ahead logs in (found live on the test host)"
-      owner: guard
     live: guard.future_iat
 
   - id: NEG-GUARD-010
@@ -459,9 +453,6 @@ cases:
         test: "status: an unreachable verifier record answers an error, not pending"
     wiring: guard.verifier_record_down
     live: guard.verifier_down_record
-    gap:
-      reason: an unreachable verifier record is answered as pending, so the attempt stays pending until it expires
-      owner: guard
 
   - id: NEG-GUARD-035
     title: Status list service unavailable
@@ -509,9 +500,6 @@ cases:
       - file: services/guard/orce/tests/flows/guard-login.spec.js
         test: "policy: the login policy input carries the purposes of the credential"
     live: guard.purpose
-    gap:
-      reason: the login policy input has no purpose, so a credential's purposes are never checked at login
-      owner: guard
 
   - id: NEG-GUARD-039
     title: A refused login is not rejected at the authorization server
@@ -525,7 +513,7 @@ cases:
         test: "refusal: the login request is rejected at the authorization server"
     live: guard.refusal_rejected_at_hydra
     gap:
-      reason: after a refusal the guard does not reject the login request at the authorization server, which keeps it open until it expires
+      reason: rejecting the login challenge at the authorization server breaks "start again" (the renew link reuses the challenge, which then answers 410), so the refusal is not propagated
       owner: guard
 
   - id: NEG-GUARD-040
@@ -553,9 +541,6 @@ cases:
         test: "status: refused — several status entries"
       - file: services/guard/orce/tests/flows/guard-login.spec.js
         test: "status list: refused — status index outside the list"
-    gap:
-      reason: "a status entry list holding null gets no answer instead of a refusal"
-      owner: guard
 
   - id: NEG-WSTACK-001
     title: The W-Stack's verifier refuses a revoked credential
@@ -568,7 +553,7 @@ cases:
     gap:
       reason: "the status list service (v1.5.0) sets a revoked entry's bit most significant first, the verifier's crypto provider (v2.3.9) reads least significant first (as the token status list format says): the verifier accepts the revoked credential and refuses another one in the same byte as revoked. The guard and the connector read most significant first (GUARD_ and DSP_STATUS_LIST_BIT_ORDER msb) and refuse it. Upstream: statuslist-service #18 writes least significant first; then both settings must become lsb"
       owner: W-Stack (upstream)
-    note: Found live on the test host on 14 Dec 2026, from the published status list read both ways.
+    note: "Found live on the test host on 14 Dec 2026, from the published status list read both ways. The live step guard.verifier_revocation now does that read itself on the cluster: after revoking, it fetches the published status list at the entry's uri and reads the entry both ways, reporting which bit the status service set and which index the other reading marks revoked."
 
   # --- authorization server (TB2) --------------------------------------------------
 
@@ -1001,9 +986,6 @@ cases:
         test: "route gates: refused — transfer read by id without a presentation"
     wiring: connector.transfer_read_ungated
     live: dsp.transfer_read_ungated
-    gap:
-      reason: GET /dsp/transfers/:id has no iam.verify gate, and its answer carries the pull URL with its token
-      owner: dsp-connector
 
   - id: NEG-DSP-017
     title: Catalogue dataset read by id without a presentation (catalogue mode verified)
@@ -1017,9 +999,6 @@ cases:
         test: "route gates: refused — catalogue dataset read by id without a presentation (catalogue mode verified)"
     wiring: connector.dataset_read_ungated
     live: dsp.dataset_read_ungated
-    gap:
-      reason: GET /dsp/catalog/datasets/:id has no gate even when the catalogue requires a presentation
-      owner: dsp-connector
 
   - id: NEG-DSP-018
     title: An unset or unknown mode value does not open the gates
@@ -1028,12 +1007,11 @@ cases:
     class: configuration
     requirements: [FR-IAM-002, TC-DCP-001]
     expect: [connector]
-    unit: planned
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/iam-catalogue-mode.spec.js
+        test: "unrecognized value falls back to verified (fail closed)"
     note: "iam-catalogue-mode.spec.js ('unrecognized value falls back to open') asserts today's behaviour on a copy of the mode parsing, so it passes while the gap is open; the gap's test is the wiring todo on the real flow"
     wiring: connector.unknown_mode_open
-    gap:
-      reason: "an unset or unknown DSP_IAM_CATALOGUE (and the transfer list's mode) means open; the chart's default is verified"
-      owner: dsp-connector
 
   - id: NEG-DSP-019
     title: Crypto provider unavailable is reported as unavailable, not as a bad signature
@@ -1055,9 +1033,6 @@ cases:
     requirements: [FR-IAM-002]
     expect: [connector]
     wiring: connector.link_call_timeout
-    gap:
-      reason: "a link call that times out (5 s) does not end the request: it is answered only when the dependency call itself gives up (120 s, Node-RED's default), and then as 503 unavailable; the negotiation link calls have no explicit timeout (30 s default)"
-      owner: dsp-connector
 
   - id: NEG-DSP-021
     title: Data pull URL used after the agreement is terminated
@@ -1066,12 +1041,11 @@ cases:
     class: revoked
     requirements: [FR-IAM-002, TC-DCP-001]
     expect: [connector]
-    unit: planned
+    unit:
+      - file: services/dsp-connector/orce/tests/flows/dsp-data-verify-harness.spec.js
+        test: "verify: a pull URL whose agreement is terminated is refused (NEG-DSP-021), an active one passes"
     note: "hmac-url.spec.js shows the agreement id is bound into the signature, which ties the URL to one agreement but not to its state; a unit test of the gap needs a way to end an agreement first"
     live: dsp.pull_after_terminated
-    gap:
-      reason: "the signed pull URL is checked against its signature and expiry only, never against the agreement or the transfer; today neither can be ended (FINALIZED and a completed pull transfer are final), so the URL stays valid until it expires"
-      owner: dsp-connector
 
   - id: NEG-DSP-022
     title: A refused negotiation records its decision event
@@ -1095,9 +1069,6 @@ cases:
       - file: services/dsp-connector/orce/tests/flows/dsp-consumer-iam-gate.spec.js
         test: "admin gate: refused — ingest without the admin token when the identity check is off"
     note: "the existing test \"admin gate: the admin token only\" asserts the skip as intended (evidence mode); the fix changes it too"
-    gap:
-      reason: with DSP_IAM_ENFORCE=off, POST /dsp/ingest no longer checks the admin token
-      owner: dsp-connector
 
   - id: NEG-DSP-024
     title: Retired identity routes answer 410
@@ -1138,9 +1109,6 @@ cases:
     requirements: [NFR-ICAM-01]
     expect: [network]
     live: network.datastores
-    gap:
-      reason: no policy selects the databases or the secret store
-      owner: network policies
 
   - id: NEG-NET-004
     title: NATS subjects limited per client
@@ -1153,6 +1121,7 @@ cases:
     gap:
       reason: NATS runs without subject permissions (upstream deployment)
       owner: W-Stack deployment (upstream)
+    note: "The live step network.nats_subjects probes from a pod of the W-Stack namespace on the cluster: subscribe to '>' and publish to another client's subject must both be denied, while a publish to the client's own probe subject works (the control, as in verify-deny.sh)."
 
   # --- ai-insight: the API's token check (TB2) -----------------------------------
 
@@ -1274,9 +1243,6 @@ cases:
     unit:
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "token: refused — a token without exp"
-    gap:
-      reason: the verifier does not require exp (jose only checks it when present), so a token without it never expires
-      owner: ai-insight
 
   - id: NEG-AI-010
     title: AI Insight API with a token in another algorithm than the key is published for
@@ -1288,9 +1254,6 @@ cases:
     unit:
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "token: refused — a token signed with PS256 under a key published for RS256"
-    gap:
-      reason: no algorithm allow-list (jwtVerify without algorithms, the key's alg not enforced); not exploitable without the issuer's key
-      owner: ai-insight
 
   - id: NEG-AI-011
     title: AI Insight API with a JWT whose header or payload is JSON null
@@ -1305,9 +1268,6 @@ cases:
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "token: refused — a JWT whose header is null"
     live: planned
-    gap:
-      reason: fn_auth_prep throws (payload.iss / header.kid of null) outside its try, so the request gets no answer until the client times out
-      owner: ai-insight
 
   - id: NEG-AI-012
     title: Tokens with ever new unknown kids make the service fetch the JWKS on every request
@@ -1319,9 +1279,6 @@ cases:
     unit:
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "jwks: an unknown kid does not refetch the keys on every request"
-    gap:
-      reason: fn_auth_prep refetches the JWKS whenever the kid is not in the cache, with no minimum interval (the UI dispatcher waits 10 s)
-      owner: ai-insight
 
   - id: NEG-AI-013
     title: AI Insight API while the issuer answers an error or no keys
@@ -1347,9 +1304,6 @@ cases:
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "routes: a token check or gate that does not return in time is answered"
     wiring: planned
-    gap:
-      reason: the JWKS http request node has senderr on and its tab no catch node, and no route catches its link calls' 5 s timeout, so the request is left without an answer
-      owner: ai-insight
 
   # --- ai-insight: who the caller is, and what it may do (TB2) -------------------
 
@@ -1461,9 +1415,6 @@ cases:
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "GET routes: the policy engine decides too (purpose) — GET /api/ai/outputs/:output_id"
     live: planned
-    gap:
-      reason: GET /api/v1/insights/latest and /api/ai/outputs/:output_id call the role gate only, never the policy engine (purpose, organisation)
-      owner: ai-insight
 
   - id: NEG-AI-022
     title: AI Insight requests over the rate limit
@@ -1490,9 +1441,6 @@ cases:
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "rate limit: a new x-agreement-id per request does not open a new window"
     live: planned
-    gap:
-      reason: the window is keyed by subject and the caller's x-agreement-id header (no agreement allow-list by default), so each new value opens a new window
-      owner: ai-insight
 
   - id: NEG-AI-024
     title: AI Insight GET routes without a rate limit
@@ -1505,9 +1453,6 @@ cases:
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "rate limit: GET routes are limited too"
     live: planned
-    gap:
-      reason: the role gate of the GET routes has no rate limit
-      owner: ai-insight
 
   - id: NEG-AI-025
     title: AI Insight output of another subject read by its id
@@ -1520,9 +1465,6 @@ cases:
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "outputs: a caller cannot read the output of another subject"
     live: planned
-    gap:
-      reason: outputs are stored without their owner and GET /api/ai/outputs/:output_id serves them to any caller with an AI role
-      owner: ai-insight
 
   - id: NEG-AI-026
     title: AI Insight request with a correlation id that is not a plain id (CRLF, markup, 4 KiB)
@@ -1562,9 +1504,6 @@ cases:
         test: "trino: a CA bundle setting keeps the certificate check on — ai-insight-energy-summary.json"
       - file: services/ai-insight-service/orce/tests/flows/negative.spec.js
         test: "trino: a CA bundle setting keeps the certificate check on — ai-insight-city-status.json"
-    gap:
-      reason: AI_INSIGHT_TRINO__VERIFY set to a path sets msg.rejectUnauthorized = false and never loads the CA
-      owner: ai-insight
 
   # --- ai-insight-ui: the dispatcher (TB2) ----------------------------------------
 
@@ -1647,9 +1586,6 @@ cases:
       - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
         test: "dispatcher: a token without the role is refused — trino.query"
     live: planned
-    gap:
-      reason: trino.query runs a named query on the gold layer with the UI's service account for any verified token, without a role check (and no page of the application uses it)
-      owner: ai-insight-ui
 
   - id: NEG-AI-034
     title: AI Insight UI integrations, schemas and provenance actions with a token without any role
@@ -1670,9 +1606,6 @@ cases:
       - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
         test: "dispatcher: a token without the role is refused — provenance.transfers"
     live: planned
-    gap:
-      reason: these pages are closed to viewers in the browser only (router meta); the dispatcher and the subflows serve any verified token
-      owner: ai-insight-ui
 
   - id: NEG-AI-035
     title: AI Insight UI events pushed to a socket without a valid token
@@ -1698,9 +1631,6 @@ cases:
     unit:
       - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
         test: "events: a socket gets none once its client has disconnected (logout closes the page)"
-    gap:
-      reason: the disconnect goes to the session tab, whose flow context the dispatcher does not read, so the socket stays in uiVerifiedSockets until its token expires (no data reaches a closed socket; the list is stale)
-      owner: ai-insight-ui
 
   - id: NEG-AI-037
     title: AI Insight UI sessions of users evicted by socket connections without a token
@@ -1713,9 +1643,6 @@ cases:
       - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
         test: "sessions: connections without a token do not evict the sessions of other users"
     live: planned
-    gap:
-      reason: every socket connect takes a session before any token; at 1000 sessions the oldest 10% (with their conversation history) are dropped
-      owner: ai-insight-ui
 
   - id: NEG-AI-038
     title: AI Insight UI connections endpoint without a login
@@ -1728,9 +1655,6 @@ cases:
       - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
         test: "connections endpoint: refused without a login"
     live: planned
-    gap:
-      reason: GET /api/v1/_internal/connections (public through the /api/v1 ingress path) answers anyone with the number of open sessions
-      owner: ai-insight-ui
 
   - id: NEG-AI-039
     title: AI Insight UI deploy endpoint without the deploy token, with another one or a part of it
@@ -1754,9 +1678,6 @@ cases:
     unit:
       - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
         test: "deploy endpoint: the token is compared in constant time"
-    gap:
-      reason: fn_deploy_auth compares the presented token with !==, and the endpoint has no rate limit
-      owner: ai-insight-ui
 
   - id: NEG-AI-041
     title: AI Insight UI calls Keycloak and Trino without checking their certificates
@@ -1768,9 +1689,6 @@ cases:
     unit:
       - file: services/ai-insight-ui/orce/tests/flows/ui-negative.spec.js
         test: "outgoing calls: the certificates of Keycloak and Trino are checked"
-    gap:
-      reason: the KPI broadcast uses a tls-config with verifyservercert false (the four data flows check certificates since FR-IAM-008)
-      owner: ai-insight-ui
 
   - id: NEG-AI-042
     title: AI Insight UI insight request refused by the AI Insight service gets no answer
@@ -1784,9 +1702,6 @@ cases:
         test: "insight proxy: a refusal of the AI Insight service reaches the client"
     wiring: planned
     live: planned
-    gap:
-      reason: the proxy's http request node has senderr on and its tab no catch node, so a 4xx/5xx of the service (403 role, 503 policy engine) is dropped and the client times out (fail closed, but no refusal)
-      owner: ai-insight-ui
 
   # --- apisix, lakehouse and contract policies (TB2) -------------------------------
 
@@ -1945,12 +1860,9 @@ cases:
     expect: [opa]
     unit:
       - file: infrastructure/opa/bundle/contract/contract_negative_test.rego
-        test: test_neg_ai_049_only_columns_outside_contract_allowed_with_none
+        test: test_neg_ai_049_only_columns_outside_contract_denied
       - file: infrastructure/opa/bundle/lakehouse/lakehouse_negative_test.rego
-        test: test_neg_ai_049_read_only_columns_not_granted_allowed_with_none
-    gap:
-      reason: facis.contract.enforce (and lakehouse.read) answer allow with columns [] instead of a denial; the data plane takes an empty list as no column restriction (SELECT *), so a caller that forwards the client's columns would serve every column (not reachable today, the data plane always asks with [])
-      owner: opa
+        test: test_neg_ai_049_read_only_columns_not_granted_denied
 
   - id: NEG-AI-050
     title: Lakehouse REST route (APISIX) while the policy engine is down

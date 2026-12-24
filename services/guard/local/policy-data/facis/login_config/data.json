@@ -13,6 +13,10 @@
         "administrator",
         "data_scientist",
         "data_analyst"
+      ],
+      "allowed_purposes": [
+        "analytics",
+        "ai_insight"
       ]
     },
     "facis-local-test": {
@@ -22,6 +26,13 @@
         "data_scientist",
         "data_analyst",
         "operator"
+      ],
+      "allowed_purposes": [
+        "operations",
+        "analytics",
+        "research",
+        "ai_insight",
+        "maintenance"
       ]
     },
     "facis-keycloak-broker": {
@@ -29,12 +40,20 @@
         "administrator",
         "data_scientist",
         "data_analyst"
+      ],
+      "allowed_purposes": [
+        "analytics",
+        "ai_insight"
       ]
     },
     "facis-nifi": {
       "allowed_roles": [
         "administrator",
         "operator"
+      ],
+      "allowed_purposes": [
+        "operations",
+        "maintenance"
       ]
     },
     "facis-superset": {
@@ -42,6 +61,10 @@
         "administrator",
         "data_scientist",
         "data_analyst"
+      ],
+      "allowed_purposes": [
+        "analytics",
+        "operations"
       ]
     }
   }

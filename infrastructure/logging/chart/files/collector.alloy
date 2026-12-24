@@ -105,6 +105,12 @@ loki.process "audit" {
         tEnded     = "endTime",
       }
     }
+    // any Trino client can set the trace token: clean it before it goes into the line, so the
+    // line and the structured metadata carry the same identifier
+    stage.template {
+      source   = "traceToken"
+      template = "{{ `{{ regexReplaceAll \"^(.*[^A-Za-z0-9._-].*|.{65,})$\" .Value \"\" }}` }}"
+    }
     stage.template {
       source   = "json"
       template = "{{ `{\"event\":\"trino.query\",\"queryId\":{{ toJson .queryId }},\"correlationId\":{{ toJson .traceToken }},\"user\":{{ toJson .tUser }},\"principal\":{{ toJson .tPrincipal }},\"source\":{{ toJson .tSource }},\"state\":{{ toJson .tState }},\"error\":{{ toJson .tError }},\"created\":{{ toJson .tCreated }},\"ended\":{{ toJson .tEnded }},\"inputs\":{{ if .tInputs }}{{ .tInputs }}{{ else }}[]{{ end }}}` }}"

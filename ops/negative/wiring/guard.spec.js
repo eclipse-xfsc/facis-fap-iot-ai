@@ -222,9 +222,7 @@ describe('guard wiring', () => {
         }
     });
 
-    test('NEG-GUARD-034: verifier record unreachable while the wallet presents', {
-        todo: 'NEG-GUARD-034: an unreachable verifier record is answered as pending, so the attempt stays pending until it expires'
-    }, async () => {
+    test('NEG-GUARD-034: verifier record unreachable while the wallet presents', {}, async () => {
         for (const [mode, route] of [['refused', '*'], ['reset', 'record'], ['error', 'record'], ['garbage', 'record']]) {
             await stubs.verifier.reset();
             const a = await presented(guards.ok);

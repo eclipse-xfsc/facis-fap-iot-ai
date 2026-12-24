@@ -39,9 +39,25 @@ if (!cfg || !cfg.ok || !a) return answer(503, { state: 'error' });
 if (msg.statusCode === 409 && msg.payload && typeof msg.payload === 'object' && msg.payload.status === cfg.verifier.rejectedStatus) {
     return refuse('presentation rejected by the verifier');
 }
-if (cfg.verifier.pendingCodes.includes(msg.statusCode)) return answer(200, { state: 'pending' });
+if (cfg.verifier.pendingCodes.includes(msg.statusCode)) {
+    if (a) { a.consecutiveErrors = 0; }
+    return answer(200, { state: 'pending' });
+}
 if (msg.statusCode !== 200 || !msg.payload || typeof msg.payload !== 'object') {
     node.log(JSON.stringify({ event: 'guard.verifier.error', at: new Date().toISOString(), correlationId: (msg._guard || {}).cid, step: 'record', http: msg.statusCode }));
+    // no answer at all (connection refused, timeout): the verifier is
+    // unreachable, a platform failure answered as an error, not pending
+    // (a genuinely empty record answers 404, handled above)
+    if (typeof msg.statusCode !== 'number' || msg.statusCode < 500) {
+        return answer(503, { state: 'error' });
+    }
+    // a single 5xx does not end the login: the page keeps polling, and only
+    // consecutive 5xx answers answer an error
+    if (a) {
+        a.consecutiveErrors = (a.consecutiveErrors || 0) + 1;
+        flow.set('guardAttempts', attempts);
+        if (a.consecutiveErrors >= 3) return answer(503, { state: 'error' });
+    }
     return answer(200, { state: 'pending' });
 }
 const rec = msg.payload;
@@ -82,6 +98,11 @@ const sdJwt = (compact) => {
     const ip = jwtPayload(ijwt);
     const kp = jwtPayload(kb);
     if (!ip || !kp) return { error: 'SD-JWT presentation not readable' };
+    // the key binding must be fresh: issued now, not hours ago or ahead
+    const kbNow = Math.floor(Date.now() / 1000);
+    if (typeof kp.iat !== 'number' || !Number.isFinite(kp.iat)) return { error: 'key binding has no issue time' };
+    if (kp.iat > kbNow + 60) return { error: 'key binding issued in the future' };
+    if (kbNow - kp.iat > 300) return { error: 'key binding too old' };
     if ((ip._sd_alg || 'sha-256') !== 'sha-256') return { error: 'SD-JWT digest algorithm not supported' };
     if (!eq(kp.sd_hash, sha256(ijwt + '~' + discs.map((d) => d + '~').join('')))) return { error: 'key binding does not cover the presented disclosures' };
     // claims: only disclosures whose digest the issuer signed
@@ -220,6 +241,7 @@ if (hl && hl.until > Date.now()) return refuse('holder locked out after repeated
 const st = Array.isArray(role.vc.status) ? role.vc.status : (role.vc.status ? [role.vc.status] : []);
 if (st.length !== 1) return refuse('credential must carry exactly one status entry');
 const s0 = st[0];
+if (!s0 || typeof s0 !== 'object' || Array.isArray(s0)) return refuse('credential status entry not readable');
 const ref = s0.statusListCredential || (s0.status_list && s0.status_list.uri);
 const idx = s0.statusListCredential ? s0.statusListIndex : (s0.status_list && s0.status_list.idx);
 const index = typeof idx === 'number' ? idx : (/^[0-9]{1,9}$/.test(String(idx)) ? Number(idx) : -1);

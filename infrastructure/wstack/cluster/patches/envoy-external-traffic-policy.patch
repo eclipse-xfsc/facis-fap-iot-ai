@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# Lets the values choose the Service's externalTrafficPolicy (envoy-values.yaml).
+--- a/INFRA/network/envoy/templates/envoyproxy.yaml
++++ b/INFRA/network/envoy/templates/envoyproxy.yaml
+@@ -12,6 +12,9 @@
+     kubernetes:
+       envoyService:
+         type: {{ .Values.envoyProxy.service.type | default "LoadBalancer" }}
++        {{- with .Values.envoyProxy.service.externalTrafficPolicy }}
++        externalTrafficPolicy: {{ . }}
++        {{- end }}
+         {{- with .Values.envoyProxy.service.annotations }}
+         annotations:
+           {{- toYaml . | nindent 10 }}

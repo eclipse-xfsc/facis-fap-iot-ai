@@ -91,6 +91,7 @@ msg.payload = JSON.stringify({
     input: {
         org_did: g.credential.org_did,
         roles: g.credential.roles,
+        purpose: g.credential.purpose,
         issuer: g.credential.issuer,
         client_id: a.appClient,
         correlation_id: g.cid   // not a claim: for the decision log

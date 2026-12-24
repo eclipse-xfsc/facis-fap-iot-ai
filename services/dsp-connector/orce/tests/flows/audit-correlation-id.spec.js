@@ -68,3 +68,63 @@ test('dsp-iam-prep keeps a caller id that looks like one, and replaces any other
         assert.match(await cid(bad), /^[0-9a-f-]{36}$/, String(bad));
     }
 });
+
+// --- TC-AUD-001 extension: the issuance, revocation and OPA decision events ---
+// carry the same correlation id (the full acceptance run additionally queries
+// Loki on the validation cluster).
+
+const ISSUE_FLOW = path.join(__dirname, '..', '..', 'flows', 'facis-dsp-iam-issue.json');
+const ADMIN_FLOW = path.join(__dirname, '..', '..', 'flows', 'facis-dsp-iam-admin.json');
+const NEG_FLOW = path.join(__dirname, '..', '..', 'flows', 'facis-dsp-negotiations.json');
+const eventsNamed = (r, name) => r.warnings.map(String).filter((w) => w.includes(name)).map((w) => JSON.parse(w));
+
+test('issuance: iam.issue emits its event with the correlation id', async () => {
+    const r = await runNode(ISSUE_FLOW, 'dsp-iam-issue-emit-event', {
+        msg: { _iamCorrelationId: 'corr-audit-0010', _iamIssue: { vpJwt: 'x.y.z', audience: 'https://provider.example.org' } },
+        globalCtx: new Map(),
+    });
+    const events = eventsNamed(r, 'iam.issue');
+    assert.equal(events.length, 1);
+    assert.equal(events[0].event, 'iam.issue');
+    assert.equal(events[0].correlationId, 'corr-audit-0010');
+    assert.equal(events[0].result, 'issued');
+    assert.ok(!JSON.stringify(events[0]).includes('x.y.z'), 'no token material in the event');
+});
+
+test('revocation: iam.admin.revoke emits its event with the correlation id', async () => {
+    const r = await runNode(ADMIN_FLOW, 'dsp-iam-revoke-event', {
+        msg: { _revoke: { correlationId: 'corr-audit-0011', result: 'revoked', id: 'cred-1', issuanceId: 'iss-1', statusEntryKnown: true, index: 5 } },
+        globalCtx: new Map(),
+    });
+    const events = eventsNamed(r, 'iam.admin.revoke');
+    assert.equal(events.length, 1);
+    assert.equal(events[0].correlationId, 'corr-audit-0011');
+    assert.equal(events[0].result, 'revoked');
+    assert.equal(events[0].index, 5);
+});
+
+test('OPA: the negotiation permit decision is logged with the request correlation id', async () => {
+    const r = await runNode(NEG_FLOW, 'dsp-neg-check-permit', {
+        msg: {
+            _iamCorrelationId: 'corr-audit-0012', _negId: 'neg-1',
+            statusCode: 200, payload: { result: { allow: true, reason: 'ok' } },
+        },
+        globalCtx: new Map([['negotiations', { 'neg-1': { id: 'neg-1', state: 'REQUESTED', counterparty: 'did:web:consumer.example', offerId: 'offer:facis:net-grid-hourly:read', dataset: 'dataset:facis:net-grid-hourly' } }]]),
+    });
+    const events = eventsNamed(r, 'dsp.negotiation.decision');
+    assert.equal(events.length, 1);
+    assert.equal(events[0].correlationId, 'corr-audit-0012');
+    assert.equal(events[0].result, 'allowed');
+    assert.equal(events[0].negotiation, 'neg-1');
+});
+
+test('OPA unreachable: the decision event still carries the correlation id (fail closed)', async () => {
+    const r = await runNode(NEG_FLOW, 'dsp-neg-check-permit', {
+        msg: { _iamCorrelationId: 'corr-audit-0013', _negId: 'neg-1', statusCode: 500, payload: 'down' },
+        globalCtx: new Map([['negotiations', { 'neg-1': { id: 'neg-1', state: 'REQUESTED', counterparty: 'did:web:consumer.example', offerId: 'o', dataset: 'd' } }]]),
+    });
+    const events = eventsNamed(r, 'dsp.negotiation.decision');
+    assert.equal(events.length, 1);
+    assert.equal(events[0].correlationId, 'corr-audit-0013');
+    assert.equal(events[0].result, 'error');
+});

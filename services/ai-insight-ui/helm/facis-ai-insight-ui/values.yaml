@@ -166,8 +166,11 @@ aiInsight:
     # -- AI_INSIGHT_POLICY__OPA_URL: policy engine serving infrastructure/opa/bundle:
     #    the guard chart's policy-engine Service (<guard-release>-policy in the
     #    guard's namespace; release "guard", namespace "guard-local" in the local
-    #    wstack), or `opa run --server --addr :8181` for a bare local OPA.
-    opaUrl: "http://guard-policy.guard-local.svc.cluster.local:8181"
+    #    wstack, e.g. http://guard-policy.guard-local.svc.cluster.local:8181),
+    #    or `opa run --server --addr :8181` for a bare local OPA.
+    #    Deploy-time value: NO default, the local wstack URL fails closed
+    #    everywhere else.
+    opaUrl: "REPLACE-AT-DEPLOY: <guard-release>-policy.<guard-namespace>.svc.cluster.local:8181"
     # -- AI_INSIGHT_POLICY__OPA_ENABLED — set "false" only for local dev without OPA
     opaEnabled: true
     # -- AI_INSIGHT_POLICY__BUNDLE_VERSION — logged with every OPA decision event
@@ -204,6 +207,26 @@ trino:
   catalog: "iceberg"
   # -- Trino schema (database) to query
   schema: "facis"
+
+# ---------------------------------------------------------------------------
+# TLS: extra CA for the ORCE pod (NEG-AI-041)
+# ---------------------------------------------------------------------------
+tls:
+  # -- PEM bundle of the private CA that signs the Keycloak / Trino
+  #    certificates (Stackable issues its own CA by default). Rendered into
+  #    the ConfigMap <release>-extra-ca, key extra-ca.pem. Leave empty when
+  #    the certificates chain to a public CA.
+  caCert: ""
+  # -- Or read the PEM from an existing Secret instead of tls.caCert:
+  #    {name: <secret>, key: <key>}. The chart then renders no ConfigMap and
+  #    the ORCE deployment mounts this Secret at /etc/facis/extra-ca.pem with
+  #    NODE_EXTRA_CA_CERTS=/etc/facis/extra-ca.pem.
+  existingCaSecret:
+    name: ""
+    key: extra-ca.pem
+  # -- Mount path the ORCE deployment should use for the CA file, so
+  #    NODE_EXTRA_CA_CERTS can point at it.
+  mountPath: /etc/facis/extra-ca.pem
 
 # ---------------------------------------------------------------------------
 # Extra labels applied to all resources created by this chart

@@ -10,7 +10,7 @@ records; `ACCEPTANCE_RESULTS=<folder> python -m pytest ops/acceptance/bdd` reads
 | Test case | Result | Evidence (recorded results) | Open |
 |---|---|---|---|
 | TC-DCP-001 | All sub-cases a to g pass | `main`, `revoked`, `tampered`, `status` | The connector checks the presentation, the W-Stack its signature and status: to be accepted |
-| TC-SSO-001 | a, c, d pass at every application | `pcm`, `declined`, `misuse` | b, paired smartphone: not run |
+| TC-SSO-001 | a, c, d pass at every application; b passed on 21 Dec: login from Paradym Wallet 1.24.0 on an iPhone 12, `guard.login.accepted` in the guard's log | `pcm`, `declined`, `misuse` | b is a manual run (a phone), not part of the scripted run |
 | TC-GOV-001 | a, b, c pass | `gov`, `lake`, `tokens`, `rights`, `events` | The gateway's logged decisions do not name role, organisation and purpose |
 
 The gate is not passed until these points are closed.

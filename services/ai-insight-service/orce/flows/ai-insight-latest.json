@@ -125,7 +125,10 @@
     "z": "tab_ai_insight_latest",
     "name": "CatchLatestErrors",
     "scope": [
-      "fn_build_latest_response"
+      "fn_build_latest_response",
+      "link_call_auth_latest",
+      "link_call_policy_latest",
+      "link_call_rolegate_latest"
     ],
     "uncaught": false,
     "x": 220,
@@ -202,6 +205,68 @@
   },
   {
     "id": "sw_gate_latest",
+    "type": "switch",
+    "z": "tab_ai_insight_latest",
+    "name": "route on statusCode (gate)",
+    "property": "statusCode",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "gte",
+        "v": "400",
+        "vt": "num"
+      },
+      {
+        "t": "else"
+      }
+    ],
+    "checkall": "false",
+    "repair": false,
+    "outputs": 2,
+    "wires": [
+      [
+        "http_resp_latest_auth_json"
+      ],
+      [
+        "fn_lakehouse_reads_latest"
+      ]
+    ]
+  },
+  {
+    "id": "fn_lakehouse_reads_latest",
+    "type": "function",
+    "z": "tab_ai_insight_latest",
+    "name": "Declare no lakehouse reads",
+    "func": "// This endpoint reads no lakehouse table: it says so explicitly, so the\n// aiinsight.policy gate runs its checks instead of failing closed on a\n// missing declaration (a missing msg._lakehouseReads is refused).\nmsg._lakehouseReads = [];\nreturn msg;\n",
+    "outputs": 1,
+    "noerr": 0,
+    "x": 560,
+    "y": 120,
+    "wires": [
+      [
+        "link_call_policy_latest"
+      ]
+    ]
+  },
+  {
+    "id": "link_call_policy_latest",
+    "type": "link call",
+    "z": "tab_ai_insight_latest",
+    "name": "aiinsight.policy",
+    "links": [
+      "aiinsight_policy_gate_in"
+    ],
+    "timeout": "5",
+    "x": 580,
+    "y": 60,
+    "wires": [
+      [
+        "sw_policy_latest"
+      ]
+    ]
+  },
+  {
+    "id": "sw_policy_latest",
     "type": "switch",
     "z": "tab_ai_insight_latest",
     "name": "route on statusCode (gate)",

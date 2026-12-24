@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+# TC-SVC-001 probe (54-tc-svc.sh): a pod with AI Insight's service identity of organisation A.
+# A template: 54-tc-svc.sh fills in the ${VARIABLES} from site.env (lib.sh render).
+apiVersion: v1
+kind: Pod
+metadata: { name: tc-svc, namespace: ${ORCE_NAMESPACE} }
+spec:
+  serviceAccountName: facis-ai-insight
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000 }
+  containers:
+    - name: probe
+      image: ${ORCE_IMAGE}
+      command: [sleep, "600"]
+      env:
+        - { name: FACIS_SERVICE_TOKEN_URL, value: "https://${LOGIN_HOST}/guard/service/token" }
+        - { name: KC, value: "${KC_URL}/realms/${WALLET_REALM}" }
+        - { name: FACIS_SERVICE_BAO_ADDR, value: "${OPENBAO_ADDR}" }
+        - { name: FACIS_SERVICE_BAO_ROLE, value: ${ORG_A_TENANT}-svc-ai-insight }
+        - { name: FACIS_SERVICE_KEY, value: ${WSTACK_NAMESPACE}/${ORG_A_TENANT}/svc-ai-insight }
+        - { name: FACIS_SERVICE_CREDENTIAL_FILE, value: /etc/facis-service/credential }
+        - { name: FACIS_SERVICE_K8S_TOKEN_FILE, value: /var/run/facis-service/token }
+        - { name: TRINO, value: "https://trino-coordinator-default-headless.${TRINO_NAMESPACE}.svc.cluster.local:8443" }
+      volumeMounts:
+        - { name: p, mountPath: /probe }
+        - { name: c, mountPath: /etc/facis-service }
+        - { name: t, mountPath: /var/run/facis-service }
+        - { name: ca, mountPath: /ca }
+  volumes:
+    - { name: p, configMap: { name: tc-svc } }
+    - { name: c, secret: { secretName: facis-service-ai-insight-${ORG_A_TENANT} } }
+    - { name: ca, secret: { secretName: facis-kafka-certs, items: [{ key: ca.crt, path: ca.crt }] } }
+    - { name: t, projected: { sources: [{ serviceAccountToken: { path: token, audience: openbao, expirationSeconds: 600 } }] } }

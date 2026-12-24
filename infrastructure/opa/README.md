@@ -55,7 +55,6 @@ decision, the log keeps: the request's method, scheme, host, port, path and corr
 addresses in `input.var` (server and client); OPA's own fields (`requested_by`, the decision id, the
 time); and the decision (`allow`, `reason`, `result`). The other policies are asked with claims
 only: organisation, roles, purpose and the resource, never a name or an email.
-
 ## Deployment data
 
 Who may vouch for which organisation, and which roles each application accepts, depend on the
@@ -68,7 +67,7 @@ deployment. They are not in the bundle: a deployment keeps them in its own direc
     "did:web:issuer.example.org": { "organisations": ["did:web:org-x.example.org"] }
   },
   "clients": {
-    "facis-ai-insight-ui": { "allowed_roles": ["administrator", "data_scientist", "data_analyst"] }
+    "facis-ai-insight-ui": { "allowed_roles": ["administrator", "data_scientist", "data_analyst"], "allowed_purposes": ["analytics", "ai_insight", "operations"] }
   }
 }
 ```

@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: Apache-2.0
+# The second DSP connector (participant B of TC-DCP-001), installed from the same chart with
+# release name facis-dsp-connector-b (Service facis-dsp-connector-b-orce), on a host of its
+# own: its DSP, IAM, data and .well-known routes, as facis-ingress.yaml does for connector A.
+# Its /iam/admin and /dsp/metrics are refused on the public host, as for connector A
+# (facis-ingress-iam-admin-block.yaml, facis-ingress-metrics-block.yaml).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: facis-ingress-dsp-b
+  namespace: orce
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - dsp-b.fap-iotai.facis.cloud
+      secretName: facis-wild
+  rules:
+    - host: dsp-b.fap-iotai.facis.cloud
+      http:
+        paths:
+          - path: /dsp
+            pathType: Prefix
+            backend:
+              service:
+                name: facis-dsp-connector-b-orce
+                port:
+                  number: 1880
+          - path: /api/v1/dsp
+            pathType: Prefix
+            backend:
+              service:
+                name: facis-dsp-connector-b-orce
+                port:
+                  number: 1880
+          - path: /iam
+            pathType: Prefix
+            backend:
+              service:
+                name: facis-dsp-connector-b-orce
+                port:
+                  number: 1880
+          - path: /api/data
+            pathType: Prefix
+            backend:
+              service:
+                name: facis-dsp-connector-b-orce
+                port:
+                  number: 1880
+          - path: /.well-known/did.json
+            pathType: Exact
+            backend:
+              service:
+                name: facis-dsp-connector-b-orce
+                port:
+                  number: 1880
+          - path: /.well-known/dspace-version
+            pathType: Exact
+            backend:
+              service:
+                name: facis-dsp-connector-b-orce
+                port:
+                  number: 1880
+          - path: /.well-known/openid-credential-issuer
+            pathType: Exact
+            backend:
+              service:
+                name: facis-dsp-connector-b-orce
+                port:
+                  number: 1880
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: facis-ingress-dsp-b-iam-admin-block
+  namespace: orce
+  annotations:
+    nginx.ingress.kubernetes.io/denylist-source-range: "0.0.0.0/0, ::/0"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - dsp-b.fap-iotai.facis.cloud
+      secretName: facis-wild
+  rules:
+    - host: dsp-b.fap-iotai.facis.cloud
+      http:
+        paths:
+          - path: /iam/admin
+            pathType: Prefix
+            backend:
+              service:
+                name: facis-dsp-connector-b-orce
+                port:
+                  number: 1880
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: facis-ingress-dsp-b-metrics-block
+  namespace: orce
+  annotations:
+    nginx.ingress.kubernetes.io/denylist-source-range: "0.0.0.0/0, ::/0"
+    nginx.ingress.kubernetes.io/use-regex: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - dsp-b.fap-iotai.facis.cloud
+      secretName: facis-wild
+  rules:
+    - host: dsp-b.fap-iotai.facis.cloud
+      http:
+        paths:
+          - path: /dsp/metrics
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: facis-dsp-connector-b-orce
+                port:
+                  number: 1880

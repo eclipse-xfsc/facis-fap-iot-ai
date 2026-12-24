@@ -28,12 +28,17 @@
     "type": "function",
     "z": "tab_aiui_deploy",
     "name": "validate bearer token",
-    "func": "const expected = env.get('FACIS_DEPLOY_TOKEN');\nif (!expected) {\n    node.error('FACIS_DEPLOY_TOKEN env var is not set on the orce pod', msg);\n    msg.statusCode = 500;\n    msg.payload = { ok: false, error: 'deploy endpoint not configured' };\n    return [null, msg];\n}\nconst h = (msg.req && msg.req.headers && msg.req.headers.authorization) || '';\nconst presented = h.startsWith('Bearer ') ? h.slice(7) : '';\nif (presented !== expected) {\n    msg.statusCode = 401;\n    msg.payload = { ok: false, error: 'unauthorized' };\n    return [null, msg];\n}\nmsg.uibuildername = 'aiInsight';\nreturn [msg, null];\n",
+    "func": "const expected = env.get('FACIS_DEPLOY_TOKEN');\nif (!expected) {\n    node.error('FACIS_DEPLOY_TOKEN env var is not set on the orce pod', msg);\n    msg.statusCode = 500;\n    msg.payload = { ok: false, error: 'deploy endpoint not configured' };\n    return [null, msg];\n}\nconst h = (msg.req && msg.req.headers && msg.req.headers.authorization) || '';\nconst presented = h.startsWith('Bearer ') ? h.slice(7) : '';\n// NEG-AI-040: compared in constant time, so the answer does not leak how much\n// of the token matched\nconst ok = presented.length === Buffer.byteLength(expected) &&\n    crypto.timingSafeEqual(Buffer.from(presented), Buffer.from(expected));\nif (!ok) {\n    msg.statusCode = 401;\n    msg.payload = { ok: false, error: 'unauthorized' };\n    return [null, msg];\n}\nmsg.uibuildername = 'aiInsight';\nreturn [msg, null];\n",
     "outputs": 2,
     "noerr": 0,
     "initialize": "",
     "finalize": "",
-    "libs": [],
+    "libs": [
+      {
+        "var": "crypto",
+        "module": "crypto"
+      }
+    ],
     "x": 460,
     "y": 100,
     "wires": [
@@ -135,8 +140,14 @@
     "property": "payload.code",
     "propertyType": "msg",
     "rules": [
-      {"t": "eq", "v": "0", "vt": "num"},
-      {"t": "else"}
+      {
+        "t": "eq",
+        "v": "0",
+        "vt": "num"
+      },
+      {
+        "t": "else"
+      }
     ],
     "checkall": "false",
     "repair": false,
@@ -201,8 +212,14 @@
     "property": "payload.code",
     "propertyType": "msg",
     "rules": [
-      {"t": "eq", "v": "0", "vt": "num"},
-      {"t": "else"}
+      {
+        "t": "eq",
+        "v": "0",
+        "vt": "num"
+      },
+      {
+        "t": "else"
+      }
     ],
     "checkall": "false",
     "repair": false,

@@ -104,8 +104,11 @@ creates a presentation request differs. `loginProvider.verifier.api` selects it:
 ## Deploy
 
 1. **Policy bundle.** Write the deployment data (trusted issuers, the organisations each one may
-   vouch for, the roles per application) as `facis/login_config/data.json` in a directory of your
-   own (format in [the bundle README](../../infrastructure/opa/README.md#deployment-data)), then:
+   vouch for, the roles **and the allowed purposes** per application) as `facis/login_config/data.json`
+   in a directory of your own (format in [the bundle README](../../infrastructure/opa/README.md#deployment-data)), then:
+   > Upgrade note: `allowed_purposes` is mandatory per client since the purpose check was added.
+   > A deployment data file without it refuses every login with "no disclosed purpose is allowed for
+   > this application". Add it to each client before upgrading.
    ```bash
    opa build infrastructure/opa/bundle <deployment-data-dir> -o bundle.tar.gz
    kubectl -n <ns> create configmap facis-policy-bundle --from-file=bundle.tar.gz

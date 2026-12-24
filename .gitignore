@@ -55,3 +55,10 @@ node_modules/
 
 # Local test wallet of the guard (holder key and credentials)
 .test-wallet*.json
+
+# Site configuration of ops/deploy: kept outside the repository ($FACIS_SITE); never commit it
+ops/deploy/site.env
+ops/deploy/services.env
+ops/deploy/secrets/
+ops/deploy/out/
+ops/deploy/backup/

@@ -36,8 +36,7 @@ if (service === 'guard') {
     if (!fs.existsSync(path.join(DATA, 'settings.base.js'))) fs.renameSync(path.join(DATA, 'settings.js'), path.join(DATA, 'settings.base.js'));
     fs.writeFileSync(path.join(DATA, 'settings.js'),
         "module.exports = Object.assign({}, require('./settings.base.js'), {\n" +
-        '    functionExternalModules: true,\n    httpRequestTimeout: 10000,\n    httpAdminRoot: false\n});\n');
-} else if (service === 'connector') {
+        '    functionExternalModules: true,\n    httpRequestTimeout: 10000,\n    httpAdminRoot: false\n});\n');} else if (service === 'connector') {
     const mods = '/negsuite/runtime/modules';
     addModule('pg', '0.0.1', path.join(mods, 'pg'));
     addModule('node-rdkafka', '0.0.1', path.join(mods, 'node-rdkafka'));
@@ -45,6 +44,12 @@ if (service === 'guard') {
     fs.mkdirSync(path.join(DATA, 'dsp-config'), { recursive: true });
     fs.mkdirSync(path.join(DATA, 'dsp-state'), { recursive: true });
     fs.copyFileSync('/negsuite/config/datasets.json', path.join(DATA, 'dsp-config', 'datasets.json'));
+    // NEG-DSP-020: bound every outgoing HTTP call, so a dependency that never
+    // answers cannot hold a request for the runtime's 120 s default
+    if (!fs.existsSync(path.join(DATA, 'settings.base.js'))) fs.renameSync(path.join(DATA, 'settings.js'), path.join(DATA, 'settings.base.js'));
+    fs.writeFileSync(path.join(DATA, 'settings.js'),
+        "module.exports = Object.assign({}, require('./settings.base.js'), {\n" +
+        '    functionExternalModules: true,\n    httpRequestTimeout: 10000\n});\n');
 } else {
     console.error('usage: prepare.js guard|connector');
     process.exit(2);

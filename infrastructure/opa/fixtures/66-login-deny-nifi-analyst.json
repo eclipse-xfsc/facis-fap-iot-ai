@@ -7,7 +7,10 @@
     ],
     "org_did": "did:web:org-x.facis.cloud",
     "issuer": "did:web:issuer.example.org",
-    "client_id": "facis-nifi"
+    "client_id": "facis-nifi",
+    "purpose": [
+      "operations"
+    ]
   },
   "expect": "deny"
 }

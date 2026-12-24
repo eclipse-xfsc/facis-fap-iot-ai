@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Envoy Gateway of the W-Stack (20-wstack.sh envoy), with patches/envoy-external-traffic-policy.patch.
+# Cluster: the load balancer may send traffic to any node (some managed load balancers do not
+# health-check per node, and Local then drops traffic). The chart's default annotations are dropped.
+envoyProxy:
+  service:
+    type: LoadBalancer
+    externalTrafficPolicy: Cluster
+    annotations: null

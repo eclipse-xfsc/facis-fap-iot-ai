@@ -127,6 +127,47 @@ callers:
 #        from: { namespace: observability, podLabels: { app.kubernetes.io/name: prometheus } }
 extraIngress: []
 
+# -- Databases and the secret store (NEG-NET-003): each store is selected by a
+#    policy in its own namespace that lets only the W-Stack namespace's pods
+#    connect, on the store's port. Any other pod (a stranger) is denied: a
+#    policy that selects a pod denies every ingress no policy allows.
+#    `namespace` empty means wstack.namespace.
+#    Off by default: enabling it cuts off every caller not listed (Keycloak's
+#    NATS listener, PCM in another namespace, jobs, External Secrets), so it
+#    is enabled only once the real callers are listed in `extraCallers`.
+datastores:
+  enabled: false
+  # Each store is a list entry: name, namespace, podLabels, port. A store
+  # installed in another namespace than the W-Stack's needs its `namespace`
+  # set: empty means the W-Stack namespace, and a policy created there for
+  # a store that is not selects nothing, silently. Besides the W-Stack
+  # namespace, each store accepts `extraCallers`: a list of {namespace,
+  # podLabels}; without podLabels the whole namespace is allowed.
+  stores:
+    - name: cassandra
+      namespace: ""
+      podLabels: { app.kubernetes.io/name: cassandra }
+      port: 9042
+      extraCallers: []
+    - name: postgresql
+      namespace: ""
+      podLabels: { app.kubernetes.io/name: postgresql }
+      port: 5432
+      extraCallers: []
+    - name: redis
+      namespace: ""
+      podLabels: { app.kubernetes.io/name: redis }
+      port: 6379
+      extraCallers: []
+    - name: openbao
+      namespace: security
+      podLabels: { app.kubernetes.io/name: openbao }
+      port: 8200
+      # the operator, the provisioner and the Postgres credential
+      # synchronisation job all run in OpenBao's own namespace
+      extraCallers:
+        - namespace: security
+
 nats:
   # -- Restrict who connects to NATS, on its client port. Subjects are not
   #    filtered.

@@ -159,14 +159,16 @@ spec:
               '
               # Function nodes declare their modules (functionExternalModules);
               # no editor and no admin API: the flow comes from the release only.
+              # Every outgoing HTTP call is bounded (httpRequestTimeout), so a
+              # dependency that never answers cannot hold a login for the
+              # runtime's 120 s default.
               # ORCE's own settings stay as they are, loaded by a wrapper.
               [ -f settings.base.js ] || mv settings.js settings.base.js
               cat > settings.js <<'JS'
               module.exports = Object.assign({}, require('./settings.base.js'), {
                   functionExternalModules: true,
                   httpRequestTimeout: {{ mul $lp.requestTimeoutSeconds 1000 }},
-                  httpAdminRoot: false
-              });
+                  httpAdminRoot: false              });
               JS
               node -e '
                 const fs = require("fs"); const dir = "/flows"; const out = [];
